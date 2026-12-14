@@ -1,15 +1,15 @@
 // @ts-check
-// The sidebar's model: Chat on top, then the Commons sections. Adding a page means an entry here (and in PAGES in app.js).
+// The sidebar's model: Chat on top (its history is a component under it), then the Commons sections, Memory first. Adding a page means an entry here (and in PAGES in app.js).
 import { link } from "./url.js";
 import { t } from "./i18n.js";
 
 /** @type {{ id: string, label: string, pages: string[] }[]} */
 export const SECTIONS = [
+  { id: "memory", label: "section.memory", pages: ["memories", "reflection"] },
   { id: "dashboard", label: "section.dashboard", pages: ["overview", "inbox"] },
   { id: "conversations", label: "section.conversations", pages: ["conversations"] },
   { id: "routing", label: "section.routing", pages: ["routing"] },
   { id: "models", label: "section.models", pages: ["models"] },
-  { id: "memory", label: "section.memory", pages: ["memories", "reflection"] },
   { id: "cost", label: "section.cost", pages: ["cost"] },
   { id: "quality", label: "section.quality", pages: ["errors", "annotations", "compare"] },
   { id: "tools", label: "section.tools", pages: ["tools"] },

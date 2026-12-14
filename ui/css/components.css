@@ -77,6 +77,8 @@
 .msg-error { margin-block: var(--sp-2); }
 .msg-foot { color: var(--c-muted); font-size: var(--fs-1); margin-block: var(--sp-2) 0; }
 .msg-foot .md-copy { font-size: var(--fs-1); padding-block: 0; margin-inline-start: var(--sp-2); }
+.mem-panel { color: var(--c-muted); font-size: var(--fs-1); margin-block-end: var(--sp-2); }
+.mem-panel summary { cursor: pointer; }
 .msg-tools { display: flex; align-items: center; gap: var(--sp-2); margin-block-start: var(--sp-1); color: var(--c-muted); font-size: var(--fs-1); }
 .msg-nav { display: inline-flex; align-items: center; gap: var(--sp-1); }
 .msg-btn { font-size: var(--fs-1); padding-block: 0; }

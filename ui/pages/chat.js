@@ -14,6 +14,7 @@ import { emptyReply, failReply, reduceReply, stopReply } from "../lib/chat/reduc
 import { Copy, renderMarkdown } from "../lib/chat/markdown.js";
 import { leafFrom } from "../lib/chat/tree.js";
 import { IMAGES_MAX, readImage, safeImage } from "../lib/chat/image.js";
+import { chatsChanged } from "../lib/chat/history.js";
 import { appWarning, displayPath, footerModel, newChatId, replyText, servedModel, stopKey } from "../lib/chat/view.js";
 
 /** @typedef {import("../lib/chat/view.js").Msg} Msg */
@@ -34,6 +35,7 @@ const thread = {
   /** @type {Msg[] | null} */ pending: null,
   /** @type {Map<string, Reply>} the footer facts of replies streamed in this tab, by stored message id */ facts: new Map(),
   /** @type {{ id: string, text: string } | null} the user message being edited */ editing: null,
+  /** @type {{ id: string, title: string }[]} the memories saved from this chat */ mems: [],
   /** @type {ImagePart[]} the images of the message being written */ images: [],
   /** @type {string} why the last picked or pasted file was refused */ imageError: "",
   /** @type {{ requestId: string, label: string, note: string, busy: boolean, error: string } | null} the Flag dialog */ flag: null,
@@ -58,7 +60,7 @@ const busy = () => !!thread.ctrl;
 /** Shows chat `id` (null: a fresh one); a reply streaming for the chat left is stopped. @param {string | null} id */
 function resetTo(id) {
   thread.ctrl?.abort();
-  Object.assign(thread, { chatId: id, conversationId: "", stored: [], leaf: null, pending: null, facts: new Map(), editing: null, flag: null, loading: false, loadError: null, ctrl: null });
+  Object.assign(thread, { chatId: id, conversationId: "", stored: [], leaf: null, pending: null, facts: new Map(), mems: [], editing: null, flag: null, loading: false, loadError: null, ctrl: null });
   if (id === null) Object.assign(thread, { draft: "", images: [], imageError: "" });
   caches.clear();
 }
@@ -77,9 +79,24 @@ async function refresh(chatId) {
     if (thread.chatId !== chatId) return false;
     Object.assign(thread, { conversationId: b.chat.conversation_id, stored: b.messages, pending: null });
     thread.leaf = leafFrom(b.messages, thread.leaf);
+    chatsChanged();
+    if (b.chat.title === null) setTimeout(chatsChanged, 4000); // the title comes from a side call after the reply
+    void loadMemories(chatId, b.chat.conversation_id);
     return true;
   } catch {
     return false;
+  }
+}
+
+/** The memories saved from this chat's conversation (the worker writes them after the chat goes quiet, so this is read again whenever the chat is read). @param {string} chatId @param {string} conversationId */
+async function loadMemories(chatId, conversationId) {
+  try {
+    const b = await get("memories", { conversation: conversationId, limit: 50 });
+    if (thread.chatId !== chatId) return;
+    thread.mems = b.items.map((/** @type {{ id: string, title: string }} */ m) => ({ id: m.id, title: m.title }));
+    notify();
+  } catch {
+    // the panel keeps what it had
   }
 }
 
@@ -418,6 +435,9 @@ export class Chat extends Component {
         ${thread.loading ? html`<p class="muted">${t("chat.loading")}</p>` : null}
         ${shown.length ? threadView(shown) : thread.loading || thread.loadError ? null : html`<p class="empty">${t("chat.start")}</p>`}
       </div>
+      ${thread.mems.length
+        ? html`<details class="mem-panel"><summary>${t("chat.memoriesPanel")} (${thread.mems.length})</summary><ul>${thread.mems.map((m) => html`<li key=${m.id}><a href=${link("memories", m.id)} dir="auto">${m.title}</a></li>`)}</ul></details>`
+        : null}
       <p class="sr-only" role="status" aria-live="polite">${live}</p>
       <${Dialog} open=${!!thread.flag} label=${t("chat.flag")} onClose=${() => { thread.flag = null; notify(); }}>
         ${thread.flag ? flagForm(thread.flag) : null}

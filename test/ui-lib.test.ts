@@ -1074,6 +1074,7 @@ describe("chat stream", () => {
 
 import { appWarning, displayPath, footerModel, newChatId, stopKey } from "../ui/lib/chat/view.js";
 import { leafFrom, pathTo, siblings } from "../ui/lib/chat/tree.js";
+import { dayGroups } from "../ui/lib/chat/history.js";
 import { IMAGE_MAX_BYTES, readImage, safeImage } from "../ui/lib/chat/image.js";
 import { threadView } from "../ui/pages/chat.js";
 import { APP_SNIPPET, appProfileFacts } from "../ui/pages/settings.js";
@@ -1140,6 +1141,22 @@ describe("chat view", () => {
     const without = threadView([{ id: "a", role: "assistant", requestId: null, reply: reply({ parts: [{ type: "text", text: "x" }] }) } as any]);
     expect(flat(withId)).toContain("Flag");
     expect(flat(without)).not.toContain("Flag");
+  });
+
+  test("dayGroups splits at local midnight and 7 days", () => {
+    const now = new Date(2026, 11, 14, 15, 0); // local Mon 14 Dec 15:00
+    const at = (d: number, h: number, m = 0) => new Date(2026, 11, d, h, m).toISOString();
+    const chats = [
+      { id: "a", title: "now", updated_at: at(14, 14) },
+      { id: "b", title: "midnight", updated_at: at(14, 0, 0) },
+      { id: "c", title: "last minute of yesterday", updated_at: at(13, 23, 59) },
+      { id: "d", title: "yesterday start", updated_at: at(13, 0, 0) },
+      { id: "e", title: "7 days ago", updated_at: at(7, 0, 0) },
+      { id: "f", title: "just over", updated_at: at(6, 23, 59) },
+    ];
+    expect(dayGroups(chats, now).map((g) => [g.label, g.chats.map((c) => c.id)])).toEqual([["today", ["a", "b"]], ["yesterday", ["c", "d"]], ["week", ["e"]], ["older", ["f"]]]);
+    expect(dayGroups([], now)).toEqual([]);
+    expect(dayGroups([chats[0]!], now).map((g) => g.label)).toEqual(["today"]); // empty groups are left out
   });
 
   test("footerModel: a full reply, a reply with no done, tier and fallback", () => {

@@ -8,6 +8,7 @@ import { get } from "./lib/api.js";
 import { t } from "./lib/i18n.js";
 import { sidebarModel } from "./lib/nav.js";
 import { Palette } from "./components/palette.js";
+import { History } from "./components/history.js";
 import { applyTheme, nextTheme, savedTheme } from "./lib/theme.js";
 import { Chat } from "./pages/chat.js";
 import { Overview } from "./pages/overview.js";
@@ -149,6 +150,7 @@ class App extends Component {
         <div id="nav-body" class="nav-body">
           <a class="btn btn-primary new-chat" href=${link("chat", null, { new: "1" })}>${t("nav.newChat")}</a>
           <ul class="chat-link"><li><a href=${side.chat.href} aria-current=${cur(side.chat.current)}>${t("nav.chat")}</a></li></ul>
+          <${History} current=${r.page === "chat" ? r.id : null} />
           ${side.sections.map((s) => html`<section key=${s.id}><h2 class="nav-h">${s.label}</h2><ul>${s.items.map((i) => html`<li key=${i.key}><a href=${i.href} aria-current=${cur(i.current)}>${i.label}</a></li>`)}</ul></section>`)}
           <p class="tz" title=${t("nav.tz")}>${tz}</p>
           <button type="button" class="btn btn-ghost theme-btn" onClick=${this.cycleTheme}>${t("theme.button", { theme: THEME_NAMES[/** @type {keyof typeof THEME_NAMES} */ (theme)] ?? theme })}</button>
