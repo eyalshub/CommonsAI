@@ -13,11 +13,11 @@ const text = (t: string): Part[] => [{ type: "text", text: t }];
 const msg = (chatId: string, parentId: string | null, role: "user" | "assistant", parts: Part[]) =>
   ({ chat_id: chatId, parent_id: parentId, role, parts, request_id: null, model: null, status: "done" as const });
 
-test("migration 9 creates chats and chat_messages", () => {
+test("migrations 9 and 10 create chats, chat_messages and chat_runs", () => {
   const { db } = store();
-  expect(db.prepare("select max(version) as v from schema_version").get()).toEqual({ v: 9 });
+  expect(db.prepare("select max(version) as v from schema_version").get()).toEqual({ v: 10 });
   const names = (db.prepare("select name from sqlite_master where type = 'table' and name like 'chat%'").all() as { name: string }[]).map((r) => r.name).sort();
-  expect(names).toEqual(["chat_messages", "chats"]);
+  expect(names).toEqual(["chat_messages", "chat_runs", "chats"]);
 });
 
 test("add masks text parts, counts them, and leaves image parts untouched", () => {
@@ -100,4 +100,42 @@ test("threadMessages leaves tool parts out: the reply text carries what the tool
     { role: "assistant", content: "a [1]" },
     { role: "user", content: "more" },
   ]);
+});
+
+test("run record: start, finish done, finish failed, a stale running run is reported failed on read and reaped on demand", () => {
+  const { chats, db } = store();
+  chats.ensure("chat-0001", "cv_1", "m", at(0));
+  expect(chats.open("chat-0001", at(1))!.run).toBeNull();
+  const a = chats.startRun("chat-0001", null, at(1));
+  expect(chats.latestRun("chat-0001", at(2), 900)).toMatchObject({ id: a, status: "running", started_at: at(1), finished_at: null });
+  chats.finishRun(a, "done", null, "rq_1", at(3));
+  expect(chats.open("chat-0001", at(4))!.run).toMatchObject({ status: "done", request_id: "rq_1", finished_at: at(3), error: null });
+  const b = chats.startRun("chat-0001", null, at(5));
+  chats.finishRun(b, "failed", "agent down", null, at(6));
+  chats.finishRun(b, "done", null, null, at(7)); // a closed run stays closed
+  expect(chats.latestRun("chat-0001", at(8), 900)).toMatchObject({ id: b, status: "failed", error: "agent down" });
+  const c = chats.startRun("chat-0001", null, "2026-12-14T11:00:10.000Z");
+  const late = "2026-12-14T13:00:00.000Z";
+  expect(chats.latestRun("chat-0001", late, 900)).toMatchObject({ id: c, status: "failed", error: "the agent did not finish in time" });
+  expect((db.prepare("select status from chat_runs where id = ?").get(c) as { status: string }).status).toBe("running"); // reading never writes
+  expect(chats.reapRuns(late, 900)).toBe(1);
+  expect(chats.reapRuns(late, 900)).toBe(0);
+  const d = chats.startRun("chat-0001", null, late);
+  expect(chats.reapRuns(late, 0)).toBe(1); // serve start: nothing survives a restart
+  expect(chats.latestRun("chat-0001", late, 900)).toMatchObject({ id: d, status: "failed", error: "serve restarted while the agent was working" });
+});
+
+test("discardRun takes back a refused run, its user message, and a chat left empty; a chat with other messages stays", () => {
+  const { chats } = store();
+  chats.ensure("chat-0001", "cv_1", "m", at(0));
+  const u = chats.add({ chat_id: "chat-0001", parent_id: null, role: "user", parts: [{ type: "text", text: "@read x" }], request_id: null, model: null, status: "done" }, at(0)).id;
+  const r = chats.startRun("chat-0001", u, at(1));
+  chats.discardRun(r, "chat-0001", u);
+  expect(chats.state("chat-0001")).toBe("none"); // it held nothing else
+  chats.ensure("chat-0002", "cv_2", "m", at(0));
+  chats.add(msg("chat-0002", null, "user", text("an earlier turn")), at(0));
+  const u2 = chats.add(msg("chat-0002", null, "user", text("@read y")), at(1)).id;
+  chats.discardRun(chats.startRun("chat-0002", u2, at(2)), "chat-0002", u2);
+  expect(chats.open("chat-0002")!.messages).toHaveLength(1);
+  expect(chats.open("chat-0002")!.run).toBeNull();
 });

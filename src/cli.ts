@@ -37,6 +37,7 @@ import { Cooldowns } from "./fallback.ts";
 import { backupDb } from "./backup.ts";
 import { appChat, createServer, type ServerDeps } from "./server.ts";
 import { createTools } from "./tools/server.ts";
+import { ChatStore } from "./chats.ts";
 import { execFileRunner } from "./tools/reach/reach.ts";
 import { openCookbook } from "./tools/cookbook/cookbook.ts";
 import { todayIn } from "./time.ts";
@@ -220,6 +221,7 @@ function serve(): void {
     }
     const port = (server.address() as AddressInfo).port;
     // the dashboard lives on this listener only (§10.1); its Host check needs the bound port
+    new ChatStore(db, (t) => ({ text: t, count: 0 })).reapRuns(new Date().toISOString(), 0); // an @read run cannot outlive the process that was waiting for it
     deps.dashboard = createDashboard({
       config, catalog, db, store, memory: context.store, event: sink.event, port, runId, reader, chat: appChat(deps), ...(deps.tools ? { tools: deps.tools } : {}), ...(dashboardWorker ? { worker: dashboardWorker } : {}),
       uiDir: fileURLToPath(new URL("../ui", import.meta.url)),

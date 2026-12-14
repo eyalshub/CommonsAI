@@ -7,7 +7,7 @@ import { conversationIdOf } from "../identity.ts";
 import { complete, type OwnCallDeps } from "../llm.ts";
 import { APP_SESSION_HEADER, appProfile } from "../profiles.ts";
 import type { AppCall, DoneFact } from "../server.ts";
-import { readAgentAsked } from "../router.ts";
+import { AUTO_ALIAS, readAgentAsked } from "../router.ts";
 import { ApiError, parse } from "./api.ts";
 import { runRounds, ToolFrameFilter, type Refusal, type RoundResult } from "./chat-loop.ts";
 import { SECURITY, type DashboardDeps } from "./http.ts";
@@ -160,8 +160,10 @@ export async function chatRoute(deps: DashboardDeps, req: IncomingMessage, res: 
   const unknown = b.tools.find((n) => !registry.some((t) => t.name === n));
   if (unknown !== undefined) throw new ApiError(400, `tools: unknown tool ${unknown}`);
   const messages = threadMessages(parent ? chats.branch(parent.id) : [], b.parts);
-  // an @read message goes to the agent, which has its own tools
-  const tools = deps.config.routing.read_agent && readAgentAsked({ messages }) ? [] : registry.filter((t) => b.tools.includes(t.name));
+  // an @read message goes to the agent (the router's own test), which has its own tools and a run record (§10a)
+  const readAgent = deps.config.routing.read_agent;
+  const agentRun = b.model === AUTO_ALIAS && !!readAgent && deps.catalog.has(readAgent) && readAgentAsked({ messages });
+  const tools = agentRun ? [] : registry.filter((t) => b.tools.includes(t.name));
   const sentAt = new Date().toISOString();
   const matched = appProfile(deps.config);
   // set before any head, so the pipeline's JSON refusals carry them too
@@ -183,6 +185,28 @@ export async function chatRoute(deps: DashboardDeps, req: IncomingMessage, res: 
     res.write(frame);
   };
 
+  // an agent run stores the user message and its run first, so a chat opened while the agent works shows both; a refusal takes them back
+  let userMessageId = parent && !b.parts ? parent.id : null;
+  let runId: string | null = null;
+  if (agentRun) {
+    try {
+      chats.ensure(b.chat_id, conversationIdOf(b.chat_id), b.model, new Date().toISOString());
+      if (b.parts) userMessageId = chats.add({ chat_id: b.chat_id, parent_id: b.parent_id, role: "user", parts: b.parts, request_id: null, model: null, status: "done" }, sentAt).id;
+      runId = chats.startRun(b.chat_id, userMessageId, new Date().toISOString());
+    } catch (e) {
+      deps.event({ kind: "error", code: "chat.store_failed", owner: "commons", message: e instanceof Error ? e.message : String(e) });
+    }
+  }
+  const endRun = (status: "done" | "failed", error: string | null, requestId: string | null) => {
+    if (!runId) return;
+    try {
+      chats.finishRun(runId, status, error === null ? null : deps.store.mask(error).slice(0, MESSAGE_MAX), requestId, new Date().toISOString());
+    } catch (e) {
+      deps.event({ kind: "error", code: "chat.store_failed", owner: "commons", message: e instanceof Error ? e.message : String(e) });
+    }
+    runId = null;
+  };
+
   const round = async (msgs: Record<string, unknown>[], defs: unknown[] | null, n: number): Promise<RoundResult> => {
     const filter = new ToolFrameFilter();
     let fact: DoneFact | null = null;
@@ -194,6 +218,7 @@ export async function chatRoute(deps: DashboardDeps, req: IncomingMessage, res: 
       matched,
       headers: { "content-type": "application/json", accept: "text/event-stream", [matched.profile.session_header ?? APP_SESSION_HEADER]: b.chat_id },
       body: JSON.stringify({ model: b.model, messages: msgs, stream: true, ...(defs ? { tools: defs } : {}) }),
+      ...(agentRun ? { detach: true } : {}),
       sink: {
         // the provider's status and content type are not passed on: the page always gets a 200 event stream
         writeHead: (status, headers) => {
@@ -246,25 +271,32 @@ export async function chatRoute(deps: DashboardDeps, req: IncomingMessage, res: 
       separate: () => write(`data: ${JSON.stringify({ choices: [{ delta: { content: "\n\n" } }] })}\n\n`),
     });
     const f = result.done;
-    if (!f) return; // a refusal before the first round: `handle` answered it as JSON
+    if (!f) {
+      // a refusal before the first round: `handle` answered it as JSON, and an agent run that never began leaves nothing behind
+      if (runId) {
+        chats.discardRun(runId, b.chat_id, b.parts ? userMessageId : null);
+        runId = null;
+      }
+      return;
+    }
     if (result.refusal) f.error = { code: result.refusal.code, status: result.refusal.status, message: result.refusal.message };
     // stored only once the pipeline ran (a refusal before it stores nothing, so no orphan turn), and before the page check:
     // a reply the page stopped (or left) is kept as `stopped`
-    let userMessageId = parent && !b.parts ? parent.id : null;
     let messageId: string | null = null;
     const text = result.text;
     try {
       chats.ensure(b.chat_id, conversationIdOf(b.chat_id), b.model, new Date().toISOString());
-      if (b.parts) userMessageId = chats.add({ chat_id: b.chat_id, parent_id: b.parent_id, role: "user", parts: b.parts, request_id: null, model: null, status: "done" }, sentAt).id;
+      if (b.parts && !agentRun) userMessageId = chats.add({ chat_id: b.chat_id, parent_id: b.parent_id, role: "user", parts: b.parts, request_id: null, model: null, status: "done" }, sentAt).id;
       messageId = chats.add(
-        { chat_id: b.chat_id, parent_id: userMessageId, role: "assistant", parts: [...result.parts, { type: "text", text }], request_id: f.request_id, model: f.served_model, status: !live() || f.error?.code === "client.aborted" ? "stopped" : f.error ? "error" : "done" },
+        { chat_id: b.chat_id, parent_id: userMessageId, role: "assistant", parts: [...result.parts, { type: "text", text }], request_id: f.request_id, model: f.served_model, status: agentRun ? (f.error ? "error" : "done") : !live() || f.error?.code === "client.aborted" ? "stopped" : f.error ? "error" : "done" }, // the agent keeps working when the page leaves: its reply is whole
         new Date().toISOString(),
       ).id;
     } catch (e) {
       // the reply is still shown, with no id to branch from
       deps.event({ kind: "error", code: "chat.store_failed", owner: "commons", message: e instanceof Error ? e.message : String(e), conversationId: f.conversation_id });
     }
-    if (messageId && !f.error && live()) void titleChat(deps, b.chat_id, f.conversation_id, b.parts ?? parent?.parts ?? [], text);
+    endRun(f.error ? "failed" : "done", f.error ? (f.error.message ?? f.error.code) : null, f.request_id);
+    if (messageId && !f.error && (live() || agentRun)) void titleChat(deps, b.chat_id, f.conversation_id, b.parts ?? parent?.parts ?? [], text);
     let error = f.error;
     if (error) {
       // masked before the cut, so a secret across the 500th character is never left half-shown
@@ -279,6 +311,7 @@ export async function chatRoute(deps: DashboardDeps, req: IncomingMessage, res: 
     write(sseFrame("commons.done", { ...page, error, user_message_id: userMessageId, message_id: messageId }));
     res.end();
   } finally {
+    endRun("failed", "the request ended without a reply", null); // a throw before the reply was stored; no-op once the run is closed
     if (!res.writableEnded) res.end();
   }
 }

@@ -7,6 +7,8 @@ export type Part =
   | { type: "image"; data_url: string }
   // a tool call the engine ran for this reply (written by the engine only; the result text is not kept, just a summary and the sources)
   | { type: "tool"; id: string; name: string; args: string; ok: boolean; summary: string; ms: number; sources?: { n: number; url: string; title: string }[] };
+/** One @read run of the agent (schema 10). */
+export type RunRow = { id: string; parent_id: string | null; request_id: string | null; status: "running" | "done" | "failed"; started_at: string; finished_at: string | null; error: string | null };
 export type ChatRow = { id: string; conversation_id: string; title: string | null; created_at: string; updated_at: string; last_model: string | null };
 export type ChatMessage = {
   id: string; chat_id: string; parent_id: string | null; role: "user" | "assistant"; parts: Part[]; redact_count: number;
@@ -70,11 +72,11 @@ export class ChatStore {
   }
 
   /** The chat and its whole message tree, oldest first; undefined when unknown or deleted. */
-  open(chatId: string): { chat: ChatRow; messages: ChatMessage[] } | undefined {
+  open(chatId: string, now: string = new Date().toISOString(), runTimeoutS = 900): { chat: ChatRow; messages: ChatMessage[]; run: RunRow | null } | undefined {
     const chat = this.db.prepare(`select ${CHAT_COLS} from chats where id = ? and deleted_at is null`).get(chatId) as ChatRow | undefined;
     if (!chat) return undefined;
     const rows = this.db.prepare(`select ${MSG_COLS} from chat_messages where chat_id = ? order by created_at, rowid`).all(chatId) as MessageRow[];
-    return { chat, messages: rows.map(toMessage) };
+    return { chat, messages: rows.map(toMessage), run: this.latestRun(chatId, now, runTimeoutS) };
   }
 
   /** Newest `updated_at` first; `q` matches title substrings literally; the cursor is `updated_at|id` of the last row. */
@@ -114,5 +116,37 @@ export class ChatStore {
 
   setTitleIfEmpty(id: string, title: string): void {
     this.db.prepare("update chats set title = ? where id = ? and title is null").run(this.mask(title).text, id);
+  }
+
+  /** A new run in `running`; returns its id. */
+  startRun(chatId: string, parentId: string | null, now: string): string {
+    const id = randomUUID();
+    this.db.prepare("insert into chat_runs(id, chat_id, parent_id, status, started_at) values (?, ?, ?, 'running', ?)").run(id, chatId, parentId, now);
+    return id;
+  }
+
+  finishRun(id: string, status: "done" | "failed", error: string | null, requestId: string | null, now: string): void {
+    this.db.prepare("update chat_runs set status = ?, error = ?, request_id = ?, finished_at = ? where id = ? and status = 'running'").run(status, error, requestId, now, id);
+  }
+
+  /** The newest run of a chat; a `running` one older than `timeoutS` is reported failed (read-only: a GET never writes). */
+  latestRun(chatId: string, now: string, timeoutS: number): RunRow | null {
+    const r = this.db.prepare("select id, parent_id, request_id, status, started_at, finished_at, error from chat_runs where chat_id = ? order by started_at desc, rowid desc limit 1").get(chatId) as RunRow | undefined;
+    if (!r) return null;
+    if (r.status === "running" && Date.parse(now) - Date.parse(r.started_at) > timeoutS * 1000) return { ...r, status: "failed", error: "the agent did not finish in time" };
+    return r;
+  }
+
+  /** Marks every `running` run started at or before `now - timeoutS` failed; serve start passes 0 (nothing survives a restart). Returns how many. */
+  reapRuns(now: string, timeoutS: number): number {
+    const cutoff = new Date(Date.parse(now) - timeoutS * 1000).toISOString();
+    return Number(this.db.prepare("update chat_runs set status = 'failed', error = ?, finished_at = ? where status = 'running' and started_at <= ?").run(timeoutS === 0 ? "serve restarted while the agent was working" : "the agent did not finish in time", now, cutoff).changes);
+  }
+
+  /** A run that was refused before it began: its run and user message go, and the chat too when nothing else is in it. */
+  discardRun(runId: string, chatId: string, userMessageId: string | null): void {
+    this.db.prepare("delete from chat_runs where id = ?").run(runId);
+    if (userMessageId) this.db.prepare("delete from chat_messages where id = ?").run(userMessageId);
+    this.db.prepare("delete from chats where id = ? and not exists (select 1 from chat_messages where chat_id = ?) and not exists (select 1 from chat_runs where chat_id = ?)").run(chatId, chatId, chatId);
   }
 }

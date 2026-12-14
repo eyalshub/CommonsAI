@@ -119,6 +119,7 @@ export type RoutingConfig = {
   ladder?: boolean; // routing ladder §5.1: family + rung routing of commons-auto chats; default false
   lambda?: number; // §6.1: score = success − lambda × cost_usd per conversation; default 10
   judge_max_chars?: number; // §6.5: commons judge trims the transcript middle to this; default 6000
+  read_agent_timeout_s?: number; // Commons App Stage 3: an @read run with no end after this long is failed (run record); default 900
   read_agent?: string; // OpenClaw Stage B1.5: commons-auto sends a message tagged @read (or naming /projects/) to this catalog model; unset = off
   jev?: JevConfig; // Jev router §4: Jev classifies ladder chats first; absent = the ladder classifier only
   tool_worker?: string; // catalog model used during mid-turn tool loops instead of a heavy Rung 3 model
@@ -378,6 +379,7 @@ const schema = z
         lambda: z.number().nonnegative().default(10),
         judge_max_chars: z.number().int().min(500).default(6000),
         read_agent: z.string().min(1).optional(),
+        read_agent_timeout_s: z.number().int().min(30).optional(),
         tool_worker: z.string().min(1).optional(),
         max_tool_rounds: z.number().int().min(1).default(6),
         tool_result_max_chars: z.number().int().min(500).default(4000),
@@ -712,6 +714,7 @@ routing:
   classifier_max_chars: 4000
   # baseline: z-ai/glm-5.3    # savings are measured against this model; default: what commons-auto's pick resolves to
   # read_agent: openclaw/read   # commons-auto sends a message tagged @read (or naming /projects/) to OpenClaw's read agent; never the write agent
+  # read_agent_timeout_s: 900   # the app chat marks an @read run with no end after this long as failed (default 900)
   max_tool_rounds: 6            # circuit breaker: max tool rounds per turn before forcing final synthesis
   tool_result_max_chars: 4000   # trims oversized tool results in the active turn without breaking prompt cache
   daily_cap_usd: null     # USD a day; over it new routed chats bind fast (nothing is blocked)

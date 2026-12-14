@@ -1983,3 +1983,73 @@ test("GET /chat/tools lists what the picker offers and whether SearXNG and the e
   const res = await fetch(`${c.base}/_commons/api/v1/chat/tools`, { headers: { cookie } });
   expect(await res.json()).toEqual({ tools: [expect.objectContaining({ name: "search_web", group: "search" }), expect.objectContaining({ name: "fetch_url", group: "search" })], web: { searxng: false, extract: false } });
 });
+
+// --- @read run record (Commons App Stage 3, §10a): the agent keeps working when the page closes ---
+const READ_APP = (over: Parameters<typeof startCommons>[1] = {}) => ({
+  providers: (u: string) => ({ claw: { kind: "openai" as const, key: "k", url: `${u}/v1`, session_user: true } }),
+  models: [{ name: "openclaw/read", provider: "claw", tier: "long_context" as const, price: { in: 0, out: 0 } }],
+  aliases: { "commons-auto": { pick: "code" as const } },
+  routing: { fallback: true, smart: false, read_agent: "openclaw/read" },
+  ...over,
+});
+const READ_BODY = { ...APP_BODY, model: "commons-auto", parts: say("@read what is in /projects/Foo?") };
+const runs = () => c.db.prepare("select * from chat_runs order by started_at").all() as Obj[];
+
+test("@read: closing the page does not abort the agent; the reply is stored done and the run is done", async () => {
+  let release: () => void = () => {};
+  const held = new Promise<void>((r) => (release = r));
+  const chat = await startApp(READ_APP({ hold: (b) => (b.model === "openclaw/read" ? held : undefined) }));
+  const ac = new AbortController();
+  const res = await chat(READ_BODY, ac.signal);
+  await res.body!.getReader().read();
+  // the user message and a running run are stored while the agent works
+  await vi.waitFor(() => expect(runs()).toEqual([expect.objectContaining({ status: "running", chat_id: "tab_abc12345" })]));
+  expect(chatRows().map((r) => r.role)).toEqual(["user"]);
+  ac.abort();
+  await new Promise((r) => setTimeout(r, 50));
+  expect(c.mock.calls[0]!.aborted).toBe(false);
+  release();
+  await vi.waitFor(() => expect(runs()[0]).toMatchObject({ status: "done", error: null, request_id: expect.any(String) }));
+  expect(chatRows().map((r) => [r.role, r.status])).toEqual([["user", "done"], ["assistant", "done"]]);
+  expect(runs()[0]!.parent_id).toBe(chatRows()[0]!.id);
+  expect((c.mock.calls[0]!.body as Obj).model).toBe("openclaw/read");
+});
+
+test("@read: a failed agent call stores an error reply and a failed run", async () => {
+  const chat = await startApp(READ_APP({ providers: () => ({ claw: { kind: "openai" as const, key: "k", url: "http://127.0.0.1:9/v1", session_user: true } }) }));
+  const evs = await appEvents(await chat(READ_BODY));
+  expect(named(evs, "commons.done").error).not.toBeNull();
+  expect(runs()).toEqual([expect.objectContaining({ status: "failed", error: expect.any(String) })]);
+  expect(chatRows().at(-1)).toMatchObject({ role: "assistant", status: "error" });
+});
+
+test("@read: a refusal before the agent starts leaves no run, no user message and no chat", async () => {
+  const chat = await startApp(READ_APP());
+  c.config.spend = { warn_usd: null, hard_usd: 1 };
+  c.db.prepare("insert into conversations(id, conversation_key, client, first_at, last_at) values ('cv_paid', 'k', 'other', '2026-01-01', '2026-01-01')").run();
+  c.db.prepare(`insert into requests(id, conversation_id, seq, at, endpoint, origin, requested_model, served_model, served_provider, stream, cost_usd, duration_ms)
+    values ('req_paid', 'cv_paid', 1, ?, 'messages', 'client', 'm', 'm', 'p', 0, 2, 1)`).run(new Date().toISOString());
+  const res = await chat(READ_BODY);
+  expect(res.status).toBe(403);
+  expect(runs()).toEqual([]);
+  expect(c.db.prepare("select (select count(*) from chats) as chats, (select count(*) from chat_messages) as msgs").get()).toEqual({ chats: 0, msgs: 0 });
+});
+
+test("@read: a message that does not ask for the agent is an ordinary reply with no run, and the page leaving still aborts it", async () => {
+  const chat = await startApp(READ_APP({ hold: () => new Promise(() => {}) }));
+  const ac = new AbortController();
+  const res = await chat({ ...READ_BODY, parts: say("hello") }, ac.signal);
+  await res.body!.getReader().read();
+  ac.abort();
+  await vi.waitFor(() => expect(c.mock.calls[0]!.aborted).toBe(true));
+  expect(runs()).toEqual([]);
+});
+
+test("GET chats/:id carries the latest run", async () => {
+  const chat = await startApp(READ_APP());
+  await appEvents(await chat(READ_BODY));
+  const login = await fetch(`${c.base}/_commons/?t=${c.dashboard!.oneTimeToken()}`, { redirect: "manual" });
+  const cookie = String(login.headers.get("set-cookie")).split(";")[0]!;
+  const open = (await (await fetch(`${c.base}/_commons/api/v1/chats/tab_abc12345`, { headers: { cookie } })).json()) as Obj;
+  expect(open.run).toMatchObject({ status: "done", error: null });
+});

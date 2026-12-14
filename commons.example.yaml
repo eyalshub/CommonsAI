@@ -64,6 +64,7 @@ routing:
   classifier_max_chars: 4000
   # baseline: z-ai/glm-5.3    # savings are measured against this model; default: what commons-auto's pick resolves to
   # read_agent: openclaw/read   # commons-auto sends a message tagged @read (or naming /projects/) to OpenClaw's read agent; never the write agent
+  # read_agent_timeout_s: 900   # the app chat marks an @read run with no end after this long as failed (default 900)
   max_tool_rounds: 6            # circuit breaker: max tool rounds per turn before forcing final synthesis
   tool_result_max_chars: 4000   # trims oversized tool results in the active turn without breaking prompt cache
   daily_cap_usd: null     # USD a day; over it new routed chats bind fast (nothing is blocked)

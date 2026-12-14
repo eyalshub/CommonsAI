@@ -100,6 +100,7 @@ export type AppCall = {
   body: string;
   sink: Sink;
   facts: { route(f: RouteFact): void; memory(f: MemoryFact): void; done(f: DoneFact): void };
+  detach?: boolean; // an @read run: the page leaving does not abort the upstream call; the reply is stored when it ends (§10a)
 };
 export type AppChat = (req: IncomingMessage, res: ServerResponse, call: AppCall) => Promise<void>;
 
@@ -937,10 +938,10 @@ async function handle(
   // call: on Node 24 req "close" no longer fires once the body was consumed, so the response is watched instead.
   const ac = new AbortController();
   res.on("close", () => {
-    if (!res.writableFinished) ac.abort();
+    if (!res.writableFinished && !app?.detach) ac.abort();
   });
   // a client that left during routing or the memory step closed before the listener existed: no paid call for nobody
-  if ((res.destroyed || res.socket?.destroyed) && !res.writableFinished) ac.abort();
+  if ((res.destroyed || res.socket?.destroyed) && !res.writableFinished && !app?.detach) ac.abort();
   const headers: Record<string, string> = {};
   for (const [k, v] of Object.entries(hdrs))
     if (typeof v === "string" && k !== "x-api-key" && k !== "authorization")
