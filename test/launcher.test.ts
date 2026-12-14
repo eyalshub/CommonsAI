@@ -31,9 +31,30 @@ describe("launcher scripts (static)", () => {
       /^Start-Process msedge -ArgumentList "--app=\$url" -ErrorAction Stop$/,
       /^try \{ Start-Process \$url -ErrorAction Stop \} catch \{ Log "app: the default browser did not open" \}$/,
     ];
-    const lines = code("launch.ps1").split("\n").map((l) => l.trim()).filter((l) => l.includes("$url"));
+    // any spelling of the variable: $url, $URL, ${url}
+    const lines = code("launch.ps1").split("\n").map((l) => l.trim()).filter((l) => /\$\{?url\b/i.test(l));
     expect(lines).toHaveLength(4);
     for (const l of lines) expect(allowed.some((r) => r.test(l)), l).toBe(true);
+  });
+
+  it("the url check catches $URL and ${url} too", () => {
+    const uses = (l: string) => /\$\{?url\b/i.test(l);
+    expect(["$URL", "${url}", "x $Url y", "$url"].every(uses)).toBe(true);
+    expect(uses("$urlish")).toBe(false);
+  });
+
+  it("launch.ps1 docker info and compose run with a time limit, and compose's stderr is logged", () => {
+    const c = code("launch.ps1");
+    for (const l of c.split("\n").filter((l) => /&\s*docker\s/i.test(l))) expect(l, l).toMatch(/\{ param\(\$repo\)/); // only inside a limited job
+    expect(c).toMatch(/Invoke-Limited \{[^\n]*docker compose[^\n]*\} 120/);
+    expect(c).toMatch(/Invoke-Limited \{[^\n]*docker info[^\n]*\} 20/);
+    expect(c).toContain("helpers: compose said:");
+  });
+
+  it("launcher.md quotes the url pattern with its dots and question mark escaped, as launch.ps1 has it", () => {
+    const md = readFileSync(new URL("../docs/modules/launcher.md", import.meta.url), "utf8");
+    const pattern = /-notmatch '([^']+)'/.exec(code("launch.ps1"))![1]!;
+    expect(md).toContain(`\`${pattern}\``);
   });
 
   it("launch.ps1 finds Edge through Start-Process (App Paths), not Get-Command (PATH only)", () => {
@@ -42,6 +63,10 @@ describe("launcher scripts (static)", () => {
 
   it("launch.ps1 skips docker when the three helpers already answer", () => {
     expect(code("launch.ps1")).toContain('Log "helpers up"');
+  });
+
+  it("install-shortcuts.ps1 gives the shortcut an icon", () => {
+    expect(code("install-shortcuts.ps1")).toMatch(/\$s\.IconLocation\s*=/);
   });
 
   it("install-shortcuts.ps1 launches hidden and points at launch.ps1", () => {

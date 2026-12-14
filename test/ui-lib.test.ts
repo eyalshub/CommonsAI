@@ -1214,3 +1214,64 @@ describe("chat view", () => {
     expect(APP_SNIPPET.startsWith("  app:")).toBe(true);
   });
 });
+
+import { html } from "../ui/lib/view.js";
+import { Dialog } from "../ui/components/dialog.js";
+import { Palette } from "../ui/components/palette.js";
+import { fakeDocument, key, render } from "./helpers/dom.ts";
+
+describe("focus and keys (test/helpers/dom.ts)", () => {
+  test("palette: Esc closes it, and the opener gets focus back", () => {
+    const d = fakeDocument();
+    try {
+      let closed = 0;
+      const dialog = render(html`<${Palette} open=${true} onClose=${() => closed++} models=${[]} onModel=${() => {}} />`).find((n) => n.props.role === "dialog")!;
+      const out = key(dialog, "Escape");
+      expect(closed).toBe(1);
+      expect(out.stopped).toBe(true); // the app's own Esc handler never sees it
+      // focus returns to what opened it when the dialog closes
+      const opener = d.el("opener");
+      const dlg = new Dialog({ open: true, label: "x", onClose: () => {} });
+      dlg.opener = opener as never;
+      dlg.props = { ...dlg.props, open: false };
+      dlg.componentDidUpdate({ open: true });
+      expect(opener.focused).toBe(1);
+      expect(d.doc.activeElement).toBe(opener);
+    } finally {
+      d.restore();
+    }
+  });
+
+  test("Dialog traps Tab: from the last control to the first, Shift+Tab from the first (or the box) to the last, the middle is left alone", () => {
+    const d = fakeDocument();
+    try {
+      const [a, b, c] = [d.el("a"), d.el("b"), d.el("c")];
+      const box = d.el("box");
+      const dlg = new Dialog({ open: true, label: "x", onClose: () => {} });
+      dlg.box.current = Object.assign(box, { querySelectorAll: () => [a, b, c] }) as never;
+      const node = render(dlg.render()).find((n) => n.props.role === "dialog")!;
+      d.doc.activeElement = c;
+      expect(key(node, "Tab").prevented).toBe(true);
+      expect(d.doc.activeElement).toBe(a);
+      expect(key(node, "Tab", { shiftKey: true }).prevented).toBe(true);
+      expect(d.doc.activeElement).toBe(c);
+      d.doc.activeElement = b;
+      expect(key(node, "Tab").prevented).toBe(false);
+      expect(key(node, "Tab", { shiftKey: true }).prevented).toBe(false);
+      d.doc.activeElement = box; // a click on the box itself: Shift+Tab stays inside
+      expect(key(node, "Tab", { shiftKey: true }).prevented).toBe(true);
+      expect(d.doc.activeElement).toBe(c);
+    } finally {
+      d.restore();
+    }
+  });
+});
+
+describe("design tokens", () => {
+  test("every font-size and line-height token is used somewhere", () => {
+    const css = ["tokens.css", "components.css"].map((f) => readFileSync(join(import.meta.dirname, "..", "ui", "css", f), "utf8")).join("\n") + readFileSync(join(import.meta.dirname, "..", "ui", "style.css"), "utf8");
+    const defined = [...css.matchAll(/(--(?:fs-\d|lh)):/g)].map((m) => m[1]!);
+    expect(defined.length).toBeGreaterThan(3);
+    for (const t of defined) expect(css, t).toContain(`var(${t})`);
+  });
+});

@@ -15,6 +15,9 @@ foreach ($p in $paths) {
   $s.Arguments = "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$repo\scripts\launch.ps1`""
   $s.WorkingDirectory = $repo
   $s.Description = "Start Commons and open the app"
+  # the app opens in Edge, so the shortcut wears its icon; the shell's generic window icon when Edge is not registered
+  $edge = (Get-ItemProperty "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\msedge.exe" -ErrorAction SilentlyContinue)."(default)"
+  $s.IconLocation = if ($edge) { "$edge,0" } else { "$env:WINDIR\System32\shell32.dll,13" }
   $s.Save()
   Write-Output "created $p"
 }

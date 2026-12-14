@@ -9,7 +9,15 @@ function Log($m) { Add-Content -Encoding utf8 $log "$(Get-Date -Format o) $m" }
 function Test-Http($u) { try { $null = Invoke-WebRequest -Uri $u -UseBasicParsing -TimeoutSec 2; $true } catch { $false } }
 function Test-Tcp($p) { try { $c = New-Object Net.Sockets.TcpClient; $c.Connect("127.0.0.1", $p); $c.Close(); $true } catch { $false } }
 function Wait-Until($test, $seconds) { $end = (Get-Date).AddSeconds($seconds); while ((Get-Date) -lt $end) { if (& $test) { return $true }; Start-Sleep -Seconds 2 }; return [bool](& $test) }
-function Test-Docker { & docker info *> $null; $LASTEXITCODE -eq 0 }
+# a docker command that hangs (Docker Desktop half started) must not hang the launcher: it runs as a job with a time limit; the last output item is its exit code
+function Invoke-Limited([scriptblock]$block, [int]$seconds) {
+  $job = Start-Job -ScriptBlock $block -ArgumentList $repo
+  if (-not (Wait-Job $job -Timeout $seconds)) { Stop-Job $job; Remove-Job $job -Force; return @{ timedOut = $true; code = $null; text = "" } }
+  $items = @(Receive-Job $job 2>&1); Remove-Job $job -Force
+  $code = if ($items.Count) { $items[-1] } else { $null }
+  return @{ timedOut = $false; code = $code; text = ((@($items | Select-Object -SkipLast 1) | Out-String).Trim() -replace '\s+', ' ') }
+}
+function Test-Docker { $r = Invoke-Limited { param($repo) & docker info *> $null; $LASTEXITCODE } 20; (-not $r.timedOut) -and $r.code -eq 0 }
 
 # one launcher at a time: a double-click started 3-5 copies whose Add-Content calls collided and dropped lines (2026-12-14)
 $mutex = New-Object Threading.Mutex($false, "Local\CommonsLaunch")
@@ -43,8 +51,11 @@ if (@($helpers | Where-Object { -not (& $_[1]) }).Count -eq 0) { Log "helpers up
   }
   if (Test-Docker) {
     # D2 exception: exactly this one compose command; --no-build and --no-recreate keep existing containers as they are
-    $null = & docker compose -f deploy\chat-uis\docker-compose.yml up -d --no-build --no-recreate searxng extract tts
-    Log "helpers: compose exit code $LASTEXITCODE"
+    $r = Invoke-Limited { param($repo) Set-Location $repo; & docker compose -f deploy\chat-uis\docker-compose.yml up -d --no-build --no-recreate searxng extract tts 2>&1; $LASTEXITCODE } 120
+    if ($r.timedOut) { Log "helpers: compose gave no answer within 120 s" } else {
+      Log "helpers: compose exit code $($r.code)"
+      if ($r.code -ne 0 -and $r.text) { Log "helpers: compose said: $($r.text.Substring(0, [Math]::Min(400, $r.text.Length)))" }
+    }
     # a failure is logged and never blocks
     foreach ($h in $helpers) {
       if (Wait-Until $h[1] 30) { Log "helper $($h[0]): up" } else { Log "helper $($h[0]): not answering after 30 s" }
