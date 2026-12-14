@@ -19,6 +19,7 @@ import { Cooldowns } from "../src/fallback.ts";
 import { conversationIdOf } from "../src/identity.ts";
 import { sseEvents } from "../src/sse.ts";
 import { CLASSIFIER_SYSTEM } from "../src/classify.ts";
+import { TITLE_SYSTEM } from "../src/dashboard/chat.ts";
 
 type Obj = Record<string, any>;
 
@@ -1714,4 +1715,33 @@ test("a /v1 request can never select the app profile", async () => {
     expect((await post("/v1/chat/completions", openai, { ...JSON_HDR, ...auth })).status).toBe(401);
   expect(c.mock.calls).toHaveLength(0);
   expect(rows()).toHaveLength(0);
+});
+
+const TITLE_MODELS: ModelEntry[] = [
+  { name: "gpt-5-codex", provider: "openai", tier: "balanced" },
+  { name: "m-fast", provider: "openai", tier: "fast", price: { in: 0.1, out: 0.4 } },
+];
+const isTitle = (b: Obj) => b.messages?.[0]?.content === TITLE_SYSTEM;
+const chatTitleOf = (id: string) => (c.db.prepare("select title from chats where id = ?").get(id) as Obj | undefined)?.title;
+
+test("title: one side call after the first done reply, stored, under the chat's conversation", async () => {
+  const chat = await startApp({ models: TITLE_MODELS, reply: (b) => (isTitle(b) ? { content: [{ role: "assistant", content: '  "Greeting chat"\n' }] } : undefined) });
+  await appEvents(await chat(APP_BODY));
+  await vi.waitFor(() => expect(chatTitleOf("tab_abc12345")).toBe("Greeting chat"));
+  const side = rows().filter((r) => r.purpose === "title");
+  expect(side).toHaveLength(1);
+  expect(side[0]).toMatchObject({ conversation_id: conversationIdOf("tab_abc12345"), served_model: "m-fast" });
+  expect(c.mock.calls.filter((m) => isTitle((m as Obj).body))).toHaveLength(1);
+});
+
+test("title: not called again once a title exists, and not after an error reply", async () => {
+  const chat = await startApp({ models: TITLE_MODELS, reply: (b) => (isTitle(b) ? { content: [{ role: "assistant", content: "Greeting chat" }] } : undefined) });
+  const first = named(await appEvents(await chat(APP_BODY)), "commons.done");
+  await vi.waitFor(() => expect(chatTitleOf("tab_abc12345")).toBe("Greeting chat"));
+  await appEvents(await chat({ ...APP_BODY, parent_id: first.message_id, parts: [{ type: "text", text: "and again" }] }));
+  expect(rows().filter((r) => r.purpose === "title")).toHaveLength(1);
+  const failing = await startApp({ models: TITLE_MODELS, statusByModel: { "gpt-5-codex": { status: 500 } } });
+  await appEvents(await failing({ ...APP_BODY, chat_id: "tab_err00001" }));
+  expect(rows().filter((r) => r.purpose === "title")).toHaveLength(0);
+  expect(chatTitleOf("tab_err00001")).toBeNull();
 });

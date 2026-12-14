@@ -2,10 +2,12 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { z } from "zod";
 import { ChatStore, type ChatMessage, type Part } from "../chats.ts";
 import { conversationIdOf } from "../identity.ts";
+import { complete, type OwnCallDeps } from "../llm.ts";
 import { APP_SESSION_HEADER, appProfile } from "../profiles.ts";
 import type { AppCall } from "../server.ts";
 import { ApiError, parse } from "./api.ts";
 import { SECURITY, type DashboardDeps } from "./http.ts";
+import { logOf } from "./own.ts";
 
 const IMAGES_MAX = 4;
 const TEXT_MAX = 200_000;
@@ -59,6 +61,22 @@ export function threadMessages(branch: ChatMessage[], extra?: Part[]): { role: s
   }
   while (start < all.length - 1 && all[start]!.role !== "user") start++;
   return all.slice(start);
+}
+
+export const TITLE_SYSTEM = "Write a title of at most 6 words for this chat, in the chat's language. Reply with the title only.";
+
+/** G5: one cheap side call naming a chat from its first exchange; null (logged) when there is no fast model or the call fails. Inputs are masked first. */
+export async function chatTitle(deps: OwnCallDeps, firstUser: string, reply: string): Promise<string | null> {
+  const model = deps.catalog.ofTier("fast", "openai")[0]?.model;
+  if (!model) return null;
+  try {
+    const r = await complete(deps, { model, system: TITLE_SYSTEM, user: `${firstUser.slice(0, 2000)}\n\n${reply.slice(0, 2000)}`, maxTokens: 30, purpose: "title", timeoutMs: 15000, reasoning: "off" });
+    const t = r.text.trim().replace(/^["'“”‘’«»]+|["'“”‘’«»]+$/g, "").trim().slice(0, 80);
+    return t || null;
+  } catch (e) {
+    deps.log({ code: "title.failed", owner: "commons", retry: "never", message: e instanceof Error ? e.message : String(e) });
+    return null;
+  }
 }
 
 /** One server-sent event. */
@@ -153,6 +171,7 @@ export async function chatRoute(deps: DashboardDeps, req: IncomingMessage, res: 
           // the reply is still shown, with no id to branch from
           deps.event({ kind: "error", code: "chat.store_failed", owner: "commons", message: e instanceof Error ? e.message : String(e), conversationId: f.conversation_id });
         }
+        if (messageId && !f.error && live()) void titleChat(deps, b.chat_id, f.conversation_id, (b.parts ?? parent?.parts ?? []), text);
         let error = f.error;
         if (error) {
           const raw = error.message ?? (kept.length ? providerMessage(Buffer.concat(kept)) : undefined);
@@ -174,5 +193,18 @@ export async function chatRoute(deps: DashboardDeps, req: IncomingMessage, res: 
     await deps.chat!(req, res, call);
   } finally {
     if (!res.writableEnded) res.end();
+  }
+}
+
+/** After the first good reply of an untitled chat: the side call, then the title stored; never delays the done frame, never throws. */
+async function titleChat(deps: DashboardDeps, chatId: string, conversationId: string, userParts: Part[], reply: string): Promise<void> {
+  try {
+    const row = deps.db.prepare("select title from chats where id = ? and deleted_at is null").get(chatId) as { title: string | null } | undefined;
+    if (!row || row.title !== null) return;
+    const user = deps.store.mask(userParts.flatMap((p) => (p.type === "text" ? [p.text] : [])).join("\n"));
+    const title = await chatTitle({ catalog: deps.catalog, store: deps.store, conversationId, log: logOf(deps) }, user, deps.store.mask(reply));
+    if (title) new ChatStore(deps.db, (t) => deps.store.maskCount(t)).setTitleIfEmpty(chatId, title);
+  } catch (e) {
+    deps.event({ kind: "error", code: "title.failed", owner: "commons", message: e instanceof Error ? e.message : String(e) });
   }
 }
