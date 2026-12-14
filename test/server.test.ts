@@ -2053,3 +2053,32 @@ test("GET chats/:id carries the latest run", async () => {
   const open = (await (await fetch(`${c.base}/_commons/api/v1/chats/tab_abc12345`, { headers: { cookie } })).json()) as Obj;
   expect(open.run).toMatchObject({ status: "done", error: null });
 });
+
+// --- security review fixes (Stage 3, Tasks 1–3) ---
+test("app chat tools: at most CALLS_MAX calls run per reply; the model's ids and names are cut and masked before the page or the store", async () => {
+  const searxng = await webStub(() => SEARX);
+  const many = Array.from({ length: 21 }, (_, i) => callOf(`c${i}`, "search_web", { query: `q${i}` }));
+  const longName = callOf("x".repeat(200), `${SECRET}${"n".repeat(100)}`, {});
+  const chat = await startApp({ web: { searxng_url: searxng.url }, routing: { fallback: true, tool_result_max_chars: 50_000 }, reply: loopReply(asksFor(...many, longName)) });
+  const evs = await appEvents(await chat({ ...APP_BODY, ...SEARCH_ON }));
+  expect(searxng.hits).toBe(20);
+  expect(toolMsgs(1)[20]).toMatch(/more than 20 tool calls in one reply/);
+  const frames = evs.filter((e) => e.event === "commons.tool").map((e) => JSON.parse(e.data) as Obj);
+  const last = frames.at(-1)!;
+  expect(last.id.length).toBeLessThanOrEqual(64);
+  expect(last.name.length).toBeLessThanOrEqual(64);
+  expect(JSON.stringify(frames)).not.toContain(SECRET);
+  expect(chatRows().find((r) => r.role === "assistant")!.parts_json).not.toContain(SECRET);
+});
+
+test("@read: a detached agent call that never ends is aborted at read_agent_timeout_s; the run fails and the reply is stored as an error", async () => {
+  const chat = await startApp(READ_APP({ hold: (b) => (b.model === "openclaw/read" ? new Promise(() => {}) : undefined) }));
+  c.config.routing.read_agent_timeout_s = 0.3; // seconds; the yaml floor (30) is the loader's, not the route's
+  const ac = new AbortController();
+  const res = await chat(READ_BODY, ac.signal);
+  await res.body!.getReader().read();
+  ac.abort(); // the page leaves first: only the deadline can end the call
+  await vi.waitFor(() => expect(runs()[0]).toMatchObject({ status: "failed", error: "the agent did not finish in time" }), { timeout: 3000 });
+  expect(c.mock.calls[0]!.aborted).toBe(true);
+  expect(chatRows().at(-1)).toMatchObject({ role: "assistant", status: "error" });
+});

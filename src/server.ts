@@ -101,6 +101,7 @@ export type AppCall = {
   sink: Sink;
   facts: { route(f: RouteFact): void; memory(f: MemoryFact): void; done(f: DoneFact): void };
   detach?: boolean; // an @read run: the page leaving does not abort the upstream call; the reply is stored when it ends (§10a)
+  deadlineMs?: number; // the upstream call is aborted after this long whatever the page does (a detached call has no other end)
 };
 export type AppChat = (req: IncomingMessage, res: ServerResponse, call: AppCall) => Promise<void>;
 
@@ -942,6 +943,7 @@ async function handle(
   });
   // a client that left during routing or the memory step closed before the listener existed: no paid call for nobody
   if ((res.destroyed || res.socket?.destroyed) && !res.writableFinished && !app?.detach) ac.abort();
+  if (app?.deadlineMs) setTimeout(() => ac.abort(), app.deadlineMs).unref(); // a no-op once the call has ended
   const headers: Record<string, string> = {};
   for (const [k, v] of Object.entries(hdrs))
     if (typeof v === "string" && k !== "x-api-key" && k !== "authorization")

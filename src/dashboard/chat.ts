@@ -111,7 +111,7 @@ function providerMessage(raw: Buffer): string | undefined {
  * A response that never reaches a socket. Rounds after the first run `handle` on one, so a refusal in the middle of a loop (the spend cap)
  * is read here instead of being written onto a page whose head is already sent; the page leaving aborts it like a real response.
  */
-function detached(req: IncomingMessage, page: ServerResponse): { res: ServerResponse; refusal(): Refusal | null } {
+function detached(req: IncomingMessage, page: ServerResponse): { res: ServerResponse; refusal(): Refusal | null; dispose(): void } {
   const res = new ServerResponse(req);
   res.assignSocket(new Writable({ write: (_chunk, _enc, cb) => cb() }) as never);
   let status = 0;
@@ -121,11 +121,13 @@ function detached(req: IncomingMessage, page: ServerResponse): { res: ServerResp
   const end = r.end.bind(res);
   r.writeHead = (...a) => ((status = Number(a[0])), writeHead(...a));
   r.end = (...a) => (typeof a[0] === "string" || Buffer.isBuffer(a[0]) ? chunks.push(Buffer.from(a[0])) : 0, end(...a));
-  page.on("close", () => {
+  const onClose = () => {
     if (!page.writableFinished) res.destroy();
-  });
+  };
+  page.on("close", onClose);
   return {
     res,
+    dispose: () => void page.off("close", onClose), // one per round: up to max_tool_rounds would pass the listener warning
     refusal: () => {
       if (status < 400) return null;
       const e = (() => {
@@ -213,12 +215,12 @@ export async function chatRoute(deps: DashboardDeps, req: IncomingMessage, res: 
     let swallow = false; // the provider answered something other than a 2xx event stream
     const kept: Buffer[] = [];
     let keptBytes = 0;
-    const target = n === 1 ? { res, refusal: (): Refusal | null => null } : detached(req, res);
+    const target = n === 1 ? { res, refusal: (): Refusal | null => null, dispose: () => {} } : detached(req, res);
     const call: AppCall = {
       matched,
       headers: { "content-type": "application/json", accept: "text/event-stream", [matched.profile.session_header ?? APP_SESSION_HEADER]: b.chat_id },
       body: JSON.stringify({ model: b.model, messages: msgs, stream: true, ...(defs ? { tools: defs } : {}) }),
-      ...(agentRun ? { detach: true } : {}),
+      ...(agentRun ? { detach: true, deadlineMs: (deps.config.routing.read_agent_timeout_s ?? 900) * 1000 } : {}),
       sink: {
         // the provider's status and content type are not passed on: the page always gets a 200 event stream
         writeHead: (status, headers) => {
@@ -249,8 +251,14 @@ export async function chatRoute(deps: DashboardDeps, req: IncomingMessage, res: 
         },
       },
     };
-    await deps.chat!(req, target.res, call);
+    try {
+      await deps.chat!(req, target.res, call);
+    } finally {
+      target.dispose();
+    }
     const done = fact as DoneFact | null;
+    // a detached agent call is only ever aborted by its deadline
+    if (agentRun && done?.error?.code === "client.aborted") done.error = { code: "agent.timeout", message: "the agent did not finish in time" };
     if (done?.error && done.error.message === undefined && kept.length) {
       const raw = providerMessage(Buffer.concat(kept));
       if (raw !== undefined) done.error = { ...done.error, message: raw };

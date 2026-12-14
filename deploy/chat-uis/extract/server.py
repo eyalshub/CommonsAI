@@ -9,14 +9,23 @@ from urllib.parse import urljoin, urlsplit
 
 import trafilatura
 import urllib3
+import urllib3.util.connection as urllib3_connection
 
 # Commons' app chat lets a model choose the URL: every hop (the first request and each redirect) must be a public host, so a page
-# cannot bounce this container to the Docker network, the host or a cloud metadata address. Checked by name before connecting;
-# a name that changes its answer between this check and the connection (DNS rebinding) is not covered.
+# cannot bounce this container to the Docker network, the host or a cloud metadata address. The name is checked before each hop for a
+# plain reason, and again where the socket is opened: urllib3 dials an address this module resolved and checked, so a name that changes
+# its answer between the two (DNS rebinding) cannot reach a private address.
 MAX_HOPS = 5
 MAX_BYTES = 5_000_000
 REDIRECTS = (301, 302, 303, 307, 308)
 http = urllib3.PoolManager(retries=False, timeout=urllib3.Timeout(connect=8, read=20), headers={"User-Agent": "Mozilla/5.0 (compatible; commons-extract)"})
+
+
+def public_ip(address):
+    """True when `address` (a literal) is a global one; IPv4-mapped IPv6 is judged as IPv4."""
+    ip = ipaddress.ip_address(address.split("%")[0])
+    ip = getattr(ip, "ipv4_mapped", None) or ip
+    return ip.is_global
 
 
 def public_host(host):
@@ -25,14 +34,23 @@ def public_host(host):
         infos = socket.getaddrinfo(host, None)
     except OSError:
         return False
-    if not infos:
-        return False
-    for info in infos:
-        ip = ipaddress.ip_address(info[4][0].split("%")[0])
-        ip = getattr(ip, "ipv4_mapped", None) or ip
-        if not ip.is_global:
-            return False
-    return True
+    return bool(infos) and all(public_ip(info[4][0]) for info in infos)
+
+
+_dial = urllib3_connection.create_connection
+
+
+def guarded_connection(address, *args, **kwargs):
+    """urllib3's socket opener, resolving once: every address must be public, and the socket goes to one of those addresses.
+    TLS still verifies the certificate against the URL's host name (urllib3 keeps it as server_hostname)."""
+    host, port = address
+    infos = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
+    if not infos or not all(public_ip(info[4][0]) for info in infos):
+        raise ConnectionRefusedError(f"refused: {host} is not a public address")
+    return _dial((infos[0][4][0], port), *args, **kwargs)
+
+
+urllib3_connection.create_connection = guarded_connection
 
 
 def fetch(url):
