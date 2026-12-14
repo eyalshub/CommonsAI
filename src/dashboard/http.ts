@@ -13,7 +13,7 @@ import type { RecordStore } from "../record.ts";
 import type { AppChat } from "../server.ts";
 import { writeRoutes } from "./actions.ts";
 import { ApiError, Download, readRoutes, type Route } from "./api.ts";
-import { chatRoute } from "./chat.ts";
+import { CHAT_BODY_LIMIT, chatRoute } from "./chat.ts";
 import type { Reader } from "./reader.ts";
 
 export type DashboardDeps = {
@@ -157,7 +157,7 @@ export function createDashboard(deps: DashboardDeps): Dashboard {
     if (method === "POST" && sub === "/chat") {
       if (!deps.chat) return fail(res, 503, "chat is not wired");
       try {
-        await chatRoute(deps, req, res, await readJson(req));
+        await chatRoute(deps, req, res, await readJson(req, CHAT_BODY_LIMIT));
       } catch (e) {
         failed(res, e);
       }

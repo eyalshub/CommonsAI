@@ -166,7 +166,7 @@ test("POST /chat refuses: no session 401, another Origin 403, another Host 403, 
   const c = await start();
   const cookie = await login(c);
   const origin = `http://127.0.0.1:${c.port}`;
-  const ok = JSON.stringify({ chat_id: "tab_abc12345", model: "sonnet", messages: [{ role: "user", content: "hi" }] });
+  const ok = JSON.stringify({ chat_id: "tab_abc12345", model: "sonnet", parent_id: null, parts: [{ type: "text", text: "hi" }] });
   const post = (headers: Record<string, string>, body = ok) => call(c.port, "/_commons/api/v1/chat", { method: "POST", headers: { "content-type": "application/json", ...headers }, body });
   expect((await post({ origin })).status).toBe(401); // no session
   expect((await post({ cookie, origin: "http://evil.example" })).status).toBe(403);
@@ -181,14 +181,15 @@ test("POST /chat refuses: no session 401, another Origin 403, another Host 403, 
   const base = JSON.parse(ok);
   await bad({ ...base, chat_id: "short" }, /^chat_id: /);
   await bad({ ...base, chat_id: "../../etc/passwd" }, /^chat_id: /);
-  await bad({ ...base, messages: [] }, /^messages: /);
-  await bad({ ...base, messages: [{ role: "system", content: "x" }] }, /^messages\.0\.role: /);
-  await bad({ ...base, messages: [{ role: "user", content: "hi" }, { role: "assistant", content: "yo" }] }, /^messages: .*user/);
-  await bad({ ...base, messages: [{ role: "user", content: " \n " }] }, /^messages: .*empty/); // no empty paid call
-  await bad({ ...base, stream: false }, /body|stream/); // strict: no other field
+  await bad({ ...base, parts: [] }, /^parts: /);
+  await bad({ ...base, parts: [{ type: "html", text: "x" }] }, /^parts\.0/);
+  await bad({ ...base, parts: [{ type: "text", text: " \n " }] }, /^parts: .*empty/); // no empty paid call
+  await bad({ ...base, parts: undefined }, /^parent_id: .*regenerate/); // regenerate needs a parent
+  await bad({ ...base, messages: [{ role: "user", content: "hi" }] }, /body|messages/); // strict: the Stage 1 field is gone
   await bad(undefined, /^chat_id: /); // an empty body is an empty object
   expect((await post({ cookie, origin }, "{")).status).toBe(400);
-  expect((await post({ cookie, origin }, JSON.stringify({ ...base, messages: [{ role: "user", content: "x".repeat(1024 * 1024 + 1) }] }))).status).toBe(413);
+  // the chat route's own limit (4 images of 5 MB + text); the rest of the API keeps 1 MB
+  expect((await post({ cookie, origin }, JSON.stringify({ ...base, parts: [{ type: "text", text: "x".repeat(21 * 1024 * 1024 + 1) }] }))).status).toBe(413);
   expect(c.mock.calls).toHaveLength(0);
 });
 

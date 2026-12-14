@@ -1,20 +1,52 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { z } from "zod";
+import { ChatStore, type ChatMessage, type Part } from "../chats.ts";
+import { conversationIdOf } from "../identity.ts";
 import { APP_SESSION_HEADER, appProfile } from "../profiles.ts";
 import type { AppCall } from "../server.ts";
-import { parse } from "./api.ts";
+import { ApiError, parse } from "./api.ts";
 import { SECURITY, type DashboardDeps } from "./http.ts";
 
-/** The Commons App's chat request (Stage 1: the tab sends its whole thread; Stage 2 replaces `messages` with a parent id, spec §6 G3). */
+const IMAGES_MAX = 4;
+/** 4 images of 5 MB and the text, with room for JSON; every other API route keeps its 1 MB. */
+export const CHAT_BODY_LIMIT = 21 * 1024 * 1024;
+const PartBody = z.discriminatedUnion("type", [
+  z.object({ type: z.literal("text"), text: z.string().max(200_000) }).strict(),
+  z.object({ type: z.literal("image"), data_url: z.string().max(5_000_000, "an image is at most 5 MB").regex(/^data:image\/(png|jpeg|gif|webp);base64,[A-Za-z0-9+/=]*$/, "an image is a png, jpeg, gif or webp data URL") }).strict(),
+]);
+
+/**
+ * The Commons App's chat request (Stage 2, G3): the store holds the thread, so the page sends the parent and the new user message only.
+ * `parts` absent = regenerate the reply to `parent_id`, a user message; otherwise `parent_id` is null (a new root) or a reply.
+ */
 export const ChatBody = z
   .object({
     chat_id: z.string().regex(/^[A-Za-z0-9_-]{8,64}$/),
     model: z.string().min(1).max(200),
-    messages: z.array(z.object({ role: z.enum(["user", "assistant"]), content: z.string().max(200_000) })).min(1).max(400),
+    parent_id: z.string().min(1).max(64).nullable(),
+    parts: z.array(PartBody).min(1).max(50).optional(),
   })
   .strict()
-  .refine((b) => b.messages.at(-1)?.role === "user", { message: "the last message must be the user's", path: ["messages"] })
-  .refine((b) => b.messages.at(-1)?.content.trim() !== "", { message: "the last user message is empty", path: ["messages"] }); // no empty paid call
+  .refine((b) => b.parts !== undefined || b.parent_id !== null, { message: "regenerate needs the user message's id", path: ["parent_id"] })
+  .refine((b) => (b.parts ?? []).filter((p) => p.type === "image").length <= IMAGES_MAX, { message: `at most ${IMAGES_MAX} images`, path: ["parts"] })
+  .refine((b) => !b.parts || b.parts.some((p) => p.type === "image" || p.text.trim() !== ""), { message: "the message is empty", path: ["parts"] }); // no empty paid call
+
+const textOf = (parts: Part[]) => parts.flatMap((p) => (p.type === "text" ? [p.text] : [])).join("\n\n");
+/** The newest messages kept upstream. */
+const THREAD_MAX = 400;
+
+/** The OpenAI messages for a branch (stored, so masked) plus the new user parts (as typed); a reply with no text is left out. */
+export function threadMessages(branch: ChatMessage[], extra?: Part[]): { role: string; content: string | object[] }[] {
+  const out = [...branch.map((m) => ({ role: m.role, parts: m.parts })), ...(extra ? [{ role: "user" as const, parts: extra }] : [])]
+    .filter((m) => m.role === "user" || textOf(m.parts) !== "")
+    .map((m) =>
+      m.parts.some((p) => p.type === "image")
+        ? { role: m.role, content: m.parts.map((p) => (p.type === "text" ? { type: "text", text: p.text } : { type: "image_url", image_url: { url: p.data_url } })) }
+        : { role: m.role, content: textOf(m.parts) },
+    );
+  // shortcut: the oldest messages drop past 400; upgrade when a summarised context exists
+  return out.slice(-THREAD_MAX);
+}
 
 /** One server-sent event. */
 export const sseFrame = (event: string, data: unknown): string => `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
@@ -45,6 +77,17 @@ function providerMessage(raw: Buffer): string | undefined {
  */
 export async function chatRoute(deps: DashboardDeps, req: IncomingMessage, res: ServerResponse, body: unknown): Promise<void> {
   const b = parse(ChatBody, body);
+  const chats = new ChatStore(deps.db, (t) => deps.store.maskCount(t));
+  // every check before the paid call: a deleted chat, a parent from elsewhere, a turn in the wrong place
+  if (chats.state(b.chat_id) === "deleted") throw new ApiError(404, `chat ${b.chat_id} not found`);
+  const parent = b.parent_id === null ? undefined : chats.message(b.parent_id);
+  if (b.parent_id !== null && (!parent || parent.chat_id !== b.chat_id)) throw new ApiError(404, `message ${b.parent_id} not found in this chat`);
+  if (!b.parts && parent?.role !== "user") throw new ApiError(400, "parent_id: regenerate needs the user message's id");
+  if (b.parts && parent?.role === "user") throw new ApiError(400, "parent_id: a new message follows a reply, or starts a branch with null");
+  const messages = threadMessages(parent ? chats.branch(parent.id) : [], b.parts);
+  const now = new Date().toISOString();
+  chats.ensure(b.chat_id, conversationIdOf(b.chat_id), b.model, now);
+  const userMessage = b.parts ? chats.add({ chat_id: b.chat_id, parent_id: b.parent_id, role: "user", parts: b.parts, request_id: null, model: null, status: "done" }, now) : parent!;
   const matched = appProfile(deps.config);
   // set before any head, so the pipeline's JSON refusals carry them too
   for (const [k, v] of Object.entries({ ...SECURITY, "cache-control": "no-store" })) res.setHeader(k, v);
@@ -61,7 +104,7 @@ export async function chatRoute(deps: DashboardDeps, req: IncomingMessage, res: 
   const call: AppCall = {
     matched,
     headers: { "content-type": "application/json", accept: "text/event-stream", [matched.profile.session_header ?? APP_SESSION_HEADER]: b.chat_id },
-    body: JSON.stringify({ model: b.model, messages: b.messages, stream: true }),
+    body: JSON.stringify({ model: b.model, messages, stream: true }),
     sink: {
       // the provider's status and content type are not passed on: the page always gets a 200 event stream
       writeHead: (status, headers) => {
@@ -83,7 +126,17 @@ export async function chatRoute(deps: DashboardDeps, req: IncomingMessage, res: 
     facts: {
       route: (f) => void early.push(sseFrame("commons.route", f)),
       memory: (f) => void early.push(sseFrame("commons.memory", f)),
-      done: (f) => {
+      done: ({ text, ...f }) => {
+        // saved before the page check: a reply the page stopped (or left) is kept as `stopped`
+        let messageId: string | null = null;
+        try {
+          messageId = chats.add(
+            { chat_id: b.chat_id, parent_id: userMessage.id, role: "assistant", parts: [{ type: "text", text }], request_id: f.request_id, model: f.served_model, status: !live() || f.error?.code === "client.aborted" ? "stopped" : f.error ? "error" : "done" },
+            new Date().toISOString(),
+          ).id;
+        } catch {
+          // the store failed: the reply is still shown, with no id to branch from
+        }
         let error = f.error;
         if (error) {
           const raw = error.message ?? (kept.length ? providerMessage(Buffer.concat(kept)) : undefined);
@@ -96,7 +149,7 @@ export async function chatRoute(deps: DashboardDeps, req: IncomingMessage, res: 
         }
         if (!live()) return; // the page left: nobody to tell
         open();
-        res.write(sseFrame("commons.done", { ...f, error }));
+        res.write(sseFrame("commons.done", { ...f, error, user_message_id: userMessage.id, message_id: messageId }));
         res.end();
       },
     },

@@ -1431,7 +1431,7 @@ async function startApp(opts: Parameters<typeof startCommons>[1] = {}) {
   return (b: Obj, signal?: AbortSignal) =>
     fetch(`${c.base}/_commons/api/v1/chat`, { method: "POST", headers: { "content-type": "application/json", cookie, origin }, body: JSON.stringify(b), signal });
 }
-const APP_BODY = { chat_id: "tab_abc12345", model: "gpt-5-codex", messages: [{ role: "user", content: "hi" }] };
+const APP_BODY = { chat_id: "tab_abc12345", model: "gpt-5-codex", parent_id: null, parts: [{ type: "text", text: "hi" }] };
 type AppEvent = { event?: string; data: string; raw: Uint8Array };
 /** Every event of an app chat response; the commons.* ones are named, the provider's are not. */
 async function appEvents(res: Response): Promise<AppEvent[]> {
@@ -1467,13 +1467,15 @@ test("app chat events: route first, provider frames, done last with request id, 
     duration_ms: row.duration_ms,
     fallback: null,
     error: null,
+    user_message_id: expect.any(String),
+    message_id: expect.any(String),
   });
   expect(done.usage.input).toBeGreaterThan(0);
 });
 
 test("app chat events: memory lists the injected ids and titles", async () => {
   const chat = await startApp({ memory: { enabled: true, seed: [{ kind: "preference", title: "Deploy window", content: "Mon-Wed before 14:00 UTC", project: null }] } });
-  const res = await chat({ ...APP_BODY, messages: [{ role: "user", content: "when is the deploy window?" }] });
+  const res = await chat({ ...APP_BODY, parts: [{ type: "text", text: "when is the deploy window?" }] });
   const evs = await appEvents(res);
   expect(evs.slice(0, 2).map((e) => e.event)).toEqual(["commons.route", "commons.memory"]); // both before the first provider frame
   expect(evs[2]!.event).toBeUndefined();
@@ -1579,6 +1581,105 @@ test("app chat: closing the response aborts upstream; the row is client.aborted"
   expect(JSON.parse(rows()[0]!.error_json)).toEqual({ code: "client.aborted", owner: "client", retry: "never" });
   expect(meta(c.db)[0]).toMatchObject({ profile: "app" });
   await vi.waitFor(() => expect(c.mock.calls[0]!.aborted).toBe(true));
+});
+
+// --- app chat store (Commons App Stage 2, G3/G8): the thread comes from chat_messages, both turns are stored masked (D1) ---
+const chatRows = () => c.db.prepare("select * from chat_messages order by created_at, rowid").all() as Obj[];
+const SECRET = "sk-ant-api03-" + "a".repeat(90);
+const say = (t: string) => [{ type: "text", text: t }];
+const upstream = (i: number) => (c.mock.calls[i]!.body as Obj).messages as Obj[];
+
+test("app chat store: first message creates the chat and stores both turns masked", async () => {
+  const chat = await startApp();
+  const evs = await appEvents(await chat({ ...APP_BODY, parts: say(`use ${SECRET}`) }));
+  expect(upstream(0)).toEqual([{ role: "user", content: `use ${SECRET}` }]); // the turn being sent goes as typed
+  const done = named(evs, "commons.done");
+  expect(done).not.toHaveProperty("text");
+  await vi.waitFor(() => expect(chatRows()).toHaveLength(2));
+  const [u, a] = chatRows();
+  expect(u!.parts_json).not.toContain("sk-ant-");
+  expect(u).toMatchObject({ role: "user", parent_id: null, redact_count: 1, chat_id: "tab_abc12345" });
+  expect(a).toMatchObject({ role: "assistant", parent_id: u!.id, status: "done", request_id: done.request_id, model: "gpt-5-codex" });
+  expect(JSON.parse(a!.parts_json as string)[0].text.length).toBeGreaterThan(0);
+  expect(done).toMatchObject({ user_message_id: u!.id, message_id: a!.id });
+  expect(c.db.prepare("select conversation_id from chats where id = 'tab_abc12345'").get()).toEqual({ conversation_id: conversationIdOf("tab_abc12345") });
+});
+
+test("app chat store: the thread upstream is the branch from the store", async () => {
+  const chat = await startApp();
+  const done = named(await appEvents(await chat({ ...APP_BODY, parts: say(`use ${SECRET}`) })), "commons.done");
+  await appEvents(await chat({ ...APP_BODY, parent_id: done.message_id, parts: say("more") }));
+  const sent = upstream(1);
+  expect(sent.map((m) => m.role)).toEqual(["user", "assistant", "user"]);
+  expect(sent[0]!.content).toMatch(/^use /);
+  expect(sent[0]!.content).not.toContain("sk-ant-"); // later turns carry the masked text
+  expect(sent[2]).toEqual({ role: "user", content: "more" });
+});
+
+test("app chat store: regenerate adds a sibling reply to the same user message", async () => {
+  const chat = await startApp();
+  const done = named(await appEvents(await chat(APP_BODY)), "commons.done");
+  const again = named(await appEvents(await chat({ chat_id: APP_BODY.chat_id, model: APP_BODY.model, parent_id: done.user_message_id })), "commons.done");
+  expect(upstream(1)).toEqual([{ role: "user", content: "hi" }]);
+  await vi.waitFor(() => expect(chatRows()).toHaveLength(3));
+  const replies = chatRows().filter((m) => m.role === "assistant");
+  expect(replies.map((m) => m.parent_id)).toEqual([done.user_message_id, done.user_message_id]);
+  expect(again.user_message_id).toBe(done.user_message_id);
+});
+
+test("app chat store: a parent from another chat or unknown is 404 and makes no provider call", async () => {
+  const chat = await startApp();
+  const done = named(await appEvents(await chat(APP_BODY)), "commons.done");
+  expect((await chat({ ...APP_BODY, chat_id: "tab_other999", parent_id: done.message_id })).status).toBe(404);
+  expect((await chat({ ...APP_BODY, parent_id: "no-such-message" })).status).toBe(404);
+  expect((await chat({ ...APP_BODY, parent_id: done.user_message_id })).status).toBe(400); // a new user message follows a reply, never a user message
+  expect((await chat({ chat_id: APP_BODY.chat_id, model: APP_BODY.model, parent_id: done.message_id })).status).toBe(400); // regenerate needs a user message
+  expect(c.mock.calls).toHaveLength(1);
+});
+
+test("app chat store: a deleted chat is 404", async () => {
+  const chat = await startApp();
+  const done = named(await appEvents(await chat(APP_BODY)), "commons.done");
+  c.db.prepare("update chats set deleted_at = ? where id = ?").run(new Date().toISOString(), APP_BODY.chat_id);
+  expect((await chat({ ...APP_BODY, parent_id: done.message_id })).status).toBe(404);
+  expect((await chat(APP_BODY)).status).toBe(404);
+  expect(c.mock.calls).toHaveLength(1);
+});
+
+test("app chat store: a stopped reply is stored as stopped and continued", async () => {
+  const chat = await startApp({ hold: () => new Promise(() => {}) });
+  const ac = new AbortController();
+  const res = await chat(APP_BODY, ac.signal);
+  await res.body!.getReader().read();
+  ac.abort();
+  await vi.waitFor(() => expect(chatRows().find((m) => m.role === "assistant")?.status).toBe("stopped"));
+  const stopped = chatRows().find((m) => m.role === "assistant")!;
+  const ac2 = new AbortController();
+  const next = await chat({ ...APP_BODY, parent_id: stopped.id, parts: say("go on") }, ac2.signal);
+  expect(next.status).toBe(200);
+  await vi.waitFor(() => expect(c.mock.calls).toHaveLength(2));
+  expect(upstream(1).at(-1)).toEqual({ role: "user", content: "go on" });
+  ac2.abort();
+});
+
+test("app chat store: a fifth image or one over 5 MB is 400", async () => {
+  const chat = await startApp();
+  const img = (n = 4) => ({ type: "image", data_url: "data:image/png;base64," + "A".repeat(n) });
+  const five = await chat({ ...APP_BODY, parts: [...say("look"), img(), img(), img(), img(), img()] });
+  expect(five.status).toBe(400);
+  expect((await five.json()).error).toMatch(/^parts: .*4 images/);
+  expect((await chat({ ...APP_BODY, parts: [img(5_000_000)] })).status).toBe(400);
+  expect((await chat({ ...APP_BODY, parts: [{ type: "image", data_url: "data:text/html;base64,AA==" }] })).status).toBe(400);
+  expect(c.mock.calls).toHaveLength(0);
+});
+
+test("app chat store: an image part reaches the provider as image_url (the /v1 vision switch then applies)", async () => {
+  const chat = await startApp();
+  const url = "data:image/png;base64,AA==";
+  await appEvents(await chat({ ...APP_BODY, parts: [...say("what is this?"), { type: "image", data_url: url }] }));
+  expect(upstream(0)).toEqual([{ role: "user", content: [{ type: "text", text: "what is this?" }, { type: "image_url", image_url: { url } }] }]);
+  await vi.waitFor(() => expect(chatRows()).toHaveLength(2));
+  expect(JSON.parse(chatRows()[0]!.parts_json as string)[1]).toEqual({ type: "image", data_url: url });
 });
 
 test("app chat: Stop while the classifier is still deciding sends no chat-model call", async () => {

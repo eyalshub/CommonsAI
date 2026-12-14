@@ -16,10 +16,13 @@ const toMessage = ({ parts_json, ...r }: MessageRow): ChatMessage => ({ ...r, pa
 
 /** The Commons App chat store (schema 9). Text parts are masked before they are stored (D1); image data never passes the masker. */
 export class ChatStore {
-  constructor(
-    readonly db: DatabaseSync,
-    private readonly mask: (text: string) => { text: string; count: number },
-  ) {}
+  readonly db: DatabaseSync;
+  private readonly mask: (text: string) => { text: string; count: number };
+  // no parameter properties: node's type stripping refuses them
+  constructor(db: DatabaseSync, mask: (text: string) => { text: string; count: number }) {
+    this.db = db;
+    this.mask = mask;
+  }
 
   /** Creates the chat once; every call moves `updated_at` and `last_model`. */
   ensure(id: string, conversationId: string, model: string, now: string): void {
@@ -89,6 +92,12 @@ export class ChatStore {
     const items = rows.slice(0, p.limit);
     const last = items.at(-1);
     return { items, next_cursor: rows.length > p.limit && last ? `${last.updated_at}|${last.id}` : null };
+  }
+
+  /** Whether the chat id is free, in use, or soft-deleted (a deleted id is never reused). */
+  state(id: string): "none" | "live" | "deleted" {
+    const r = this.db.prepare("select deleted_at from chats where id = ?").get(id) as { deleted_at: string | null } | undefined;
+    return !r ? "none" : r.deleted_at ? "deleted" : "live";
   }
 
   rename(id: string, title: string): boolean {
