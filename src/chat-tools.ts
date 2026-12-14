@@ -116,3 +116,26 @@ export function chatTools(deps: ChatToolDeps): ChatTool[] {
 
 /** The `tools` array of an OpenAI-format request. */
 export const toolDefinitions = (tools: ChatTool[]) => tools.map((t) => ({ type: "function" as const, function: { name: t.name, description: t.description, parameters: t.parameters } }));
+
+let probed: { key: string; at: number; web: { searxng: boolean; extract: boolean } } | undefined;
+const PROBE_MS = 10_000;
+const reachable = async (url: string): Promise<boolean> => {
+  try {
+    await fetch(url, { signal: AbortSignal.timeout(1500) });
+    return true; // any answer: the service is up
+  } catch {
+    return false;
+  }
+};
+
+/** GET /chat/tools: the picker's list and whether SearXNG and the extract service answer (probed at most every 10 s; both false while tools.web is off). */
+export async function toolsState(deps: ChatToolDeps): Promise<{ tools: { name: string; description: string; group: "search" | "tools" }[]; web: { searxng: boolean; extract: boolean } }> {
+  const web = deps.config.tools.web;
+  let state = { searxng: false, extract: false };
+  if (web?.enabled) {
+    const key = `${web.searxng_url}|${web.extract_url}`;
+    if (!probed || probed.key !== key || Date.now() - probed.at > PROBE_MS) probed = { key, at: Date.now(), web: { searxng: await reachable(web.searxng_url), extract: await reachable(web.extract_url) } };
+    state = probed.web;
+  }
+  return { tools: chatTools(deps).map(({ name, description, group }) => ({ name, description, group })), web: state };
+}

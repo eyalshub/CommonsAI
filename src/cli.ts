@@ -221,7 +221,7 @@ function serve(): void {
     const port = (server.address() as AddressInfo).port;
     // the dashboard lives on this listener only (§10.1); its Host check needs the bound port
     deps.dashboard = createDashboard({
-      config, catalog, db, store, memory: context.store, event: sink.event, port, runId, reader, chat: appChat(deps), ...(dashboardWorker ? { worker: dashboardWorker } : {}),
+      config, catalog, db, store, memory: context.store, event: sink.event, port, runId, reader, chat: appChat(deps), ...(deps.tools ? { tools: deps.tools } : {}), ...(dashboardWorker ? { worker: dashboardWorker } : {}),
       uiDir: fileURLToPath(new URL("../ui", import.meta.url)),
     });
     console.log(

@@ -15,6 +15,7 @@ import { sensorAlerts, sensorCounters } from "./sensors.ts";
 import { todayIn } from "../time.ts";
 import { appProfileState } from "../profiles.ts";
 import { ChatStore } from "../chats.ts";
+import { toolsState } from "../chat-tools.ts";
 
 export type Route = { method: "GET" | "POST"; path: string /* "/conversations/:id" */; handle(params: Record<string, string>, query: URLSearchParams, body: unknown): unknown };
 
@@ -219,6 +220,7 @@ export function readRoutes(deps: DashboardDeps): Route[] {
     // Commons App Stage 2 (G3): the chat list and one chat's message tree; a deleted chat is never listed or opened
     get("/chats", (_, query) => chats().list(parse(z.object({ q: text, cursor: z.string().max(200).optional(), limit }), query))),
     get("/chats/:id", ({ id }) => found(chats().open(id!) ?? null, `chat ${id}`)),
+    get("/chat/tools", () => toolsState({ config: deps.config, ...(deps.tools ? { tools: deps.tools } : {}) })), // what the app chat's Tools picker offers (G4); main thread: it holds the mounted tools
     get("/app", () => appProfileState(deps.config)), // the Commons App profile's state for Settings and the chat warning (§10a); never a token
     get("/baselines/:name", ({ name }) => {
       if (!BASELINE_NAME.test(name!)) throw new ApiError(400, "name: not a baseline file name (YYYY-MM-DD-<label>.json)");

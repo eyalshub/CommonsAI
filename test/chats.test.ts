@@ -87,3 +87,17 @@ test("threadMessages keeps the newest messages within THREAD_BYTES and 400 messa
   const many = Array.from({ length: 450 }, (_, i) => ({ ...branch[0]!, id: `x${i}`, parts: text(`t${i}`) }));
   expect(threadMessages(many, text("new"))).toHaveLength(400);
 });
+
+test("threadMessages leaves tool parts out: the reply text carries what the tools taught", () => {
+  const tool = { type: "tool" as const, id: "c1", name: "search_web", args: "{}", ok: true, summary: "2 results", ms: 5 };
+  const branch = [
+    { id: "m1", chat_id: "c", parent_id: null, role: "user" as const, parts: [{ type: "text" as const, text: "q" }], redact_count: 0, request_id: null, model: null, status: "done" as const, created_at: "t" },
+    { id: "m2", chat_id: "c", parent_id: "m1", role: "assistant" as const, parts: [tool, { type: "text" as const, text: "a [1]" }], redact_count: 0, request_id: "r", model: "m", status: "done" as const, created_at: "t" },
+    { id: "m3", chat_id: "c", parent_id: "m2", role: "assistant" as const, parts: [tool], redact_count: 0, request_id: "r", model: "m", status: "stopped" as const, created_at: "t" },
+  ];
+  expect(threadMessages(branch, [{ type: "text", text: "more" }])).toEqual([
+    { role: "user", content: "q" },
+    { role: "assistant", content: "a [1]" },
+    { role: "user", content: "more" },
+  ]);
+});

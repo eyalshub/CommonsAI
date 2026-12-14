@@ -2,7 +2,11 @@ import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 
 /** One part of a chat message (spec G3, G8): text, or an image as a data URL. */
-export type Part = { type: "text"; text: string } | { type: "image"; data_url: string };
+export type Part =
+  | { type: "text"; text: string }
+  | { type: "image"; data_url: string }
+  // a tool call the engine ran for this reply (written by the engine only; the result text is not kept, just a summary and the sources)
+  | { type: "tool"; id: string; name: string; args: string; ok: boolean; summary: string; ms: number; sources?: { n: number; url: string; title: string }[] };
 export type ChatRow = { id: string; conversation_id: string; title: string | null; created_at: string; updated_at: string; last_model: string | null };
 export type ChatMessage = {
   id: string; chat_id: string; parent_id: string | null; role: "user" | "assistant"; parts: Part[]; redact_count: number;

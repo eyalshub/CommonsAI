@@ -15,12 +15,14 @@ import { writeRoutes } from "./actions.ts";
 import { ApiError, Download, readRoutes, type Route } from "./api.ts";
 import { CHAT_BODY_LIMIT, chatRoute } from "./chat.ts";
 import type { Reader } from "./reader.ts";
+import type { Tools } from "../tools/server.ts";
 
 export type DashboardDeps = {
   config: Config; catalog: Catalog; db: DatabaseSync; store: RecordStore; memory: MemoryStore;
   event: (e: EventInput) => void; port: number; uiDir: string; worker?: WorkerDeps; runId: string;
   reader?: Reader; // stage 3c: GETs run on it, off the request path; without one (a :memory: db) they run inline
   chat?: AppChat; // Commons App G1: POST /chat runs the /v1 pipeline in-process; serve wires it
+  tools?: Tools; // the mounted /tools families, for the app chat's tool picker and loop (G4); absent when none is mounted
 };
 export type Dashboard = { handle(req: IncomingMessage, res: ServerResponse): Promise<boolean>; oneTimeToken(): string };
 
@@ -43,7 +45,7 @@ const TYPES: Record<string, string> = {
 };
 
 /** GETs answered on the main thread, not the reader. */
-const MAIN_THREAD = new Set(["/memories/preview", "/estimate", "/app"]);
+const MAIN_THREAD = new Set(["/memories/preview", "/estimate", "/app", "/chat/tools"]);
 
 /** A route path ("/conversations/:id") as a matcher; routes without parameters are tried first, so "memories/preview" wins over "memories/:id". */
 export function compile(routes: Route[]) {

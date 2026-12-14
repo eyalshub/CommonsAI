@@ -38,7 +38,7 @@ export async function searchWeb(cfg: WebConfig, query: string, limit: number, si
   const hits: SearchHit[] = [];
   for (const r of results as Record<string, unknown>[]) {
     if (typeof r?.url !== "string" || !/^https?:\/\//i.test(r.url)) continue;
-    hits.push({ title: String(r.title ?? r.url).slice(0, 200), url: r.url, snippet: String(r.content ?? "").slice(0, 400) });
+    hits.push({ title: String(r.title ?? r.url).slice(0, 200), url: r.url, snippet: String(r.content ?? "").slice(0, 300) });
     if (hits.length >= limit) break;
   }
   return hits;

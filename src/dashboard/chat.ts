@@ -1,11 +1,15 @@
-import type { IncomingMessage, ServerResponse } from "node:http";
+import { IncomingMessage, ServerResponse } from "node:http";
+import { Writable } from "node:stream";
 import { z } from "zod";
+import { chatTools } from "../chat-tools.ts";
 import { ChatStore, type ChatMessage, type Part } from "../chats.ts";
 import { conversationIdOf } from "../identity.ts";
 import { complete, type OwnCallDeps } from "../llm.ts";
 import { APP_SESSION_HEADER, appProfile } from "../profiles.ts";
-import type { AppCall } from "../server.ts";
+import type { AppCall, DoneFact } from "../server.ts";
+import { readAgentAsked } from "../router.ts";
 import { ApiError, parse } from "./api.ts";
+import { runRounds, ToolFrameFilter, type Refusal, type RoundResult } from "./chat-loop.ts";
 import { SECURITY, type DashboardDeps } from "./http.ts";
 import { logOf } from "./own.ts";
 
@@ -28,6 +32,7 @@ export const ChatBody = z
     model: z.string().min(1).max(200),
     parent_id: z.string().min(1).max(64).nullable(),
     parts: z.array(PartBody).min(1).max(50).optional(),
+    tools: z.array(z.string().max(40)).max(12).default([]), // names from GET /chat/tools; the engine runs them (G4)
   })
   .strict()
   .refine((b) => b.parts !== undefined || b.parent_id !== null, { message: "regenerate needs the user message's id", path: ["parent_id"] })
@@ -46,7 +51,9 @@ export const THREAD_BYTES = 20 * 1024 * 1024;
  * Only the newest messages that fit THREAD_MAX and THREAD_BYTES go (the last one always), starting with a user message.
  */
 export function threadMessages(branch: ChatMessage[], extra?: Part[]): { role: string; content: string | object[] }[] {
-  const all = [...branch.map((m) => ({ role: m.role, parts: m.parts })), ...(extra ? [{ role: "user" as const, parts: extra }] : [])]
+  // tool parts stay in the store: the reply text carries what the tools taught
+  const plain = (parts: Part[]) => parts.filter((p): p is Exclude<Part, { type: "tool" }> => p.type !== "tool");
+  const all = [...branch.map((m) => ({ role: m.role, parts: plain(m.parts) })), ...(extra ? [{ role: "user" as const, parts: plain(extra) }] : [])]
     .filter((m) => m.role === "user" || textOf(m.parts) !== "")
     .map((m) =>
       m.parts.some((p) => p.type === "image")
@@ -101,96 +108,176 @@ function providerMessage(raw: Buffer): string | undefined {
 }
 
 /**
- * POST /_commons/api/v1/chat (G1, G2): the body validated (400 naming the field), then the /v1 pipeline in-process under the app profile.
- * A refusal before the provider answers is JSON with its own status; otherwise one 200 event stream: `commons.route`, `commons.memory`
- * (when the context step ran), the provider's frames unchanged, then `commons.done`, and the response ends.
+ * A response that never reaches a socket. Rounds after the first run `handle` on one, so a refusal in the middle of a loop (the spend cap)
+ * is read here instead of being written onto a page whose head is already sent; the page leaving aborts it like a real response.
+ */
+function detached(req: IncomingMessage, page: ServerResponse): { res: ServerResponse; refusal(): Refusal | null } {
+  const res = new ServerResponse(req);
+  res.assignSocket(new Writable({ write: (_chunk, _enc, cb) => cb() }) as never);
+  let status = 0;
+  const chunks: Buffer[] = [];
+  const r = res as unknown as { writeHead(...a: unknown[]): unknown; end(...a: unknown[]): unknown };
+  const writeHead = r.writeHead.bind(res);
+  const end = r.end.bind(res);
+  r.writeHead = (...a) => ((status = Number(a[0])), writeHead(...a));
+  r.end = (...a) => (typeof a[0] === "string" || Buffer.isBuffer(a[0]) ? chunks.push(Buffer.from(a[0])) : 0, end(...a));
+  page.on("close", () => {
+    if (!page.writableFinished) res.destroy();
+  });
+  return {
+    res,
+    refusal: () => {
+      if (status < 400) return null;
+      const e = (() => {
+        try {
+          return (JSON.parse(Buffer.concat(chunks).toString()) as { error?: { code?: unknown; type?: unknown; message?: unknown } }).error ?? {};
+        } catch {
+          return {};
+        }
+      })();
+      return { status, code: String(e.code ?? e.type ?? "refused"), message: String(e.message ?? "the request was refused") };
+    },
+  };
+}
+
+/**
+ * POST /_commons/api/v1/chat (G1, G2, G4): the body validated (400 naming the field), then the /v1 pipeline in-process under the app profile,
+ * once per round of the tool loop (one round when no tool is on). A refusal before the provider answers is JSON with its own status; otherwise one
+ * 200 event stream: `commons.route`, `commons.memory` (when the context step ran), the provider's text frames (tool-call frames are the
+ * engine's, never the page's), a `commons.tool` pair per tool call, then one `commons.done` for the whole reply, and the response ends.
  * A provider answer that is not a 2xx event stream never reaches the page: its bytes are dropped and `commons.done` carries the error.
  */
 export async function chatRoute(deps: DashboardDeps, req: IncomingMessage, res: ServerResponse, body: unknown): Promise<void> {
   const b = parse(ChatBody, body);
   const chats = new ChatStore(deps.db, (t) => deps.store.maskCount(t));
-  // every check before the paid call: a deleted chat, a parent from elsewhere, a turn in the wrong place
+  // every check before the paid call: a deleted chat, a parent from elsewhere, a turn in the wrong place, a tool that does not exist
   if (chats.state(b.chat_id) === "deleted") throw new ApiError(404, `chat ${b.chat_id} not found`);
   const parent = b.parent_id === null ? undefined : chats.message(b.parent_id);
   if (b.parent_id !== null && (!parent || parent.chat_id !== b.chat_id)) throw new ApiError(404, `message ${b.parent_id} not found in this chat`);
   if (!b.parts && parent?.role !== "user") throw new ApiError(400, "parent_id: regenerate needs the user message's id");
   if (b.parts && parent?.role === "user") throw new ApiError(400, "parent_id: a new message follows a reply, or starts a branch with null");
+  const registry = chatTools({ config: deps.config, ...(deps.tools ? { tools: deps.tools } : {}) });
+  const unknown = b.tools.find((n) => !registry.some((t) => t.name === n));
+  if (unknown !== undefined) throw new ApiError(400, `tools: unknown tool ${unknown}`);
   const messages = threadMessages(parent ? chats.branch(parent.id) : [], b.parts);
+  // an @read message goes to the agent, which has its own tools
+  const tools = deps.config.routing.read_agent && readAgentAsked({ messages }) ? [] : registry.filter((t) => b.tools.includes(t.name));
   const sentAt = new Date().toISOString();
   const matched = appProfile(deps.config);
   // set before any head, so the pipeline's JSON refusals carry them too
   for (const [k, v] of Object.entries({ ...SECURITY, "cache-control": "no-store" })) res.setHeader(k, v);
   const live = () => !res.destroyed && !res.writableEnded;
+  const left = new AbortController(); // the page left: tools and the next round stop
+  res.on("close", () => {
+    if (!res.writableFinished) left.abort();
+  });
   let early: string[] = []; // commons.route and commons.memory, written right after the head
-  let swallow = false; // the provider answered something other than a 2xx event stream
-  const kept: Buffer[] = [];
-  let keptBytes = 0;
   const open = () => {
     if (!res.headersSent) res.writeHead(200, { "content-type": "text/event-stream; charset=utf-8", "x-accel-buffering": "no" });
     for (const f of early) if (live()) res.write(f);
     early = [];
   };
-  const call: AppCall = {
-    matched,
-    headers: { "content-type": "application/json", accept: "text/event-stream", [matched.profile.session_header ?? APP_SESSION_HEADER]: b.chat_id },
-    body: JSON.stringify({ model: b.model, messages, stream: true }),
-    sink: {
-      // the provider's status and content type are not passed on: the page always gets a 200 event stream
-      writeHead: (status, headers) => {
-        const type = Object.entries(headers).find(([k]) => k.toLowerCase() === "content-type")?.[1] ?? "";
-        if (status < 200 || status > 299 || !type.includes("text/event-stream")) swallow = true;
-        open();
-      },
-      write: (chunk) => {
-        if (!swallow) {
-          if (live()) res.write(chunk);
-        } else if (keptBytes < ERROR_KEEP) {
-          const part = Buffer.from(chunk).subarray(0, ERROR_KEEP - keptBytes);
-          kept.push(part);
-          keptBytes += part.length;
-        }
-      },
-      end: () => {}, // commons.done ends the response
-    },
-    facts: {
-      route: (f) => void early.push(sseFrame("commons.route", f)),
-      memory: (f) => void early.push(sseFrame("commons.memory", f)),
-      done: ({ text, ...f }) => {
-        // stored only once the pipeline ran (a refusal before it stores nothing, so no orphan turn), and before the page check:
-        // a reply the page stopped (or left) is kept as `stopped`
-        let userMessageId = parent && !b.parts ? parent.id : null;
-        let messageId: string | null = null;
-        try {
-          chats.ensure(b.chat_id, conversationIdOf(b.chat_id), b.model, new Date().toISOString());
-          if (b.parts) userMessageId = chats.add({ chat_id: b.chat_id, parent_id: b.parent_id, role: "user", parts: b.parts, request_id: null, model: null, status: "done" }, sentAt).id;
-          messageId = chats.add(
-            { chat_id: b.chat_id, parent_id: userMessageId, role: "assistant", parts: [{ type: "text", text }], request_id: f.request_id, model: f.served_model, status: !live() || f.error?.code === "client.aborted" ? "stopped" : f.error ? "error" : "done" },
-            new Date().toISOString(),
-          ).id;
-        } catch (e) {
-          // the reply is still shown, with no id to branch from
-          deps.event({ kind: "error", code: "chat.store_failed", owner: "commons", message: e instanceof Error ? e.message : String(e), conversationId: f.conversation_id });
-        }
-        if (messageId && !f.error && live()) void titleChat(deps, b.chat_id, f.conversation_id, (b.parts ?? parent?.parts ?? []), text);
-        let error = f.error;
-        if (error) {
-          const raw = error.message ?? (kept.length ? providerMessage(Buffer.concat(kept)) : undefined);
-          // masked before the cut, so a secret across the 500th character is never left half-shown
-          error = {
-            code: error.code,
-            ...(error.status !== undefined ? { status: error.status } : {}),
-            ...(raw !== undefined ? { message: deps.store.mask(raw).slice(0, MESSAGE_MAX) } : {}),
-          };
-        }
-        if (!live()) return; // the page left: nobody to tell
-        open();
-        res.write(sseFrame("commons.done", { ...f, error, user_message_id: userMessageId, message_id: messageId }));
-        res.end();
-      },
-    },
+  const write = (frame: string) => {
+    if (!live()) return;
+    open();
+    res.write(frame);
   };
+
+  const round = async (msgs: Record<string, unknown>[], defs: unknown[] | null, n: number): Promise<RoundResult> => {
+    const filter = new ToolFrameFilter();
+    let fact: DoneFact | null = null;
+    let swallow = false; // the provider answered something other than a 2xx event stream
+    const kept: Buffer[] = [];
+    let keptBytes = 0;
+    const target = n === 1 ? { res, refusal: (): Refusal | null => null } : detached(req, res);
+    const call: AppCall = {
+      matched,
+      headers: { "content-type": "application/json", accept: "text/event-stream", [matched.profile.session_header ?? APP_SESSION_HEADER]: b.chat_id },
+      body: JSON.stringify({ model: b.model, messages: msgs, stream: true, ...(defs ? { tools: defs } : {}) }),
+      sink: {
+        // the provider's status and content type are not passed on: the page always gets a 200 event stream
+        writeHead: (status, headers) => {
+          const type = Object.entries(headers).find(([k]) => k.toLowerCase() === "content-type")?.[1] ?? "";
+          if (status < 200 || status > 299 || !type.includes("text/event-stream")) swallow = true;
+          open();
+        },
+        write: (chunk) => {
+          if (!swallow) {
+            const out = filter.push(chunk);
+            if (out && live()) res.write(out);
+          } else if (keptBytes < ERROR_KEEP) {
+            const part = Buffer.from(chunk).subarray(0, ERROR_KEEP - keptBytes);
+            kept.push(part);
+            keptBytes += part.length;
+          }
+        },
+        end: () => {
+          const rest = swallow ? "" : filter.flush();
+          if (rest && live()) res.write(rest);
+        },
+      },
+      facts: {
+        route: (f) => void (n === 1 && early.push(sseFrame("commons.route", f))),
+        memory: (f) => void (n === 1 && early.push(sseFrame("commons.memory", f))),
+        done: (f) => {
+          fact = f;
+        },
+      },
+    };
+    await deps.chat!(req, target.res, call);
+    const done = fact as DoneFact | null;
+    if (done?.error && done.error.message === undefined && kept.length) {
+      const raw = providerMessage(Buffer.concat(kept));
+      if (raw !== undefined) done.error = { ...done.error, message: raw };
+    }
+    return { done, refusal: target.refusal() };
+  };
+
   try {
-    await deps.chat!(req, res, call);
+    const result = await runRounds({
+      messages,
+      tools,
+      maxRounds: deps.config.routing.max_tool_rounds ?? 6,
+      client: matched.name,
+      signal: left.signal,
+      mask: (t) => deps.store.mask(t),
+      round,
+      emit: (event, data) => write(sseFrame(event, data)),
+      separate: () => write(`data: ${JSON.stringify({ choices: [{ delta: { content: "\n\n" } }] })}\n\n`),
+    });
+    const f = result.done;
+    if (!f) return; // a refusal before the first round: `handle` answered it as JSON
+    if (result.refusal) f.error = { code: result.refusal.code, status: result.refusal.status, message: result.refusal.message };
+    // stored only once the pipeline ran (a refusal before it stores nothing, so no orphan turn), and before the page check:
+    // a reply the page stopped (or left) is kept as `stopped`
+    let userMessageId = parent && !b.parts ? parent.id : null;
+    let messageId: string | null = null;
+    const text = result.text;
+    try {
+      chats.ensure(b.chat_id, conversationIdOf(b.chat_id), b.model, new Date().toISOString());
+      if (b.parts) userMessageId = chats.add({ chat_id: b.chat_id, parent_id: b.parent_id, role: "user", parts: b.parts, request_id: null, model: null, status: "done" }, sentAt).id;
+      messageId = chats.add(
+        { chat_id: b.chat_id, parent_id: userMessageId, role: "assistant", parts: [...result.parts, { type: "text", text }], request_id: f.request_id, model: f.served_model, status: !live() || f.error?.code === "client.aborted" ? "stopped" : f.error ? "error" : "done" },
+        new Date().toISOString(),
+      ).id;
+    } catch (e) {
+      // the reply is still shown, with no id to branch from
+      deps.event({ kind: "error", code: "chat.store_failed", owner: "commons", message: e instanceof Error ? e.message : String(e), conversationId: f.conversation_id });
+    }
+    if (messageId && !f.error && live()) void titleChat(deps, b.chat_id, f.conversation_id, b.parts ?? parent?.parts ?? [], text);
+    let error = f.error;
+    if (error) {
+      // masked before the cut, so a secret across the 500th character is never left half-shown
+      error = {
+        code: error.code,
+        ...(error.status !== undefined ? { status: error.status } : {}),
+        ...(error.message !== undefined ? { message: deps.store.mask(error.message).slice(0, MESSAGE_MAX) } : {}),
+      };
+    }
+    if (!live()) return; // the page left: nobody to tell
+    const { text: _text, tool_calls: _calls, ...page } = f; // the reply text and the tool calls are the store's, never the page's
+    write(sseFrame("commons.done", { ...page, error, user_message_id: userMessageId, message_id: messageId }));
+    res.end();
   } finally {
     if (!res.writableEnded) res.end();
   }

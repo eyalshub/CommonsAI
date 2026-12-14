@@ -175,6 +175,7 @@ export async function startCommons(
     hookWorker?: ServerDeps["worker"]; // M7 Task 8: the SessionEnd hook's worker handle (a fake in tests)
     tools?: Partial<ToolsConfig["reach"]>; // M7.5: merged over the defaults; enabled true mounts /tools as serve does
     runner?: Runner; // M7.5: the fake subprocess runner
+    web?: Partial<NonNullable<ToolsConfig["web"]>>; // the app chat's search_web / fetch_url: tools.web on, pointed at the test's own local servers
     scrape?: { fetch?: typeof fetch; lookup?: (host: string) => Promise<string[]>; config?: Partial<NonNullable<ToolsConfig["scrape"]>> }; // scrape family: tools.scrape on, with a fake sidecar fetch and a fake DNS lookup
     mcp?: boolean; // mcp-tool-server: tools.mcp.enabled, the MCP endpoint at /tools/mcp
     cookbook?: Cookbook | Error; // chef §5.3: mounts the cookbook tools as serve does with tools.cookbook.enabled
@@ -205,7 +206,7 @@ export async function startCommons(
     discovery: { refresh_hours: 6 },
     routing: opts.routing ?? { fallback: true },
     ...(opts.guardrails ? { guardrails: { enabled: true, judge_model: null, allow_free_judge: false, models: [], max_usd_per_scan: 1, max_output_tokens: 512, concurrency: 1, data_dir: dir } } : {}),
-    tools: { reach: { enabled: false, command: "agent-reach", timeout_s: 60, max_chars: 20000, concurrency: 4, ...opts.tools }, cookbook: { enabled: opts.cookbook !== undefined, db: "", max_chars: 20000 }, scrape: { enabled: opts.scrape !== undefined, url: "http://scrape.test", timeout_ms: 25000, max_concurrency: 2, ...opts.scrape?.config }, mcp: { enabled: opts.mcp ?? false } }, measure: { tool_result_warn_chars: 30000, search_tools: ["search_web"], baselines_dir: "docs/notes/baselines", review_model: null, review_max_chars: 12000 },
+    tools: { reach: { enabled: false, command: "agent-reach", timeout_s: 60, max_chars: 20000, concurrency: 4, ...opts.tools }, cookbook: { enabled: opts.cookbook !== undefined, db: "", max_chars: 20000 }, scrape: { enabled: opts.scrape !== undefined, url: "http://scrape.test", timeout_ms: 25000, max_concurrency: 2, ...opts.scrape?.config }, web: { enabled: opts.web !== undefined, searxng_url: "http://127.0.0.1:1", extract_url: "http://127.0.0.1:1", timeout_ms: 2000, max_chars: 12000, ...opts.web }, mcp: { enabled: opts.mcp ?? false } }, measure: { tool_result_warn_chars: 30000, search_tools: ["search_web"], baselines_dir: "docs/notes/baselines", review_model: null, review_max_chars: 12000 },
   };
   const db = opts.db ?? openDb(":memory:");
   const trajectoriesDir = join(dir, "trajectories");
@@ -229,7 +230,7 @@ ${m.content}`) : null);
   if (reader && opts.uiDir) warmUp(reader); // as serve does
   if (opts.uiDir)
     deps.dashboard = dashboard = createDashboard({
-      config, catalog: deps.catalog, db, store, memory: memories, event: sink.event, port, uiDir: opts.uiDir, runId: run.id, chat: appChat(deps), ...(opts.worker ? { worker: opts.worker } : {}), ...(reader ? { reader } : {}),
+      config, catalog: deps.catalog, db, store, memory: memories, event: sink.event, port, uiDir: opts.uiDir, runId: run.id, chat: appChat(deps), ...(deps.tools ? { tools: deps.tools } : {}), ...(opts.worker ? { worker: opts.worker } : {}), ...(reader ? { reader } : {}),
     });
   return {
     base: `http://127.0.0.1:${port}`,

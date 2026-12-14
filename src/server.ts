@@ -91,6 +91,7 @@ export type DoneFact = {
   request_id: string | null; conversation_id: string; served_model: string; usage: Usage; cost_usd: number | null; duration_ms: number;
   fallback: { from: string; to: string; reason: string } | null; error: { code: string; status?: number; message?: string } | null;
   text: string; // the reply text as streamed, for the chat store; never written to the page
+  tool_calls: { id: string; name: string; arguments: string }[]; // what the round asked for (the app chat's tool loop); never written to the page
 };
 /** One app chat request run through `handle` in-process (G1): the profile, headers and body stand in for the inbound request's; the answer goes to `sink`. */
 export type AppCall = {
@@ -176,6 +177,7 @@ function doneFact(
       ? { code: e.code, ...(e.status !== undefined ? { status: e.status } : {}), ...(e.message !== undefined ? { message: e.message } : {}) }
       : null,
     text: captured.summary.text,
+    tool_calls: captured.summary.toolCalls.map((c) => ({ id: String(c.id ?? ""), name: String(c.name ?? ""), arguments: typeof c.arguments === "string" ? c.arguments : JSON.stringify(c.arguments ?? {}) })),
   };
 }
 
