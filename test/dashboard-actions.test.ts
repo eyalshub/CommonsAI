@@ -5,6 +5,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { openDb } from "../src/db.ts";
+import { ChatStore } from "../src/chats.ts";
+import { redactCount } from "../src/redact.ts";
 import { spentToday } from "../src/dashboard/spend.ts";
 import type { ReflectDeps } from "../src/memory/reflect.ts";
 import { correctMemory, saveMemory, writeDecision, type Judge } from "../src/memory/save.ts";
@@ -506,4 +508,18 @@ test("POST spend/allow raises today's limit on the overview; a bad amount → 40
   expect((await c.get("/overview?range=1d")).body.spend_today).toMatchObject({ allowed_usd: 2, limit_usd: 5 });
   for (const usd of [0, -1, 101, "2"]) expect((await c.post("/spend/allow", { usd })).status).toBe(400);
   expect(c.events().filter((e) => e.code === "spend.allowed")).toHaveLength(1);
+});
+
+test("POST chats/:id/rename and delete", async () => {
+  const c = await start();
+  const s = new ChatStore(c.db, (t) => redactCount(t));
+  s.ensure("chat-0001", "cv_1", "m", "2026-12-14T10:00:01.000Z");
+  expect(await c.post("/chats/chat-0001/rename", { title: "Trip plan" })).toMatchObject({ status: 200, body: { renamed: true } });
+  expect(s.open("chat-0001")!.chat.title).toBe("Trip plan");
+  expect((await c.post("/chats/chat-0001/rename", { title: "" })).status).toBe(400);
+  expect((await c.post("/chats/nope-0000/rename", { title: "x" })).status).toBe(404);
+  expect(await c.post("/chats/chat-0001/delete")).toMatchObject({ status: 200, body: { deleted: true } });
+  expect(s.open("chat-0001")).toBeUndefined();
+  expect((await c.post("/chats/chat-0001/delete")).status).toBe(404);
+  expect((await c.post("/chats/chat-0001/rename", { title: "back" })).status).toBe(404);
 });

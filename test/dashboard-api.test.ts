@@ -4,6 +4,8 @@ import { request } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { openDb } from "../src/db.ts";
+import { ChatStore } from "../src/chats.ts";
+import { redactCount } from "../src/redact.ts";
 import { METRICS } from "../src/dashboard/metrics.ts";
 import * as q from "../src/dashboard/queries.ts";
 import { spentToday } from "../src/dashboard/spend.ts";
@@ -378,7 +380,9 @@ test("every metric and list query plan uses an index and no body column (small s
   const ids: Record<string, string> = {
     "/baselines/:name": withBaseline(c),
     "/conversations/:id": "cv_seed_1", "/memories/:id": "mem_seed_1", "/reflection/runs/:id": "ref_seed_0", "/compare/groups/:id": "cg_seed_0", "/eval/runs/:id": "ev_run_seed",
+    "/chats/:id": "chat-seed1",
   };
+  chatStore(c.db).ensure("chat-seed1", "cv_seed_1", "m", "2026-12-14T10:00:00.000Z");
   // every GET route but the three that read bodies by design (requests/:id, its rebuilt body, the export's delta), and every metric
   const gets = readRoutes({} as never).filter((r) => r.method === "GET" && !r.path.startsWith("/requests/") && !r.path.startsWith("/annotations/export"));
   const sqls = await capture(c.db, async () => {
@@ -635,4 +639,46 @@ test("GET app returns the app profile state, never a token", async () => {
   expect(r.status).toBe(200);
   expect(r.body).toEqual({ present: true, project: "home", openwebui: { present: true, project: "home" }, shared: true });
   expect(r.text).not.toContain("ow-token");
+});
+
+// --- chat store routes (Commons App Stage 2, G3) ---
+const chatStore = (db: DatabaseSync) => new ChatStore(db, (t) => redactCount(t));
+
+test("GET chats lists, pages and searches", async () => {
+  const c = await start({ seeded: false });
+  const s = chatStore(c.db);
+  s.ensure("chat-0001", "cv_1", "m", "2026-12-14T10:00:01.000Z");
+  s.ensure("chat-0002", "cv_2", "m", "2026-12-14T10:00:02.000Z");
+  s.ensure("chat-0003", "cv_3", "m", "2026-12-14T10:00:03.000Z");
+  s.rename("chat-0001", "שלום עולם");
+  s.rename("chat-0002", "50% off");
+  s.rename("chat-0003", "500 items");
+  const first = await c.api("/chats?limit=2");
+  expect(first.status).toBe(200);
+  expect(first.body.items.map((x: Obj) => x.id)).toEqual(["chat-0003", "chat-0002"]);
+  const second = await c.api(`/chats?limit=2&cursor=${encodeURIComponent(first.body.next_cursor)}`);
+  expect(second.body).toMatchObject({ items: [{ id: "chat-0001" }], next_cursor: null });
+  expect((await c.api(`/chats?q=${encodeURIComponent("שלום")}`)).body.items.map((x: Obj) => x.id)).toEqual(["chat-0001"]);
+  expect((await c.api(`/chats?q=${encodeURIComponent("50%")}`)).body.items.map((x: Obj) => x.id)).toEqual(["chat-0002"]);
+});
+
+test("GET chats/:id returns the tree; a deleted chat is 404", async () => {
+  const c = await start({ seeded: false });
+  const s = chatStore(c.db);
+  s.ensure("chat-0001", "cv_1", "m", "2026-12-14T10:00:01.000Z");
+  const u = s.add({ chat_id: "chat-0001", parent_id: null, role: "user", parts: [{ type: "text", text: "hi" }], request_id: null, model: null, status: "done" }, "2026-12-14T10:00:02.000Z");
+  const r = await c.api("/chats/chat-0001");
+  expect(r.status).toBe(200);
+  expect(r.body.chat).toMatchObject({ id: "chat-0001", conversation_id: "cv_1" });
+  expect(r.body.messages).toEqual([{ ...u, parts: [{ type: "text", text: "hi" }] }]);
+  s.remove("chat-0001", "2026-12-14T10:00:03.000Z");
+  expect((await c.api("/chats/chat-0001")).status).toBe(404);
+  expect((await c.api("/chats/nope-0000")).status).toBe(404);
+});
+
+test("GET memories?conversation filters by source conversation", async () => {
+  const c = await start();
+  c.db.prepare("update memories set source_conversation_id = 'cv_chat_x' where id = 'mem_seed_1'").run();
+  const r = await c.api("/memories?conversation=cv_chat_x");
+  expect(r.body.items.map((m: Obj) => m.id)).toEqual(["mem_seed_1"]);
 });

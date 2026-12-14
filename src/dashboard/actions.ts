@@ -7,6 +7,7 @@ import { COMPARE_LABELS, dryRun, recordVerdict, requestOf, runEval, type EvalDep
 import { correctMemory, saveMemory, writeDecision, type SaveDeps } from "../memory/save.ts";
 import { MemoryConflictError, UNASSIGNED, type MemoryRow } from "../memory/store.ts";
 import { maintain, reflectNow } from "../memory/worker.ts";
+import { ChatStore } from "../chats.ts";
 import { ApiError, parse, PREVIEW, previewParts, type Route } from "./api.ts";
 import type { DashboardDeps } from "./http.ts";
 import { contextDeps, embedder, embedParts, judgeOf, logOf, ownCalls, spendRefusal, todayOf, tokens, type Part } from "./own.ts";
@@ -60,6 +61,7 @@ const id = z.string().min(1).max(200);
 export function writeRoutes(deps: DashboardDeps): Route[] {
   const post = (path: string, handle: Route["handle"]): Route => ({ method: "POST", path, handle });
   const { db, catalog, config } = deps;
+  const chats = () => new ChatStore(db, (t) => deps.store.maskCount(t));
   const charge = (parts: Part[]) => {
     const why = spendRefusal(deps, parts);
     if (why) throw new ApiError(409, why);
@@ -240,6 +242,16 @@ export function writeRoutes(deps: DashboardDeps): Route[] {
       const p = parse(target, body);
       if (p.project === UNASSIGNED) throw new ApiError(400, `project: ${UNASSIGNED} is reserved for memories with no project yet`);
       return refused(() => memoryOut(deps.memory.move(memoryId!, p.project ?? null, "dashboard")));
+    }),
+    // Commons App Stage 2 (G3): a deleted chat is soft-deleted and can be neither renamed nor deleted again
+    post("/chats/:id/rename", ({ id: chatId }, __, body) => {
+      const p = parse(z.object({ title: z.string().trim().min(1).max(200) }), body);
+      if (!chats().rename(chatId!, p.title)) throw new ApiError(404, `chat ${chatId} not found`);
+      return { renamed: true };
+    }),
+    post("/chats/:id/delete", ({ id: chatId }) => {
+      if (!chats().remove(chatId!, new Date().toISOString())) throw new ApiError(404, `chat ${chatId} not found`);
+      return { deleted: true };
     }),
     post("/memories/:id/delete", ({ id: memoryId }) =>
       refused(() => {

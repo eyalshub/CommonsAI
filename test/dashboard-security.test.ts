@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { readRoutes } from "../src/dashboard/api.ts";
+import { ChatStore } from "../src/chats.ts";
 import { createDashboard } from "../src/dashboard/http.ts";
 import { buildBaseline, writeBaseline } from "../src/baseline.ts";
 import { checkSpend, spentToday } from "../src/dashboard/spend.ts";
@@ -146,10 +147,11 @@ test("POST without application/json or with another Origin → 403; GET routes n
   expect((await post({ "content-type": "application/json", origin: `http://localhost:${c.port}` })).status).toBe(403); // Host was 127.0.0.1
   expect((await post({ "content-type": "application/json", origin })).status).toBe(400); // passes the checks; the route itself validates the empty body
   seed(c.db, { requests: 200, bigBodies: 1, conversations: 20, memories: 30, audits: 60, contextItems: 100, events: 50 });
+  new ChatStore(c.db, (t) => ({ text: t, count: 0 })).ensure("chat-seed1", "cv_seed_1", "m", "2026-12-14T10:00:00.000Z");
   const before = counts(c.db);
   const ids: Record<string, string> = {
     "/conversations/:id": "cv_seed_1", "/requests/:id": "rq_seed_5", "/requests/:id/forwarded": "rq_seed_5", "/memories/:id": "mem_seed_1", "/reflection/runs/:id": "ref_seed_0",
-    "/compare/groups/:id": "cg_seed_0", "/eval/runs/:id": "ev_run_seed", "/baselines/:name": withBaseline(c),
+    "/compare/groups/:id": "cg_seed_0", "/eval/runs/:id": "ev_run_seed", "/baselines/:name": withBaseline(c), "/chats/:id": "chat-seed1",
   };
   const gets = readRoutes({} as never).filter((r) => r.method === "GET");
   expect(gets.length).toBeGreaterThan(15);

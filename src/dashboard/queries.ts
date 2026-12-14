@@ -521,7 +521,7 @@ const MEMORY_COLUMNS = `mm.id, mm.kind, mm.project, mm.title, mm.content, mm.sta
 /** A memory's source: the audit source of its first audit row (cli, dashboard, reflection, correction, maintenance), null before M6. */
 const MEMORY_SOURCE = "(select am.source from memory_audit a join memory_audit_meta am on am.audit_id = a.id where a.memory_id = mm.id order by a.at, a.rowid limit 1)";
 
-export type MemoryFilter = { project?: string; global?: boolean; unassigned?: boolean; state?: string; kind?: string; source?: string; q?: string; cursor?: { at: string; id: string }; limit: number };
+export type MemoryFilter = { project?: string; global?: boolean; unassigned?: boolean; state?: string; kind?: string; source?: string; conversation?: string; q?: string; cursor?: { at: string; id: string }; limit: number };
 export function listMemories(db: DatabaseSync, f: MemoryFilter): Page<Record<string, unknown>> {
   const where: string[] = [];
   const args: (string | number)[] = [];
@@ -532,6 +532,7 @@ export function listMemories(db: DatabaseSync, f: MemoryFilter): Page<Record<str
   if (f.state) add("mm.state = ?", f.state);
   if (f.kind) add("mm.kind = ?", f.kind);
   if (f.source) add(`${MEMORY_SOURCE} = ?`, f.source);
+  if (f.conversation) add("mm.source_conversation_id = ?", f.conversation);
   if (f.q) add("(mm.title like ? escape '\\' or mm.content like ? escape '\\')", like(f.q), like(f.q));
   if (f.cursor) add(after("mm.updated_at", "mm.id"), f.cursor.at, f.cursor.at, f.cursor.id);
   const rows = db

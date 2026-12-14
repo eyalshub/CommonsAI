@@ -14,6 +14,7 @@ import { addDays, dayStart, spentTodayAll } from "./spend.ts";
 import { sensorAlerts, sensorCounters } from "./sensors.ts";
 import { todayIn } from "../time.ts";
 import { appProfileState } from "../profiles.ts";
+import { ChatStore } from "../chats.ts";
 
 export type Route = { method: "GET" | "POST"; path: string /* "/conversations/:id" */; handle(params: Record<string, string>, query: URLSearchParams, body: unknown): unknown };
 
@@ -85,6 +86,7 @@ const found = <T>(v: T | null, what: string): T => {
 export function readRoutes(deps: DashboardDeps): Route[] {
   const get = (path: string, handle: Route["handle"]): Route => ({ method: "GET", path, handle });
   const db = () => deps.db;
+  const chats = () => new ChatStore(db(), (t) => deps.store.maskCount(t));
   return [
     get("/overview", (_, query) => {
       const p = parse(z.object({ range, tz }), query);
@@ -135,6 +137,7 @@ export function readRoutes(deps: DashboardDeps): Route[] {
         z.object({
           project: text, global: flag, unassigned: flag, state: z.enum(["active", "scheduled", "superseded"]).optional(), kind: z.enum(["fact", "preference", "procedure", "contact"]).optional(),
           source: z.enum(["cli", "dashboard", "correction", "reflection", "maintenance"]).optional(), q: text, cursor, limit,
+          conversation: z.string().min(1).max(200).optional(), // the Commons App's "Memories from this chat"
         }),
         query,
       );
@@ -213,6 +216,9 @@ export function readRoutes(deps: DashboardDeps): Route[] {
     }),
     // M10.6 §7: baseline files from measure.baselines_dir, by name only (no path from the client)
     get("/baselines", () => ({ items: listBaselines(resolve(deps.config.measure.baselines_dir)) })),
+    // Commons App Stage 2 (G3): the chat list and one chat's message tree; a deleted chat is never listed or opened
+    get("/chats", (_, query) => chats().list(parse(z.object({ q: text, cursor: z.string().max(200).optional(), limit }), query))),
+    get("/chats/:id", ({ id }) => found(chats().open(id!) ?? null, `chat ${id}`)),
     get("/app", () => appProfileState(deps.config)), // the Commons App profile's state for Settings and the chat warning (§10a); never a token
     get("/baselines/:name", ({ name }) => {
       if (!BASELINE_NAME.test(name!)) throw new ApiError(400, "name: not a baseline file name (YYYY-MM-DD-<label>.json)");
