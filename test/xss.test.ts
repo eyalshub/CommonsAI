@@ -399,6 +399,13 @@ describe("XSS through the chat", () => {
     expect(nodes.find((n) => n.type === "a" && n.props.href === "#/conversations/cv_1")).toBeDefined();
   });
 
+  test("an image part with a javascript: data_url is not rendered; only data:image/ sources are", () => {
+    const good = "data:image/png;base64,iVBORw==";
+    const tree = threadView([{ id: "u1", role: "user", text: "look", images: ["javascript:alert(1)", "data:text/html;base64,PHNjcmlwdD4=", "data:image/svg+xml;base64,PHN2Zz4=", good] } as any]);
+    const srcs = walk(tree).filter((n) => n.type === "img").map((n) => n.props.src);
+    expect(srcs).toEqual([good]);
+  });
+
   test("a reply with a code block: its two Copy buttons have different names; the reason is visible text, not a title", () => {
     const route = { model: "m", requested: "commons-auto", source: "router", tier: "cheap", family: "chat", rung: 1, decided_by: "model", reason: "short ask", decision_id: "d", switched_from: null };
     const done = { request_id: "r", conversation_id: "cv_1", served_model: "m", usage: {}, cost_usd: 0.01, duration_ms: 10, fallback: null, error: null };

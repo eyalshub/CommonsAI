@@ -5,17 +5,23 @@
 // page is shown. `#/chat?new=1` clears it; `#/chat?model=<name>` (the palette) sets the model; both are then dropped from the hash.
 import { Component } from "../vendor/preact.module.js";
 import { html } from "../lib/view.js";
-import { get, postStream } from "../lib/api.js";
+import { get, post, postStream } from "../lib/api.js";
+import { Dialog } from "../components/dialog.js";
 import { t } from "../lib/i18n.js";
 import { link, route } from "../lib/url.js";
 import { readEvents } from "../lib/chat/sse.js";
 import { emptyReply, failReply, reduceReply, stopReply } from "../lib/chat/reducer.js";
 import { Copy, renderMarkdown } from "../lib/chat/markdown.js";
 import { leafFrom } from "../lib/chat/tree.js";
+import { IMAGES_MAX, readImage, safeImage } from "../lib/chat/image.js";
 import { appWarning, displayPath, footerModel, newChatId, replyText, servedModel, stopKey } from "../lib/chat/view.js";
 
 /** @typedef {import("../lib/chat/view.js").Msg} Msg */
 /** @typedef {import("../lib/chat/reducer.js").Reply} Reply */
+/** @typedef {{ type: "image", data_url: string }} ImagePart */
+/** @typedef {{ type: "text", text: string } | ImagePart} SentPart */
+
+export const FLAG_LABELS = ["bad_answer", "wrong_model", "slow", "too_expensive", "good_example", "other"];
 
 // The chat is a tree kept by the server (`GET chats/:id`): `stored` is all of it, `leaf` the end of the branch shown, `pending` the
 // message(s) being streamed that the store does not have yet. After a reply ends the page reads the chat back and follows the newest branch.
@@ -28,6 +34,9 @@ const thread = {
   /** @type {Msg[] | null} */ pending: null,
   /** @type {Map<string, Reply>} the footer facts of replies streamed in this tab, by stored message id */ facts: new Map(),
   /** @type {{ id: string, text: string } | null} the user message being edited */ editing: null,
+  /** @type {ImagePart[]} the images of the message being written */ images: [],
+  /** @type {string} why the last picked or pasted file was refused */ imageError: "",
+  /** @type {{ requestId: string, label: string, note: string, busy: boolean, error: string } | null} the Flag dialog */ flag: null,
   loading: false,
   /** @type {string | null} */ loadError: null,
   model: "commons-auto",
@@ -49,8 +58,8 @@ const busy = () => !!thread.ctrl;
 /** Shows chat `id` (null: a fresh one); a reply streaming for the chat left is stopped. @param {string | null} id */
 function resetTo(id) {
   thread.ctrl?.abort();
-  Object.assign(thread, { chatId: id, conversationId: "", stored: [], leaf: null, pending: null, facts: new Map(), editing: null, loading: false, loadError: null, ctrl: null });
-  if (id === null) thread.draft = "";
+  Object.assign(thread, { chatId: id, conversationId: "", stored: [], leaf: null, pending: null, facts: new Map(), editing: null, flag: null, loading: false, loadError: null, ctrl: null });
+  if (id === null) Object.assign(thread, { draft: "", images: [], imageError: "" });
   caches.clear();
 }
 
@@ -86,14 +95,14 @@ async function openChat(chatId) {
   notify();
 }
 
-/** One turn: `parts` is a new user message after `parentId`, none regenerates the reply to user message `parentId`. @param {{ parentId: string | null, parts: { type: "text", text: string }[] | null }} turn */
+/** One turn: `parts` is a new user message after `parentId`, none regenerates the reply to user message `parentId`. @param {{ parentId: string | null, parts: SentPart[] | null }} turn */
 async function run({ parentId, parts }) {
   const chatId = (thread.chatId ??= newChatId());
   if (route(location.hash).id !== chatId) history.replaceState(null, "", link("chat", chatId));
   const reply = /** @type {Msg & { role: "assistant" }} */ ({ id: `live${++seq}`, role: "assistant", reply: emptyReply() });
   thread.editing = null;
   thread.leaf = parentId;
-  thread.pending = [...(parts ? [/** @type {Msg} */ ({ id: `live${++seq}`, role: "user", text: parts.map((p) => p.text).join("") })] : []), reply];
+  thread.pending = [...(parts ? [/** @type {Msg} */ ({ id: `live${++seq}`, role: "user", text: parts.map((p) => (p.type === "text" ? p.text : "")).join(""), images: parts.flatMap((p) => (p.type === "image" ? [p.data_url] : [])) })] : []), reply];
   const body = { chat_id: chatId, model: thread.model, parent_id: parentId, ...(parts ? { parts } : {}) };
   const ctrl = (thread.ctrl = new AbortController());
   notify();
@@ -130,6 +139,39 @@ function go(id) {
   notify();
 }
 
+/** Adds picked or pasted files to the message being written, up to four; the first refusal is shown. @param {File[]} files */
+async function addImages(files) {
+  thread.imageError = "";
+  for (const f of files) {
+    if (thread.images.length >= IMAGES_MAX) {
+      thread.imageError = t("chat.imagesMax", { n: IMAGES_MAX });
+      break;
+    }
+    const r = await readImage(f);
+    if (typeof r === "string") thread.imageError = r;
+    else thread.images = [...thread.images, r];
+  }
+  notify();
+}
+
+/** Saves the Flag dialog as an annotation on the reply's request. */
+async function saveFlag() {
+  const f = thread.flag;
+  if (!f || f.busy) return;
+  f.busy = true;
+  f.error = "";
+  notify();
+  try {
+    await post("annotations", { target_kind: "request", target_id: f.requestId, label: f.label, ...(f.note.trim() ? { note: f.note.trim() } : {}) });
+    thread.flag = null;
+    notify(t("chat.flagged"));
+  } catch (e) {
+    f.busy = false;
+    f.error = /** @type {Error} */ (e).message;
+    notify();
+  }
+}
+
 /** @param {{ n: number, m: number, prev: string | null, next: string | null }} nav */
 const navView = (nav) => html`<span class="msg-nav" dir="ltr" role="group" aria-label=${t("chat.versions")}>
   <button type="button" class="btn btn-ghost msg-btn" aria-label=${t("chat.prev")} disabled=${!nav.prev || busy()} onClick=${() => go(nav.prev)}>‹</button>
@@ -137,18 +179,25 @@ const navView = (nav) => html`<span class="msg-nav" dir="ltr" role="group" aria-
   <button type="button" class="btn btn-ghost msg-btn" aria-label=${t("chat.next")} disabled=${!nav.next || busy()} onClick=${() => go(nav.next)}>›</button>
 </span>`;
 
-/** @param {Reply} r */
-function footer(r) {
+/** @param {Reply} r @param {string | null | undefined} requestId the request row, for Flag */
+function footer(r, requestId) {
   const f = footerModel(r);
   const model = servedModel(r);
   const text = replyText(r);
-  if (!f.items.length && !f.recordHref && !text) return null;
+  if (!f.items.length && !f.recordHref && !text && !requestId) return null;
   return html`<p class="msg-foot">
     ${f.items.map((x, i) => html`${i ? " · " : ""}<span dir=${i === 0 && x === model ? "ltr" : "auto"}>${x}</span>`)}
     ${f.recordHref ? html`${f.items.length ? " · " : ""}<a href=${f.recordHref}>${t("chat.openRecord")}</a>` : null}
     ${text ? html`<${Copy} text=${text} label=${t("chat.copyReply")} />` : null}
+    ${requestId ? html`<button type="button" class="btn btn-ghost msg-btn" onClick=${() => { thread.flag = { requestId, label: FLAG_LABELS[0] ?? "other", note: "", busy: false, error: "" }; notify(); }}>${t("chat.flag")}</button>` : null}
   </p>`;
 }
+
+/** @param {number} n */
+const secretBadge = (n) => html`<p><span class="badge">${t("chat.secretHidden", { n })}</span></p>`;
+
+/** The images of a message as thumbnails; only data:image sources are drawn. @param {string[] | undefined} urls */
+const thumbs = (urls) => (urls?.some(safeImage) ? html`<div class="msg-images">${urls.filter(safeImage).map((u, i) => html`<img key=${i} class="msg-img" src=${u} alt=${t("chat.imageAlt", { n: i + 1 })} />`)}</div>` : null);
 
 /** @param {Msg & { role: "assistant" }} m */
 function replyView(m) {
@@ -165,7 +214,8 @@ function replyView(m) {
     ${streaming && !r.parts.length ? html`<p class="muted msg-wait">${t("chat.waiting")}</p>` : null}
     ${r.status === "done" && !hasText && !hasError ? html`<p class="muted">${t("chat.empty")}</p>` : null}
     ${r.status === "stopped" ? html`<p><span class="badge">${t("chat.stopped")}</span></p>` : null}
-    ${streaming ? null : footer(r)}
+    ${m.redact ? secretBadge(m.redact) : null}
+    ${streaming ? null : footer(r, m.requestId ?? r.done?.request_id)}
     ${m.nav || m.canRegen
       ? html`<div class="msg-tools">
           ${m.nav ? navView(m.nav) : null}
@@ -181,7 +231,8 @@ function editor(m) {
   const send = () => {
     const text = ed.text;
     const orig = thread.stored.find((x) => x.id === m.id);
-    if (text.trim() && !busy() && orig) void run({ parentId: orig.parent_id, parts: [{ type: "text", text }] });
+    const kept = orig?.parts.filter((p) => p.type === "image") ?? [];
+    if ((text.trim() || kept.length) && !busy() && orig) void run({ parentId: orig.parent_id, parts: [...(text.trim() ? [{ type: /** @type {const} */ ("text"), text }] : []), ...kept] });
   };
   return html`<article key=${m.id} class="msg msg-user msg-edit" aria-label=${t("chat.you")}>
     <textarea class="textarea" dir="auto" rows="3" aria-label=${t("chat.editLabel")} value=${ed.text}
@@ -192,7 +243,7 @@ function editor(m) {
         else if (e.key === "Enter" && !e.shiftKey && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); send(); }
       }}></textarea>
     <div class="msg-tools">
-      <button type="button" class="btn btn-primary msg-btn" disabled=${!ed.text.trim() || busy()} onClick=${send}>${t("chat.send")}</button>
+      <button type="button" class="btn btn-primary msg-btn" disabled=${busy()} onClick=${send}>${t("chat.send")}</button>
       <button type="button" class="btn btn-ghost msg-btn" onClick=${() => { thread.editing = null; notify(); }}>${t("chat.cancel")}</button>
     </div>
   </article>`;
@@ -204,7 +255,9 @@ export function threadView(msgs) {
     if (m.role === "assistant") return replyView(m);
     if (thread.editing?.id === m.id) return editor(m);
     return html`<article key=${m.id} class="msg msg-user" dir="auto" aria-label=${t("chat.you")}>
-      <p>${m.text}</p>
+      ${thumbs(m.images)}
+      ${m.text ? html`<p>${m.text}</p>` : null}
+      ${m.redact ? secretBadge(m.redact) : null}
       ${m.nav || m.canEdit
         ? html`<div class="msg-tools">
             ${m.nav ? navView(m.nav) : null}
@@ -214,6 +267,15 @@ export function threadView(msgs) {
     </article>`;
   });
 }
+
+/** @param {NonNullable<typeof thread.flag>} f */
+const flagForm = (f) => html`<form onSubmit=${(/** @type {Event} */ e) => { e.preventDefault(); void saveFlag(); }}>
+  <h2>${t("chat.flag")}</h2>
+  <p><label>${t("chat.flagLabel")} <select class="select" value=${f.label} onChange=${(/** @type {Event} */ e) => { f.label = /** @type {HTMLSelectElement} */ (e.target).value; notify(); }}>${FLAG_LABELS.map((l) => html`<option key=${l} value=${l}>${l}</option>`)}</select></label></p>
+  <p><label>${t("chat.flagNote")}<br /><textarea class="textarea" dir="auto" rows="3" maxlength="2000" value=${f.note} onInput=${(/** @type {Event} */ e) => { f.note = /** @type {HTMLTextAreaElement} */ (e.target).value; notify(); }}></textarea></label></p>
+  ${f.error ? html`<p class="error" role="alert">${f.error}</p>` : null}
+  <p><button type="submit" class="btn btn-primary" disabled=${f.busy}>${t("chat.flagSave")}</button> <button type="button" class="btn btn-ghost" onClick=${() => { thread.flag = null; notify(); }}>${t("chat.cancel")}</button></p>
+</form>`;
 
 /** @extends {Component<import("../app.js").PageProps, { v: number, draft: string, model: string, models: string[], app: import("../lib/chat/view.js").AppState | null, live: string }>} */
 export class Chat extends Component {
@@ -255,15 +317,27 @@ export class Chat extends Component {
     };
     this.submit = () => {
       const text = thread.draft;
-      if (!text.trim() || thread.ctrl) return;
-      thread.draft = "";
+      if ((!text.trim() && !thread.images.length) || thread.ctrl) return;
+      const parts = [...(text.trim() ? [{ type: /** @type {const} */ ("text"), text }] : []), ...thread.images];
+      Object.assign(thread, { draft: "", images: [], imageError: "" });
       this.pinned = true;
       this.setState({ draft: "", live: "" });
-      void run({ parentId: thread.leaf, parts: [{ type: "text", text }] });
+      void run({ parentId: thread.leaf, parts });
     };
     this.onSubmit = (/** @type {Event} */ e) => {
       e.preventDefault();
       this.submit();
+    };
+    this.onPaste = (/** @type {ClipboardEvent} */ e) => {
+      const files = [...(e.clipboardData?.files ?? [])].filter((f) => f.type.startsWith("image/"));
+      if (!files.length) return; // plain text pastes as usual
+      e.preventDefault();
+      void addImages(files);
+    };
+    this.onPick = (/** @type {Event} */ e) => {
+      const el = /** @type {HTMLInputElement} */ (e.target);
+      void addImages([...(el.files ?? [])]);
+      el.value = "";
     };
     this.onKey = (/** @type {KeyboardEvent} */ e) => {
       if (e.key === "Enter" && !e.shiftKey && !e.isComposing && e.keyCode !== 229) {
@@ -345,15 +419,23 @@ export class Chat extends Component {
         ${shown.length ? threadView(shown) : thread.loading || thread.loadError ? null : html`<p class="empty">${t("chat.start")}</p>`}
       </div>
       <p class="sr-only" role="status" aria-live="polite">${live}</p>
+      <${Dialog} open=${!!thread.flag} label=${t("chat.flag")} onClose=${() => { thread.flag = null; notify(); }}>
+        ${thread.flag ? flagForm(thread.flag) : null}
+      <//>
       <form class="composer" onSubmit=${this.onSubmit}>
-        <textarea ref=${this.onRef} class="textarea" dir="auto" rows="2" aria-label=${t("chat.input")} placeholder=${t("chat.placeholder")} value=${draft} onInput=${this.onInput} onKeyDown=${this.onKey}></textarea>
+        <textarea ref=${this.onRef} class="textarea" dir="auto" rows="2" aria-label=${t("chat.input")} placeholder=${t("chat.placeholder")} value=${draft} onInput=${this.onInput} onKeyDown=${this.onKey} onPaste=${this.onPaste}></textarea>
+        ${thread.images.length
+          ? html`<div class="msg-images composer-images">${thread.images.map((im, i) => html`<span key=${i} class="thumb"><img class="msg-img" src=${im.data_url} alt=${t("chat.imageAlt", { n: i + 1 })} /><button type="button" class="btn btn-icon btn-ghost thumb-x" aria-label=${t("chat.removeImage", { n: i + 1 })} onClick=${() => { thread.images = thread.images.filter((_, j) => j !== i); notify(); }}>×</button></span>`)}</div>`
+          : null}
+        ${thread.imageError ? html`<p class="error" role="alert">${thread.imageError}</p>` : null}
         <div class="composer-bar">
+          <label class="btn btn-ghost attach"><input type="file" class="sr-only" accept="image/png,image/jpeg,image/gif,image/webp" multiple onChange=${this.onPick} />${t("chat.attach")}</label>
           <select class="select" dir="ltr" aria-label=${t("chat.model")} value=${model} onChange=${this.onModel}>
             ${choices.map((m) => html`<option key=${m} value=${m}>${m}</option>`)}
           </select>
           ${busy()
             ? html`<button type="button" class="btn" title=${t("chat.stopTitle")} onClick=${this.stop}>${t("chat.stop")}</button>`
-            : html`<button type="submit" class="btn btn-primary" disabled=${!draft.trim()}>${t("chat.send")}</button>`}
+            : html`<button type="submit" class="btn btn-primary" disabled=${!draft.trim() && !thread.images.length}>${t("chat.send")}</button>`}
         </div>
       </form>
     </div>`;

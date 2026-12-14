@@ -1074,6 +1074,8 @@ describe("chat stream", () => {
 
 import { appWarning, displayPath, footerModel, newChatId, stopKey } from "../ui/lib/chat/view.js";
 import { leafFrom, pathTo, siblings } from "../ui/lib/chat/tree.js";
+import { IMAGE_MAX_BYTES, readImage, safeImage } from "../ui/lib/chat/image.js";
+import { threadView } from "../ui/pages/chat.js";
 import { APP_SNIPPET, appProfileFacts } from "../ui/pages/settings.js";
 
 describe("chat view", () => {
@@ -1115,6 +1117,29 @@ describe("chat view", () => {
     const old: any[] = displayPath(all, "a1", "cv_9", new Map());
     expect(old[1].reply.done).toEqual({ served_model: "gpt-x", conversation_id: "cv_9" });
     expect(footerModel(old[1].reply)).toEqual({ items: ["gpt-x"], recordHref: "#/conversations/cv_9" }); // no cost for a reply read back
+  });
+
+  test("readImage refuses a 6 MB file and a pdf, and reads a small png as a data url part", async () => {
+    expect(await readImage(new File([new Uint8Array(6_000_000)], "big.png", { type: "image/png" }))).toMatch(/over 3\.7 MB/);
+    expect(await readImage(new File(["%PDF"], "a.pdf", { type: "application/pdf" }))).toMatch(/only png, jpeg, gif and webp/);
+    expect(await readImage(new File([new Uint8Array(IMAGE_MAX_BYTES + 1)], "x.png", { type: "image/png" }))).toEqual(expect.any(String));
+    const ok = await readImage(new File([new Uint8Array([137, 80, 78, 71])], "a.png", { type: "image/png" }));
+    expect(ok).toEqual({ type: "image", data_url: "data:image/png;base64,iVBORw==" });
+    expect(safeImage((ok as any).data_url)).toBe(true);
+    // the biggest file allowed still fits the engine's 5,000,000 characters of data URL
+    const edge = await readImage(new File([new Uint8Array(IMAGE_MAX_BYTES)], "e.png", { type: "image/png" }));
+    expect((edge as any).data_url.length).toBeLessThanOrEqual(5_000_000);
+  });
+
+  test("threadView shows the secret badge with its count, and a reply's Flag only with a request id", () => {
+    const texts = (n: any): string[] => (n == null || typeof n === "boolean" ? [] : Array.isArray(n) ? n.flatMap(texts) : typeof n !== "object" ? [String(n)] : texts(n.props?.children));
+    const flat = (nodes: any) => texts(nodes).join("|");
+    expect(flat(threadView([{ id: "u", role: "user", text: "key", redact: 2 } as any]))).toContain("secret hidden (2)");
+    expect(flat(threadView([{ id: "u", role: "user", text: "key" } as any]))).not.toContain("secret hidden");
+    const withId = threadView([{ id: "a", role: "assistant", requestId: "req_1", reply: reply({ parts: [{ type: "text", text: "x" }] }) } as any]);
+    const without = threadView([{ id: "a", role: "assistant", requestId: null, reply: reply({ parts: [{ type: "text", text: "x" }] }) } as any]);
+    expect(flat(withId)).toContain("Flag");
+    expect(flat(without)).not.toContain("Flag");
   });
 
   test("footerModel: a full reply, a reply with no done, tier and fallback", () => {

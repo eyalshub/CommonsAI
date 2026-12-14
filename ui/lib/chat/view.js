@@ -8,7 +8,7 @@ import { pathTo, siblings } from "./tree.js";
 /** @typedef {import("./reducer.js").Reply} Reply */
 /** A message as the page shows it. `nav` is its versions (`n` of `m`, with the neighbours' ids), `actions` what the page may do with it. */
 /** @typedef {{ n: number, m: number, prev: string | null, next: string | null }} Nav */
-/** @typedef {{ id: string, role: "user", text: string, nav?: Nav, canEdit?: boolean } | { id: string, role: "assistant", reply: Reply, nav?: Nav, canRegen?: string }} Msg */
+/** @typedef {{ id: string, role: "user", text: string, images?: string[], redact?: number, nav?: Nav, canEdit?: boolean } | { id: string, role: "assistant", reply: Reply, requestId?: string | null, redact?: number, nav?: Nav, canRegen?: string }} Msg */
 /** @typedef {{ present: boolean, project: string, openwebui: { present: boolean, project: string | null }, shared: boolean | null }} AppState */
 
 /** A reply's text parts joined (reasoning and errors left out). @param {Reply} r */
@@ -54,7 +54,7 @@ const URL_SAFE = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789
 /** A new chat id for this tab, fitting the engine's `chat_id` (`/^[A-Za-z0-9_-]{8,64}$/`). */
 export const newChatId = () => "tab_" + Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => URL_SAFE[b & 63]).join("");
 
-/** @typedef {{ id: string, parent_id: string | null, role: "user" | "assistant", parts: ({ type: "text", text: string } | { type: "image", data_url: string })[], model: string | null, status: "done" | "stopped" | "error" }} Stored */
+/** @typedef {{ id: string, parent_id: string | null, role: "user" | "assistant", parts: ({ type: "text", text: string } | { type: "image", data_url: string })[], model: string | null, status: "done" | "stopped" | "error", redact_count: number, request_id: string | null }} Stored */
 
 /**
  * The branch ending at `leaf` as page messages. A reply streamed in this tab keeps its footer facts (`facts` by message id); one read back
@@ -68,7 +68,8 @@ export function displayPath(stored, leaf, conversationId, facts) {
     const at = sibs.findIndex((x) => x.id === m.id);
     const nav = sibs.length > 1 ? { n: at + 1, m: sibs.length, prev: sibs[at - 1]?.id ?? null, next: sibs[at + 1]?.id ?? null } : undefined;
     const text = m.parts.map((p) => (p.type === "text" ? p.text : "")).join("");
-    if (m.role === "user") return { id: m.id, role: "user", text, canEdit: true, ...(nav ? { nav } : {}) };
+    const redact = m.redact_count || undefined; // the badge counts what the store masked in this message
+    if (m.role === "user") return { id: m.id, role: "user", text, images: m.parts.flatMap((p) => (p.type === "image" ? [p.data_url] : [])), redact, canEdit: true, ...(nav ? { nav } : {}) };
     /** @type {Reply} */
     const reply = facts.get(m.id) ?? {
       status: m.status,
@@ -78,6 +79,6 @@ export function displayPath(stored, leaf, conversationId, facts) {
       done: { served_model: m.model, conversation_id: conversationId },
     };
     const before = path[i - 1];
-    return { id: m.id, role: "assistant", reply, ...(nav ? { nav } : {}), ...(i === path.length - 1 && before?.role === "user" ? { canRegen: before.id } : {}) };
+    return { id: m.id, role: "assistant", reply, requestId: m.request_id, redact, ...(nav ? { nav } : {}), ...(i === path.length - 1 && before?.role === "user" ? { canRegen: before.id } : {}) };
   });
 }
