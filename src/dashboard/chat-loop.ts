@@ -13,6 +13,14 @@ export type ToolPart = Extract<Part, { type: "tool" }>;
 export const FEED_MAX = 48_000;
 /** Said first when a search tool is on, so the model prints the numbers the results carry and the page can turn them into links. */
 export const CITE_SYSTEM = "Cite sources from search_web and fetch_url results as [n], the number printed in the result, right after the claim. Use only numbers that appear in the results; never invent one.";
+/** The system message of every app chat reply: the date and time (to 15 minutes, so the prefix repeats and provider caches survive between turns), then the citation rule when a search tool is on. */
+export function chatSystem(o: { search: boolean; now: Date; tz?: string }): string {
+  const timeZone = o.tz ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const p = Object.fromEntries(new Intl.DateTimeFormat("en-CA", { timeZone, weekday: "long", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).formatToParts(o.now).map((x) => [x.type, x.value]));
+  const minute = String(Math.floor(Number(p.minute) / 15) * 15).padStart(2, "0");
+  const line = `Current date and time: ${p.weekday} ${p.year}-${p.month}-${p.day} ${p.hour}:${minute} (${timeZone}).`;
+  return o.search ? `${line}\n\n${CITE_SYSTEM}` : line;
+}
 /** The most characters of a call's arguments sent to the page and stored. */
 const ARGS_MAX = 500;
 /** The most tool calls run for one reply; a model asking for more gets an error result for the rest (each call can take a timeout). */

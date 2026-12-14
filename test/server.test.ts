@@ -1546,7 +1546,7 @@ test("app chat: an OpenAI stream passes through /_commons/api/v1/chat and is rec
   const up = c.mock.calls[0]! as Obj;
   expect(providerText(evs)).toBe(up.response); // the provider's data: frames, in order, unchanged (between commons.route and commons.done)
   expect(providerText(evs)).toMatch(/^data: /);
-  expect(up.body).toMatchObject({ model: "gpt-5-codex", stream: true, messages: [{ role: "user", content: "hi" }] });
+  expect(up.body).toMatchObject({ model: "gpt-5-codex", stream: true, messages: [{ role: "system" }, { role: "user", content: "hi" }] });
   // the page's cookie, origin and host never reach the provider; its authorization is the provider key
   expect(up.headers.cookie).toBeUndefined();
   expect(up.headers.origin).toBeUndefined();
@@ -1591,7 +1591,14 @@ test("app chat: closing the response aborts upstream; the row is client.aborted"
 const chatRows = () => c.db.prepare("select * from chat_messages order by created_at, rowid").all() as Obj[];
 const SECRET = "sk-ant-api03-" + "a".repeat(90);
 const say = (t: string) => [{ type: "text", text: t }];
-const upstream = (i: number) => (c.mock.calls[i]!.body as Obj).messages as Obj[];
+const DATE_LINE = /^Current date and time: \w+ \d{4}-\d\d-\d\d \d\d:(00|15|30|45) \(.+\)\.(\n\n)?/;
+/** The messages sent upstream, without the app chat's date line (its own test is below): a system message left over is the citation rule. */
+const upstream = (i: number) => {
+  const [first, ...rest] = (c.mock.calls[i]!.body as Obj).messages as Obj[];
+  if (first?.role !== "system" || !DATE_LINE.test(first.content)) return [first!, ...rest];
+  const left = first.content.replace(DATE_LINE, "");
+  return left ? [{ ...first, content: left }, ...rest] : rest;
+};
 
 test("app chat store: first message creates the chat and stores both turns masked", async () => {
   const chat = await startApp();
@@ -2085,9 +2092,13 @@ test("@read: a detached agent call that never ends is aborted at read_agent_time
   await vi.waitFor(() => expect(chatRows().at(-1)).toMatchObject({ role: "assistant", status: "error" }), { timeout: 10_000 });
 });
 
-test("app chat tools: a chat with no tool on carries no system message", async () => {
+test("app chat tools: a chat with no tool on carries only the date line as a system message", async () => {
   const chat = await startApp({ web: {} });
   await appEvents(await chat(APP_BODY));
+  const sent = (c.mock.calls[0]!.body as Obj).messages as Obj[];
+  expect(sent).toHaveLength(2);
+  expect(sent[0]).toEqual({ role: "system", content: expect.stringMatching(DATE_LINE) });
+  expect(sent[0]!.content).not.toContain("Cite sources");
   expect(upstream(0)).toEqual([{ role: "user", content: "hi" }]);
   expect((c.mock.calls[0]!.body as Obj).tools).toBeUndefined();
 });

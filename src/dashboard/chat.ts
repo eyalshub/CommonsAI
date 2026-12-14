@@ -9,7 +9,7 @@ import { APP_SESSION_HEADER, appProfile } from "../profiles.ts";
 import type { AppCall, DoneFact } from "../server.ts";
 import { AUTO_ALIAS, readAgentAsked } from "../router.ts";
 import { ApiError, parse } from "./api.ts";
-import { CITE_SYSTEM, runRounds, ToolFrameFilter, type Refusal, type RoundResult } from "./chat-loop.ts";
+import { chatSystem, runRounds, ToolFrameFilter, type Refusal, type RoundResult } from "./chat-loop.ts";
 import { SECURITY, type DashboardDeps } from "./http.ts";
 import { logOf } from "./own.ts";
 
@@ -268,7 +268,7 @@ export async function chatRoute(deps: DashboardDeps, req: IncomingMessage, res: 
 
   try {
     const result = await runRounds({
-      messages: tools.some((x) => x.group === "search") ? [{ role: "system", content: CITE_SYSTEM }, ...messages] : messages,
+      messages: [{ role: "system", content: chatSystem({ search: tools.some((x) => x.group === "search"), now: new Date() }) }, ...messages],
       tools,
       maxRounds: deps.config.routing.max_tool_rounds ?? 6,
       client: matched.name,

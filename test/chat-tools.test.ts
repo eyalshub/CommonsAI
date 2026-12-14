@@ -1,6 +1,7 @@
 import { afterEach, expect, test, vi } from "vitest";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
+import { chatSystem, CITE_SYSTEM } from "../src/dashboard/chat-loop.ts";
 import { chatTools, toolDefinitions, type ToolCtx } from "../src/chat-tools.ts";
 import type { Config } from "../src/config.ts";
 import { openapiDocument, type Tools } from "../src/tools/server.ts";
@@ -105,4 +106,11 @@ test("a /tools call goes through callTool as via chat; a page it read becomes a 
   expect(callTool).not.toHaveBeenCalled();
   callTool.mockResolvedValueOnce({ status: 502, body: { error: "reach is down" } } as never);
   expect(await read.run({ url: "https://github.com/a/b" }, ctx())).toMatchObject({ ok: false, summary: "reach is down" });
+});
+
+test("chatSystem: the date and time to 15 minutes in the machine zone, then the citation rule only with a search tool", () => {
+  const tz = "Asia/Jerusalem";
+  expect(chatSystem({ search: false, now: new Date("2026-12-14T15:07:00Z"), tz })).toBe("Current date and time: Monday 2026-12-14 17:00 (Asia/Jerusalem).");
+  expect(chatSystem({ search: true, now: new Date("2026-12-14T15:47:00Z"), tz })).toBe(`Current date and time: Monday 2026-12-14 17:45 (Asia/Jerusalem).\n\n${CITE_SYSTEM}`);
+  expect(chatSystem({ search: false, now: new Date("2026-12-14T22:05:00Z"), tz })).toBe("Current date and time: Tuesday 2026-12-15 00:00 (Asia/Jerusalem).");
 });
