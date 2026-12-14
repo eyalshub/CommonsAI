@@ -8,6 +8,7 @@ import { ApiError, parse } from "./api.ts";
 import { SECURITY, type DashboardDeps } from "./http.ts";
 
 const IMAGES_MAX = 4;
+const TEXT_MAX = 200_000;
 /** 4 images of 5 MB and the text, with room for JSON; every other API route keeps its 1 MB. */
 export const CHAT_BODY_LIMIT = 21 * 1024 * 1024;
 const PartBody = z.discriminatedUnion("type", [
@@ -29,23 +30,35 @@ export const ChatBody = z
   .strict()
   .refine((b) => b.parts !== undefined || b.parent_id !== null, { message: "regenerate needs the user message's id", path: ["parent_id"] })
   .refine((b) => (b.parts ?? []).filter((p) => p.type === "image").length <= IMAGES_MAX, { message: `at most ${IMAGES_MAX} images`, path: ["parts"] })
-  .refine((b) => !b.parts || b.parts.some((p) => p.type === "image" || p.text.trim() !== ""), { message: "the message is empty", path: ["parts"] }); // no empty paid call
+  .refine((b) => !b.parts || b.parts.some((p) => p.type === "image" || p.text.trim() !== ""), { message: "the message is empty", path: ["parts"] }) // no empty paid call
+  .refine((b) => (b.parts ?? []).reduce((n, p) => n + (p.type === "text" ? p.text.length : 0), 0) <= TEXT_MAX, { message: "a message is at most 200,000 characters of text", path: ["parts"] });
 
 const textOf = (parts: Part[]) => parts.flatMap((p) => (p.type === "text" ? [p.text] : [])).join("\n\n");
-/** The newest messages kept upstream. */
+/** The most messages sent upstream. */
 const THREAD_MAX = 400;
+/** The most JSON bytes of messages sent upstream: the /v1 body limit a client would meet (server.ts BODY_LIMIT), so old images do not ride along on every turn. */
+export const THREAD_BYTES = 20 * 1024 * 1024;
 
-/** The OpenAI messages for a branch (stored, so masked) plus the new user parts (as typed); a reply with no text is left out. */
+/**
+ * The OpenAI messages for a branch (stored, so masked) plus the new user parts (as typed); a reply with no text is left out.
+ * Only the newest messages that fit THREAD_MAX and THREAD_BYTES go (the last one always), starting with a user message.
+ */
 export function threadMessages(branch: ChatMessage[], extra?: Part[]): { role: string; content: string | object[] }[] {
-  const out = [...branch.map((m) => ({ role: m.role, parts: m.parts })), ...(extra ? [{ role: "user" as const, parts: extra }] : [])]
+  const all = [...branch.map((m) => ({ role: m.role, parts: m.parts })), ...(extra ? [{ role: "user" as const, parts: extra }] : [])]
     .filter((m) => m.role === "user" || textOf(m.parts) !== "")
     .map((m) =>
       m.parts.some((p) => p.type === "image")
         ? { role: m.role, content: m.parts.map((p) => (p.type === "text" ? { type: "text", text: p.text } : { type: "image_url", image_url: { url: p.data_url } })) }
         : { role: m.role, content: textOf(m.parts) },
     );
-  // shortcut: the oldest messages drop past 400; upgrade when a summarised context exists
-  return out.slice(-THREAD_MAX);
+  // shortcut: the oldest messages drop past the caps; upgrade when a summarised context exists
+  let start = all.length;
+  for (let bytes = 2; start > 0 && all.length - start < THREAD_MAX; start--) {
+    bytes += JSON.stringify(all[start - 1]).length + 1;
+    if (bytes > THREAD_BYTES && start < all.length) break;
+  }
+  while (start < all.length - 1 && all[start]!.role !== "user") start++;
+  return all.slice(start);
 }
 
 /** One server-sent event. */
@@ -85,9 +98,7 @@ export async function chatRoute(deps: DashboardDeps, req: IncomingMessage, res: 
   if (!b.parts && parent?.role !== "user") throw new ApiError(400, "parent_id: regenerate needs the user message's id");
   if (b.parts && parent?.role === "user") throw new ApiError(400, "parent_id: a new message follows a reply, or starts a branch with null");
   const messages = threadMessages(parent ? chats.branch(parent.id) : [], b.parts);
-  const now = new Date().toISOString();
-  chats.ensure(b.chat_id, conversationIdOf(b.chat_id), b.model, now);
-  const userMessage = b.parts ? chats.add({ chat_id: b.chat_id, parent_id: b.parent_id, role: "user", parts: b.parts, request_id: null, model: null, status: "done" }, now) : parent!;
+  const sentAt = new Date().toISOString();
   const matched = appProfile(deps.config);
   // set before any head, so the pipeline's JSON refusals carry them too
   for (const [k, v] of Object.entries({ ...SECURITY, "cache-control": "no-store" })) res.setHeader(k, v);
@@ -127,15 +138,20 @@ export async function chatRoute(deps: DashboardDeps, req: IncomingMessage, res: 
       route: (f) => void early.push(sseFrame("commons.route", f)),
       memory: (f) => void early.push(sseFrame("commons.memory", f)),
       done: ({ text, ...f }) => {
-        // saved before the page check: a reply the page stopped (or left) is kept as `stopped`
+        // stored only once the pipeline ran (a refusal before it stores nothing, so no orphan turn), and before the page check:
+        // a reply the page stopped (or left) is kept as `stopped`
+        let userMessageId = parent && !b.parts ? parent.id : null;
         let messageId: string | null = null;
         try {
+          chats.ensure(b.chat_id, conversationIdOf(b.chat_id), b.model, new Date().toISOString());
+          if (b.parts) userMessageId = chats.add({ chat_id: b.chat_id, parent_id: b.parent_id, role: "user", parts: b.parts, request_id: null, model: null, status: "done" }, sentAt).id;
           messageId = chats.add(
-            { chat_id: b.chat_id, parent_id: userMessage.id, role: "assistant", parts: [{ type: "text", text }], request_id: f.request_id, model: f.served_model, status: !live() || f.error?.code === "client.aborted" ? "stopped" : f.error ? "error" : "done" },
+            { chat_id: b.chat_id, parent_id: userMessageId, role: "assistant", parts: [{ type: "text", text }], request_id: f.request_id, model: f.served_model, status: !live() || f.error?.code === "client.aborted" ? "stopped" : f.error ? "error" : "done" },
             new Date().toISOString(),
           ).id;
-        } catch {
-          // the store failed: the reply is still shown, with no id to branch from
+        } catch (e) {
+          // the reply is still shown, with no id to branch from
+          deps.event({ kind: "error", code: "chat.store_failed", owner: "commons", message: e instanceof Error ? e.message : String(e), conversationId: f.conversation_id });
         }
         let error = f.error;
         if (error) {
@@ -149,7 +165,7 @@ export async function chatRoute(deps: DashboardDeps, req: IncomingMessage, res: 
         }
         if (!live()) return; // the page left: nobody to tell
         open();
-        res.write(sseFrame("commons.done", { ...f, error, user_message_id: userMessage.id, message_id: messageId }));
+        res.write(sseFrame("commons.done", { ...f, error, user_message_id: userMessageId, message_id: messageId }));
         res.end();
       },
     },

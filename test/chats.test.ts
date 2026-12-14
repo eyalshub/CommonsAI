@@ -2,6 +2,7 @@ import { test, expect } from "vitest";
 import { openDb } from "../src/db.ts";
 import { ChatStore, type Part } from "../src/chats.ts";
 import { redactCount } from "../src/redact.ts";
+import { threadMessages, THREAD_BYTES } from "../src/dashboard/chat.ts";
 
 const store = () => {
   const db = openDb(":memory:");
@@ -74,4 +75,15 @@ test("setTitleIfEmpty keeps an existing title", () => {
   chats.setTitleIfEmpty("chat-0001", "first");
   chats.setTitleIfEmpty("chat-0001", "second");
   expect(chats.open("chat-0001")!.chat.title).toBe("first");
+});
+
+test("threadMessages keeps the newest messages within THREAD_BYTES and 400 messages, always the new one", () => {
+  const img = (i: number): Part => ({ type: "image", data_url: `data:image/png;base64,${String(i).repeat(6_000_000)}` });
+  const branch = [1, 2, 3, 4, 5, 6].map((i) => ({ id: `m${i}`, chat_id: "c", parent_id: null, role: i % 2 ? "user" : "assistant", parts: i % 2 ? [img(i)] : text(`r${i}`), redact_count: 0, request_id: null, model: null, status: "done", created_at: "" }) as const);
+  const out = threadMessages([...branch], [img(7)]);
+  expect(JSON.stringify(out).length).toBeLessThanOrEqual(THREAD_BYTES);
+  expect(out.length).toBeLessThan(7); // the oldest images dropped
+  expect(JSON.stringify(out.at(-1))).toContain("7777"); // the new message is always sent
+  const many = Array.from({ length: 450 }, (_, i) => ({ ...branch[0]!, id: `x${i}`, parts: text(`t${i}`) }));
+  expect(threadMessages(many, text("new"))).toHaveLength(400);
 });

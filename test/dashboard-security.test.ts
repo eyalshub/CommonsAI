@@ -187,6 +187,7 @@ test("POST /chat refuses: no session 401, another Origin 403, another Host 403, 
   await bad({ ...base, parts: [{ type: "html", text: "x" }] }, /^parts\.0/);
   await bad({ ...base, parts: [{ type: "text", text: " \n " }] }, /^parts: .*empty/); // no empty paid call
   await bad({ ...base, parts: undefined }, /^parent_id: .*regenerate/); // regenerate needs a parent
+  await bad({ ...base, parts: [{ type: "text", text: "x".repeat(150_000) }, { type: "text", text: "y".repeat(60_000) }] }, /^parts: .*200,000/); // review: the cap is per message, not per part
   await bad({ ...base, messages: [{ role: "user", content: "hi" }] }, /body|messages/); // strict: the Stage 1 field is gone
   await bad(undefined, /^chat_id: /); // an empty body is an empty object
   expect((await post({ cookie, origin }, "{")).status).toBe(400);

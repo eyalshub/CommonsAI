@@ -1567,6 +1567,8 @@ test("app chat: a spend-cap refusal comes back as JSON, before any SSE", async (
   expect(res.headers.get("x-content-type-options")).toBe("nosniff");
   expect(((await res.json()) as Obj).error).toMatchObject({ code: "spend_cap", message: expect.stringMatching(/spend\.hard_usd: \$2\.0000 spent today/) });
   expect(c.mock.calls).toHaveLength(0);
+  expect(c.db.prepare("select count(*) as n from chat_messages").get()).toEqual({ n: 0 }); // review: a refusal stores no orphan user message
+  expect(c.db.prepare("select count(*) as n from chats").get()).toEqual({ n: 0 });
 });
 
 test("app chat: closing the response aborts upstream; the row is client.aborted", async () => {
