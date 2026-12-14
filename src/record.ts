@@ -143,10 +143,11 @@ export class RecordStore {
 
   /** The masking `write` applies to every stored body; run it on any text before it is stored or cut. */
   mask(text: string): string {
-    return this.masked(text).text;
+    return this.maskCount(text).text;
   }
 
-  private masked(text: string): { text: string; count: number } {
+  /** `mask` with the number of secrets it hid (the chat store's badge, D1). */
+  maskCount(text: string): { text: string; count: number } {
     return this.opts.maskSecrets ? redactCount(text, this.opts.ownSecrets) : { text, count: 0 };
   }
 
@@ -166,11 +167,11 @@ export class RecordStore {
     const id = rec.identity;
     const { opts, db } = this;
     const requestId = `rq_${randomBytes(8).toString("hex")}`;
-    const request = this.masked(JSON.stringify(rec.requestBody ?? null));
-    const response = this.masked(JSON.stringify(rec.responseBody ?? null));
-    const deltaMasked = this.masked(JSON.stringify(rec.delta ?? null));
+    const request = this.maskCount(JSON.stringify(rec.requestBody ?? null));
+    const response = this.maskCount(JSON.stringify(rec.responseBody ?? null));
+    const deltaMasked = this.maskCount(JSON.stringify(rec.delta ?? null));
     const [requestJson, responseJson, deltaJson] = [request.text, response.text, deltaMasked.text];
-    const errorJson = rec.error ? this.masked(JSON.stringify(rec.error)) : null; // masked: upstream.unreachable carries the fetch message
+    const errorJson = rec.error ? this.maskCount(JSON.stringify(rec.error)) : null; // masked: upstream.unreachable carries the fetch message
     // values masked across the bodies this write stores
     const redactions = (opts.storeBodies === "full" ? request.count + response.count : 0) + (opts.storeBodies === "none" ? 0 : deltaMasked.count) + (errorJson?.count ?? 0);
     const body = rec.requestBody as { tools?: unknown; messages?: unknown } | null;

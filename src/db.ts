@@ -64,7 +64,7 @@ create table if not exists memory_saves(
   primary key (source_conversation_id, idempotency_key));
 `;
 
-export const SCHEMA_VERSION = 8; // 8 = Jev router (merged before Guardrails, which renumbers to 9; user 2026-11-29)
+export const SCHEMA_VERSION = 9; // 8 = Jev router; 9 = Commons App chat store (Guardrails' tables were cut 2026-12-13 and take the next free number if they return; user 2026-12-14)
 
 // M6 spec §9.1, exactly as written there; the legacy run owns every row written before M6 (runs.ts LEGACY_RUN)
 const MIGRATION_1 = `
@@ -273,7 +273,18 @@ alter table route_decisions add column weighting text check (weighting in ('unif
 alter table route_decisions add column borrowed integer;
 `;
 
-const MIGRATIONS = [MIGRATION_1, MIGRATION_2, MIGRATION_3, MIGRATION_4, MIGRATION_5, MIGRATION_6, MIGRATION_7, MIGRATION_JEV];
+/** Commons App Stage 2 (G3): chats and their message tree; text parts are stored masked (D1), deleted chats are soft-deleted. */
+const MIGRATION_CHATS = `
+create table if not exists chats(id text primary key, conversation_id text not null, title text, created_at text not null,
+  updated_at text not null, deleted_at text, last_model text);
+create index if not exists chats_updated on chats(updated_at);
+create table if not exists chat_messages(id text primary key, chat_id text not null references chats(id), parent_id text references chat_messages(id),
+  role text not null check (role in ('user','assistant')), parts_json text not null, redact_count integer not null default 0,
+  request_id text, model text, status text not null check (status in ('done','stopped','error')), created_at text not null);
+create index if not exists chat_messages_chat on chat_messages(chat_id, created_at);
+`;
+
+const MIGRATIONS = [MIGRATION_1, MIGRATION_2, MIGRATION_3, MIGRATION_4, MIGRATION_5, MIGRATION_6, MIGRATION_7, MIGRATION_JEV, MIGRATION_CHATS];
 
 /**
  * The base schema and the migrations up to `version`, each once: the version is re-read under the write lock, so a second process opening the file skips it.
