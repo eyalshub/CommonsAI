@@ -1,0 +1,118 @@
+import { z } from "zod";
+import type { Config } from "./config.ts";
+import { ApiError, parse } from "./dashboard/api.ts";
+import { isMounted, openapiDocument, SCHEMAS, type Tool, type Tools } from "./tools/server.ts";
+import type { Lookup } from "./tools/scrape/scrape.ts";
+import { fetchUrl, searchWeb, type WebDeps } from "./tools/web/web.ts";
+
+/** The tools a user may turn on in the app chat (G4): the two web tools and the mounted `/tools` families, one list the loop and the picker share. */
+export type Source = { n: number; url: string; title: string };
+export type ToolOutcome = { ok: boolean; text: string; summary: string; sources?: Source[] };
+export type ToolCtx = { signal: AbortSignal; client: string; nextSource(): number };
+export type ChatTool = {
+  name: string;
+  description: string;
+  parameters: object;
+  group: "search" | "tools";
+  run(args: Record<string, unknown>, ctx: ToolCtx): Promise<ToolOutcome>;
+};
+export type ChatToolDeps = { config: Config; tools?: Tools; web?: WebDeps & { lookup?: Lookup } };
+
+const SUMMARY_MAX = 300;
+const WEB_SCHEMAS = {
+  search_web: z.object({ query: z.string().min(1).max(300), limit: z.number().int().min(1).max(10).default(8) }).strict(),
+  fetch_url: z.object({ url: z.string().min(1).max(2048) }).strict(),
+};
+const WEB_PARAMETERS = {
+  search_web: { type: "object", properties: { query: { type: "string", maxLength: 300, description: "What to search for." }, limit: { type: "integer", minimum: 1, maximum: 10, description: "How many results (default 8)." } }, required: ["query"], additionalProperties: false },
+  fetch_url: { type: "object", properties: { url: { type: "string", maxLength: 2048, description: "An http(s) page URL on the public internet." } }, required: ["url"], additionalProperties: false },
+};
+const cut = (s: string, n: number) => (s.length > n ? `${s.slice(0, n)}…` : s);
+const failure = (message: string): ToolOutcome => ({ ok: false, text: `Error: ${message}`, summary: cut(message, SUMMARY_MAX) });
+
+/** Everything the user could turn on right now, in a stable order: search first, then the mounted families. */
+export function chatTools(deps: ChatToolDeps): ChatTool[] {
+  const out: ChatTool[] = [];
+  const web = deps.config.tools.web;
+  if (web?.enabled) {
+    out.push({
+      name: "search_web",
+      description: "Search the web. Returns numbered results ([n] title, url, snippet); cite them as [n].",
+      parameters: WEB_PARAMETERS.search_web,
+      group: "search",
+      async run(args, ctx) {
+        let a;
+        try {
+          a = parse(WEB_SCHEMAS.search_web, args);
+        } catch (e) {
+          return failure((e as Error).message);
+        }
+        try {
+          const hits = await searchWeb(web, a.query, a.limit, ctx.signal, deps.web);
+          if (!hits.length) return { ok: true, text: "No results.", summary: "no results" };
+          const sources = hits.map((h) => ({ n: ctx.nextSource(), url: h.url, title: h.title }));
+          const text = sources.map((s, i) => `[${s.n}] ${s.title}\n${s.url}\n${hits[i]!.snippet}`).join("\n\n");
+          return { ok: true, text: cut(text, web.max_chars), summary: `${hits.length} results`, sources };
+        } catch (e) {
+          return failure((e as Error).message);
+        }
+      },
+    });
+    out.push({
+      name: "fetch_url",
+      description: "Read the main text of one web page. Returns it as a numbered source; cite it as [n].",
+      parameters: WEB_PARAMETERS.fetch_url,
+      group: "search",
+      async run(args, ctx) {
+        let a;
+        try {
+          a = parse(WEB_SCHEMAS.fetch_url, args);
+        } catch (e) {
+          return failure((e as Error).message);
+        }
+        try {
+          const page = await fetchUrl(web, a.url, ctx.signal, deps.web);
+          const source = { n: ctx.nextSource(), url: page.url, title: page.title };
+          return { ok: true, text: cut(`[${source.n}] ${page.title}\n${page.url}\n\n${page.text}`, web.max_chars), summary: cut(page.title, SUMMARY_MAX), sources: [source] };
+        } catch (e) {
+          return failure((e as Error).message);
+        }
+      },
+    });
+  }
+  const tools = deps.tools;
+  if (tools) {
+    const doc = openapiDocument("", tools.mounted) as { paths: Record<string, { post: { description?: string; summary?: string; requestBody?: { content: { "application/json": { schema: object } } } } }> };
+    for (const [path, { post }] of Object.entries(doc.paths)) {
+      const name = path.replace(/^\//, "");
+      if (!isMounted(name, tools.mounted)) continue;
+      out.push({
+        name,
+        description: post.description ?? post.summary ?? name,
+        parameters: post.requestBody?.content["application/json"].schema ?? { type: "object", properties: {} },
+        group: "tools",
+        async run(args, ctx) {
+          let input: Record<string, unknown>;
+          try {
+            input = parse(SCHEMAS[name as Tool], args) as Record<string, unknown>;
+          } catch (e) {
+            return failure(e instanceof ApiError ? e.message : String(e));
+          }
+          const res = await tools.callTool(name as Tool, input, ctx.client, "chat");
+          const body = res.body as { ok?: unknown; error?: unknown };
+          const ok = res.status === 200 && body?.ok !== false;
+          const text = res.status === 200 ? JSON.stringify(res.body) : `Error: ${String(body?.error ?? `HTTP ${res.status}`)}`;
+          const limit = deps.config.tools.web?.max_chars ?? 12000;
+          // a page the tool read is a source the reply can cite
+          const url = typeof input.url === "string" ? input.url : null;
+          const sources = ok && url ? [{ n: ctx.nextSource(), url, title: url }] : undefined;
+          return { ok, text: cut(sources ? `[${sources[0]!.n}] ${url}\n${text}` : text, limit), summary: cut(ok ? text : String(body?.error ?? text), SUMMARY_MAX), ...(sources ? { sources } : {}) };
+        },
+      });
+    }
+  }
+  return out;
+}
+
+/** The `tools` array of an OpenAI-format request. */
+export const toolDefinitions = (tools: ChatTool[]) => tools.map((t) => ({ type: "function" as const, function: { name: t.name, description: t.description, parameters: t.parameters } }));

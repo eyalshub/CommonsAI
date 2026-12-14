@@ -25,7 +25,7 @@ export type Tools = {
   handle(req: IncomingMessage, res: ServerResponse): Promise<boolean>;
   probe(): Promise<string>;
   /** Runs one already-validated call and records its events; `via` says which route it came in by. */
-  callTool(tool: Tool, input: Record<string, unknown>, client: string, via: "mcp" | "openapi"): Promise<CallResult>;
+  callTool(tool: Tool, input: Record<string, unknown>, client: string, via: "mcp" | "openapi" | "chat"): Promise<CallResult>;
   mounted: Mounted;
 };
 
@@ -61,7 +61,7 @@ export function createTools(deps: ToolsDeps): Tools {
     return true;
   };
 
-  async function callTool(tool: Tool, input: Record<string, unknown>, client: string, via: "mcp" | "openapi"): Promise<CallResult> {
+  async function callTool(tool: Tool, input: Record<string, unknown>, client: string, via: "mcp" | "openapi" | "chat"): Promise<CallResult> {
     const start = performance.now();
     if (isCookbookTool(tool)) {
       const out = cookbookCall(deps.cookbook!, tool, input);

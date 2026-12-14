@@ -52,6 +52,7 @@ export type ToolsConfig = {
   };
   cookbook: { enabled: boolean; db: string; max_chars: number };
   scrape?: { enabled: boolean; url: string; timeout_ms: number; max_concurrency: number }; // geo_scrape / geo_compare: the scrape sidecar (deploy/chat-uis/scrape); optional so hand-built configs read as off
+  web?: { enabled: boolean; searxng_url: string; extract_url: string; timeout_ms: number; max_chars: number }; // search_web / fetch_url for the app chat (src/tools/web); optional so hand-built configs read as off
   mcp?: { enabled: boolean }; // /tools/mcp, the MCP endpoint (mcp-tool-server spec §5.2); optional so hand-built configs read as off
 }; // M7.5: /tools, agent-reach subprocesses; chef §5.3: the cookbook corpus
 export type GuardrailsConfig = {
@@ -428,6 +429,15 @@ const schema = z
             max_concurrency: z.number().int().min(1).max(8).default(2),
           })
           .default({}),
+        web: z
+          .object({
+            enabled: z.boolean().default(false),
+            searxng_url: z.string().url().default("http://127.0.0.1:8888"),
+            extract_url: z.string().url().default("http://127.0.0.1:8889"),
+            timeout_ms: z.number().int().min(1000).default(15000),
+            max_chars: z.number().int().min(100).default(12000),
+          })
+          .default({}),
         mcp: z.object({ enabled: z.boolean().default(false) }).default({}),
       })
       .default({}),
@@ -743,6 +753,12 @@ tools:
     url: http://127.0.0.1:8891
     timeout_ms: 25000
     max_concurrency: 2
+  web:
+    enabled: false          # true gives the Commons App chat search_web and fetch_url (its Search toggle); needs searxng and extract (deploy/chat-uis, docs/modules/chat-tools.md)
+    searxng_url: http://127.0.0.1:8888
+    extract_url: http://127.0.0.1:8889
+    timeout_ms: 15000
+    max_chars: 12000        # one tool result as the model reads it
   mcp:
     enabled: false          # true serves MCP at /tools/mcp (Streamable HTTP, same client tokens); mounts nothing by itself
 

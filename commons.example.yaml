@@ -105,6 +105,12 @@ tools:
     url: http://127.0.0.1:8891
     timeout_ms: 25000
     max_concurrency: 2
+  web:
+    enabled: false          # true gives the Commons App chat search_web and fetch_url (its Search toggle); needs searxng and extract (deploy/chat-uis, docs/modules/chat-tools.md)
+    searxng_url: http://127.0.0.1:8888
+    extract_url: http://127.0.0.1:8889
+    timeout_ms: 15000
+    max_chars: 12000        # one tool result as the model reads it
   mcp:
     enabled: false          # true serves MCP at /tools/mcp (Streamable HTTP, same client tokens); mounts nothing by itself
 
