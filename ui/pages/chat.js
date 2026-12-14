@@ -11,14 +11,25 @@ import { link, route } from "../lib/url.js";
 import { readEvents } from "../lib/chat/sse.js";
 import { emptyReply, failReply, reduceReply, stopReply } from "../lib/chat/reducer.js";
 import { Copy, renderMarkdown } from "../lib/chat/markdown.js";
-import { appWarning, footerModel, newChatId, replyText, servedModel, stopKey, toMessages } from "../lib/chat/view.js";
+import { leafFrom } from "../lib/chat/tree.js";
+import { appWarning, displayPath, footerModel, newChatId, replyText, servedModel, stopKey } from "../lib/chat/view.js";
 
 /** @typedef {import("../lib/chat/view.js").Msg} Msg */
 /** @typedef {import("../lib/chat/reducer.js").Reply} Reply */
 
+// The chat is a tree kept by the server (`GET chats/:id`): `stored` is all of it, `leaf` the end of the branch shown, `pending` the
+// message(s) being streamed that the store does not have yet. After a reply ends the page reads the chat back and follows the newest branch.
 const thread = {
-  chatId: newChatId(),
-  /** @type {Msg[]} */ msgs: [],
+  /** @type {string | null} null until the first send of a new chat */
+  chatId: null,
+  conversationId: "",
+  /** @type {import("../lib/chat/view.js").Stored[]} */ stored: [],
+  /** @type {string | null} */ leaf: null,
+  /** @type {Msg[] | null} */ pending: null,
+  /** @type {Map<string, Reply>} the footer facts of replies streamed in this tab, by stored message id */ facts: new Map(),
+  /** @type {{ id: string, text: string } | null} the user message being edited */ editing: null,
+  loading: false,
+  /** @type {string | null} */ loadError: null,
   model: "commons-auto",
   draft: "",
   /** @type {AbortController | null} the reply being streamed */ ctrl: null,
@@ -33,10 +44,13 @@ let modelsLoaded = false;
 let listener = null;
 /** @param {string} [end] */
 const notify = (end) => listener?.(end);
+const busy = () => !!thread.ctrl;
 
-function clearThread() {
+/** Shows chat `id` (null: a fresh one); a reply streaming for the chat left is stopped. @param {string | null} id */
+function resetTo(id) {
   thread.ctrl?.abort();
-  Object.assign(thread, { chatId: newChatId(), msgs: [], draft: "", ctrl: null });
+  Object.assign(thread, { chatId: id, conversationId: "", stored: [], leaf: null, pending: null, facts: new Map(), editing: null, loading: false, loadError: null, ctrl: null });
+  if (id === null) thread.draft = "";
   caches.clear();
 }
 
@@ -47,12 +61,40 @@ function cacheFor(key) {
   return c;
 }
 
-/** Sends the draft with the thread before it, and streams the reply into the thread. @param {string} text */
-async function send(text) {
-  const reply = /** @type {Msg & { role: "assistant" }} */ ({ id: `m${++seq}`, role: "assistant", reply: emptyReply() });
-  thread.msgs = [...thread.msgs, { id: `m${++seq}`, role: "user", text }];
-  const body = { chat_id: thread.chatId, model: thread.model, messages: toMessages(thread.msgs) };
-  thread.msgs = [...thread.msgs, reply];
+/** Reads the chat back; false when it could not (what is shown stays). @param {string} chatId */
+async function refresh(chatId) {
+  try {
+    const b = await get(`chats/${encodeURIComponent(chatId)}`);
+    if (thread.chatId !== chatId) return false;
+    Object.assign(thread, { conversationId: b.chat.conversation_id, stored: b.messages, pending: null });
+    thread.leaf = leafFrom(b.messages, thread.leaf);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Opens a chat from the address. @param {string} chatId */
+async function openChat(chatId) {
+  thread.loading = true;
+  notify();
+  const ok = await refresh(chatId);
+  if (thread.chatId !== chatId) return;
+  thread.loading = false;
+  if (ok) thread.leaf = leafFrom(thread.stored, null);
+  else thread.loadError = t("chat.notFound");
+  notify();
+}
+
+/** One turn: `parts` is a new user message after `parentId`, none regenerates the reply to user message `parentId`. @param {{ parentId: string | null, parts: { type: "text", text: string }[] | null }} turn */
+async function run({ parentId, parts }) {
+  const chatId = (thread.chatId ??= newChatId());
+  if (route(location.hash).id !== chatId) history.replaceState(null, "", link("chat", chatId));
+  const reply = /** @type {Msg & { role: "assistant" }} */ ({ id: `live${++seq}`, role: "assistant", reply: emptyReply() });
+  thread.editing = null;
+  thread.leaf = parentId;
+  thread.pending = [...(parts ? [/** @type {Msg} */ ({ id: `live${++seq}`, role: "user", text: parts.map((p) => p.text).join("") })] : []), reply];
+  const body = { chat_id: chatId, model: thread.model, parent_id: parentId, ...(parts ? { parts } : {}) };
   const ctrl = (thread.ctrl = new AbortController());
   notify();
   try {
@@ -69,11 +111,31 @@ async function send(text) {
     reply.reply = ctrl.signal.aborted ? stopReply(reply.reply) : failReply(reply.reply, /** @type {Error} */ (e).message, status ? String(status) : undefined);
   }
   if (thread.ctrl === ctrl) thread.ctrl = null;
-  if (!thread.msgs.includes(reply)) return notify(); // New chat cleared it: say nothing about the old reply in the new one
+  if (thread.chatId !== chatId || !thread.pending?.includes(reply)) return notify(); // left for another chat: say nothing about the old reply
   const r = reply.reply;
+  const mid = r.done?.message_id;
+  if (mid) thread.facts.set(mid, r);
+  notify();
+  // a stopped reply is stored when the engine notices the abort: give it a moment
+  if (r.status === "stopped") await new Promise((done) => setTimeout(done, 800));
+  if (thread.chatId === chatId && (await refresh(chatId))) caches.clear();
   const err = r.parts.find((p) => p.type === "error");
   notify(r.status === "stopped" ? t("chat.stoppedLive") : err?.type === "error" ? t("chat.failed", { message: err.message }) : t("chat.finished"));
 }
+
+/** Another version of a message: follow its newest branch. @param {string | null} id */
+function go(id) {
+  if (!id || busy()) return;
+  thread.leaf = leafFrom(thread.stored, id);
+  notify();
+}
+
+/** @param {{ n: number, m: number, prev: string | null, next: string | null }} nav */
+const navView = (nav) => html`<span class="msg-nav" dir="ltr" role="group" aria-label=${t("chat.versions")}>
+  <button type="button" class="btn btn-ghost msg-btn" aria-label=${t("chat.prev")} disabled=${!nav.prev || busy()} onClick=${() => go(nav.prev)}>‹</button>
+  <span>${nav.n}/${nav.m}</span>
+  <button type="button" class="btn btn-ghost msg-btn" aria-label=${t("chat.next")} disabled=${!nav.next || busy()} onClick=${() => go(nav.next)}>›</button>
+</span>`;
 
 /** @param {Reply} r */
 function footer(r) {
@@ -104,14 +166,53 @@ function replyView(m) {
     ${r.status === "done" && !hasText && !hasError ? html`<p class="muted">${t("chat.empty")}</p>` : null}
     ${r.status === "stopped" ? html`<p><span class="badge">${t("chat.stopped")}</span></p>` : null}
     ${streaming ? null : footer(r)}
+    ${m.nav || m.canRegen
+      ? html`<div class="msg-tools">
+          ${m.nav ? navView(m.nav) : null}
+          ${m.canRegen ? html`<button type="button" class="btn btn-ghost msg-btn" disabled=${busy()} onClick=${() => void run({ parentId: /** @type {string} */ (m.canRegen), parts: null })}>${t("chat.regenerate")}</button>` : null}
+        </div>`
+      : null}
+  </article>`;
+}
+
+/** The in-place editor of a user message: Enter resends it as a new version, Esc cancels. @param {Msg & { role: "user" }} m */
+function editor(m) {
+  const ed = /** @type {{ id: string, text: string }} */ (thread.editing);
+  const send = () => {
+    const text = ed.text;
+    const orig = thread.stored.find((x) => x.id === m.id);
+    if (text.trim() && !busy() && orig) void run({ parentId: orig.parent_id, parts: [{ type: "text", text }] });
+  };
+  return html`<article key=${m.id} class="msg msg-user msg-edit" aria-label=${t("chat.you")}>
+    <textarea class="textarea" dir="auto" rows="3" aria-label=${t("chat.editLabel")} value=${ed.text}
+      ref=${(/** @type {HTMLTextAreaElement | null} */ el) => { if (el && !el.dataset.f) { el.dataset.f = "1"; el.focus(); } }}
+      onInput=${(/** @type {Event} */ e) => { ed.text = /** @type {HTMLTextAreaElement} */ (e.target).value; notify(); }}
+      onKeyDown=${(/** @type {KeyboardEvent} */ e) => {
+        if (e.key === "Escape") { thread.editing = null; notify(); }
+        else if (e.key === "Enter" && !e.shiftKey && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); send(); }
+      }}></textarea>
+    <div class="msg-tools">
+      <button type="button" class="btn btn-primary msg-btn" disabled=${!ed.text.trim() || busy()} onClick=${send}>${t("chat.send")}</button>
+      <button type="button" class="btn btn-ghost msg-btn" onClick=${() => { thread.editing = null; notify(); }}>${t("chat.cancel")}</button>
+    </div>
   </article>`;
 }
 
 /** The thread: user messages as text, replies from their parts (exported for the XSS test). @param {Msg[]} msgs */
 export function threadView(msgs) {
-  return msgs.map((m) =>
-    m.role === "user" ? html`<article key=${m.id} class="msg msg-user" dir="auto" aria-label=${t("chat.you")}><p>${m.text}</p></article>` : replyView(m),
-  );
+  return msgs.map((m) => {
+    if (m.role === "assistant") return replyView(m);
+    if (thread.editing?.id === m.id) return editor(m);
+    return html`<article key=${m.id} class="msg msg-user" dir="auto" aria-label=${t("chat.you")}>
+      <p>${m.text}</p>
+      ${m.nav || m.canEdit
+        ? html`<div class="msg-tools">
+            ${m.nav ? navView(m.nav) : null}
+            ${m.canEdit ? html`<button type="button" class="btn btn-ghost msg-btn" disabled=${busy()} onClick=${() => { thread.editing = { id: m.id, text: m.text }; notify(); }}>${t("chat.edit")}</button>` : null}
+          </div>`
+        : null}
+    </article>`;
+  });
 }
 
 /** @extends {Component<import("../app.js").PageProps, { v: number, draft: string, model: string, models: string[], app: import("../lib/chat/view.js").AppState | null, live: string }>} */
@@ -158,7 +259,7 @@ export class Chat extends Component {
       thread.draft = "";
       this.pinned = true;
       this.setState({ draft: "", live: "" });
-      void send(text);
+      void run({ parentId: thread.leaf, parts: [{ type: "text", text }] });
     };
     this.onSubmit = (/** @type {Event} */ e) => {
       e.preventDefault();
@@ -179,13 +280,22 @@ export class Chat extends Component {
     };
   }
 
+  /** `#/chat/<id>` opens that chat (the one shown already stays); a bare `#/chat` shows the current one under its own address. */
+  applyRoute() {
+    const { id } = this.props;
+    if (id && id !== thread.chatId) {
+      resetTo(id);
+      void openChat(id);
+    } else if (!id && thread.chatId && route(location.hash).state.new !== "1") history.replaceState(null, "", link("chat", thread.chatId));
+  }
+
   /** `new=1` and `model=` act once, then leave the hash; read from location so a stale prop never clears the thread twice. */
   applyHash() {
     const s = route(location.hash).state;
     if (s.new !== "1" && !s.model) return;
-    if (s.new === "1") clearThread();
+    if (s.new === "1") resetTo(null);
     if (s.model) thread.model = s.model;
-    history.replaceState(null, "", link("chat"));
+    history.replaceState(null, "", link("chat", thread.chatId));
     this.setState({ draft: thread.draft, model: thread.model, live: "", v: this.state.v + 1 });
     this.input?.focus();
   }
@@ -193,6 +303,7 @@ export class Chat extends Component {
   componentDidMount() {
     listener = this.onChange;
     addEventListener("scroll", this.onScroll, { passive: true });
+    this.applyRoute();
     this.applyHash();
     if (!modelsLoaded) {
       modelsLoaded = true;
@@ -222,14 +333,16 @@ export class Chat extends Component {
 
   render() {
     const { draft, model, app, live } = this.state;
-    const busy = !!thread.ctrl;
+    const shown = [...displayPath(thread.stored, thread.leaf, thread.conversationId, thread.facts), ...(thread.pending ?? [])];
     const warning = appWarning(app);
     const choices = this.state.models.includes(model) ? this.state.models : [model, ...this.state.models];
     return html`<div class="chat" onKeyDown=${this.onRootKey}>
       <h1 class="sr-only">${t("page.chat")}</h1>
       ${warning ? html`<p class="warn chat-warn">${warning} <a href=${link("settings")}>${t("chat.app_fix")}</a></p>` : null}
       <div class="chat-thread">
-        ${thread.msgs.length ? threadView(thread.msgs) : html`<p class="empty">${t("chat.start")}</p>`}
+        ${thread.loadError ? html`<p class="error">${thread.loadError} <a href=${link("chat", null, { new: "1" })}>${t("nav.newChat")}</a></p>` : null}
+        ${thread.loading ? html`<p class="muted">${t("chat.loading")}</p>` : null}
+        ${shown.length ? threadView(shown) : thread.loading || thread.loadError ? null : html`<p class="empty">${t("chat.start")}</p>`}
       </div>
       <p class="sr-only" role="status" aria-live="polite">${live}</p>
       <form class="composer" onSubmit=${this.onSubmit}>
@@ -238,7 +351,7 @@ export class Chat extends Component {
           <select class="select" dir="ltr" aria-label=${t("chat.model")} value=${model} onChange=${this.onModel}>
             ${choices.map((m) => html`<option key=${m} value=${m}>${m}</option>`)}
           </select>
-          ${busy
+          ${busy()
             ? html`<button type="button" class="btn" title=${t("chat.stopTitle")} onClick=${this.stop}>${t("chat.stop")}</button>`
             : html`<button type="submit" class="btn btn-primary" disabled=${!draft.trim()}>${t("chat.send")}</button>`}
         </div>

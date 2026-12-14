@@ -1,26 +1,18 @@
 // @ts-check
-// The chat's pure models: the thread as the engine's messages, a reply's footer facts, the app-profile warning, a tab's chat id.
+// The chat's pure models: a reply's footer facts, the app-profile warning, a tab's chat id.
 import { t } from "../i18n.js";
 import { spendText } from "../format.js";
 import { link } from "../url.js";
+import { pathTo, siblings } from "./tree.js";
 
 /** @typedef {import("./reducer.js").Reply} Reply */
-/** @typedef {{ id: string, role: "user", text: string } | { id: string, role: "assistant", reply: Reply }} Msg */
+/** A message as the page shows it. `nav` is its versions (`n` of `m`, with the neighbours' ids), `actions` what the page may do with it. */
+/** @typedef {{ n: number, m: number, prev: string | null, next: string | null }} Nav */
+/** @typedef {{ id: string, role: "user", text: string, nav?: Nav, canEdit?: boolean } | { id: string, role: "assistant", reply: Reply, nav?: Nav, canRegen?: string }} Msg */
 /** @typedef {{ present: boolean, project: string, openwebui: { present: boolean, project: string | null }, shared: boolean | null }} AppState */
 
 /** A reply's text parts joined (reasoning and errors left out). @param {Reply} r */
 export const replyText = (r) => r.parts.map((p) => (p.type === "text" ? p.text : "")).join("");
-
-/** The thread as `POST chat` messages: an assistant turn is its text; a reply with no text (error-only, stopped before any) is left out. @param {Msg[]} msgs */
-export function toMessages(msgs) {
-  /** @type {{ role: string, content: string }[]} */
-  const out = [];
-  for (const m of msgs) {
-    if (m.role === "user") out.push({ role: "user", content: m.text });
-    else if (replyText(m.reply)) out.push({ role: "assistant", content: replyText(m.reply) });
-  }
-  return out;
-}
 
 /** The model that answered: the served one, else the routed one. @param {Reply} r @returns {string | null} */
 export const servedModel = (r) => r.done?.served_model ?? r.route?.model ?? null;
@@ -38,7 +30,7 @@ export function footerModel(r) {
     if (how) items.push(how);
     if (route.reason) items.push(String(route.reason)); // visible text: a title is out of reach for keyboard and touch
   }
-  if (done) items.push(done.cost_usd === null || done.cost_usd === undefined ? t("chat.costUnknown") : spendText(done.cost_usd, 0));
+  if (done && done.cost_usd !== undefined) items.push(done.cost_usd === null ? t("chat.costUnknown") : spendText(done.cost_usd, 0)); // undefined: a reply read back from the store, which keeps no cost
   const n = memory?.items?.length ?? 0;
   if (n) items.push(n === 1 ? t("chat.memory") : t("chat.memories", { n }));
   if (typeof done?.duration_ms === "number") items.push(t("chat.seconds", { s: (done.duration_ms / 1000).toFixed(1) }));
@@ -61,3 +53,31 @@ const URL_SAFE = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789
 
 /** A new chat id for this tab, fitting the engine's `chat_id` (`/^[A-Za-z0-9_-]{8,64}$/`). */
 export const newChatId = () => "tab_" + Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => URL_SAFE[b & 63]).join("");
+
+/** @typedef {{ id: string, parent_id: string | null, role: "user" | "assistant", parts: ({ type: "text", text: string } | { type: "image", data_url: string })[], model: string | null, status: "done" | "stopped" | "error" }} Stored */
+
+/**
+ * The branch ending at `leaf` as page messages. A reply streamed in this tab keeps its footer facts (`facts` by message id); one read back
+ * from the store shows its model and the record link only. The last reply offers Regenerate, from the user message before it.
+ * @param {Stored[]} stored @param {string | null} leaf @param {string} conversationId @param {Map<string, Reply>} facts @returns {Msg[]}
+ */
+export function displayPath(stored, leaf, conversationId, facts) {
+  const path = pathTo(stored, leaf);
+  return path.map((m, i) => {
+    const sibs = siblings(stored, m);
+    const at = sibs.findIndex((x) => x.id === m.id);
+    const nav = sibs.length > 1 ? { n: at + 1, m: sibs.length, prev: sibs[at - 1]?.id ?? null, next: sibs[at + 1]?.id ?? null } : undefined;
+    const text = m.parts.map((p) => (p.type === "text" ? p.text : "")).join("");
+    if (m.role === "user") return { id: m.id, role: "user", text, canEdit: true, ...(nav ? { nav } : {}) };
+    /** @type {Reply} */
+    const reply = facts.get(m.id) ?? {
+      status: m.status,
+      parts: text ? [{ type: "text", text }] : m.status === "error" ? [{ type: "error", code: "error", message: t("chat.storedError") }] : [],
+      route: null,
+      memory: null,
+      done: { served_model: m.model, conversation_id: conversationId },
+    };
+    const before = path[i - 1];
+    return { id: m.id, role: "assistant", reply, ...(nav ? { nav } : {}), ...(i === path.length - 1 && before?.role === "user" ? { canRegen: before.id } : {}) };
+  });
+}

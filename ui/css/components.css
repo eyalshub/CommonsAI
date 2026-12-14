@@ -77,6 +77,10 @@
 .msg-error { margin-block: var(--sp-2); }
 .msg-foot { color: var(--c-muted); font-size: var(--fs-1); margin-block: var(--sp-2) 0; }
 .msg-foot .md-copy { font-size: var(--fs-1); padding-block: 0; margin-inline-start: var(--sp-2); }
+.msg-tools { display: flex; align-items: center; gap: var(--sp-2); margin-block-start: var(--sp-1); color: var(--c-muted); font-size: var(--fs-1); }
+.msg-nav { display: inline-flex; align-items: center; gap: var(--sp-1); }
+.msg-btn { font-size: var(--fs-1); padding-block: 0; }
+.msg-edit .textarea { inline-size: 100%; }
 .composer { position: sticky; inset-block-end: 0; background: var(--c-bg); padding-block: var(--sp-3); }
 .composer .textarea { min-block-size: 3.5rem; max-block-size: 40vh; }
 .composer-bar { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); margin-block-start: var(--sp-2); }

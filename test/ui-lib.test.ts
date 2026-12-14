@@ -1072,7 +1072,8 @@ describe("chat stream", () => {
   });
 });
 
-import { appWarning, footerModel, newChatId, stopKey, toMessages } from "../ui/lib/chat/view.js";
+import { appWarning, displayPath, footerModel, newChatId, stopKey } from "../ui/lib/chat/view.js";
+import { leafFrom, pathTo, siblings } from "../ui/lib/chat/tree.js";
 import { APP_SNIPPET, appProfileFacts } from "../ui/pages/settings.js";
 
 describe("chat view", () => {
@@ -1081,22 +1082,39 @@ describe("chat view", () => {
   const memory = { status: "ok", items: [{ id: "m1", title: "a" }, { id: "m2", title: "b" }] };
   const reply = (over: any) => ({ status: "done", parts: [], route: null, memory: null, done: null, ...over });
 
-  test("toMessages: stopped replies kept, error-only and empty replies left out, last is the user's", () => {
-    const msgs: any[] = [
-      { id: "1", role: "user", text: "q1" },
-      { id: "2", role: "assistant", reply: reply({ parts: [{ type: "reasoning", text: "r" }, { type: "text", text: "a" }, { type: "text", text: "1" }], done }) },
-      { id: "3", role: "user", text: "q2" },
-      { id: "4", role: "assistant", reply: reply({ status: "stopped", parts: [{ type: "text", text: "half" }] }) },
-      { id: "5", role: "user", text: "q3" },
-      { id: "6", role: "assistant", reply: reply({ status: "error", parts: [{ type: "error", code: "x", message: "boom" }] }) },
-      { id: "7", role: "user", text: "q4" },
-      { id: "8", role: "assistant", reply: reply({ status: "stopped", parts: [] }) },
-      { id: "9", role: "user", text: "q5" },
-    ];
-    expect(toMessages(msgs)).toEqual([
-      { role: "user", content: "q1" }, { role: "assistant", content: "a1" }, { role: "user", content: "q2" }, { role: "assistant", content: "half" },
-      { role: "user", content: "q3" }, { role: "user", content: "q4" }, { role: "user", content: "q5" },
-    ]);
+  test("tree: pathTo, siblings and leafFrom on a branched chat", () => {
+    const m = (id: string, parent_id: string | null, role: "user" | "assistant") => ({ id, parent_id, role });
+    // u1 → a1 → u2 → a2, a1 → u2b (an edit of u2), u1 → a1b (a regenerate of a1)
+    const all = [m("u1", null, "user"), m("a1", "u1", "assistant"), m("u2", "a1", "user"), m("a2", "u2", "assistant"), m("u2b", "a1", "user"), m("a1b", "u1", "assistant")];
+    expect(pathTo(all, "a2").map((x) => x.id)).toEqual(["u1", "a1", "u2", "a2"]);
+    expect(pathTo(all, "a1b").map((x) => x.id)).toEqual(["u1", "a1b"]);
+    expect(pathTo(all, "nope")).toEqual([]);
+    expect(pathTo(all, null)).toEqual([]);
+    expect(siblings(all, all[2]!).map((x) => x.id)).toEqual(["u2", "u2b"]);
+    expect(siblings(all, all[1]!).map((x) => x.id)).toEqual(["a1", "a1b"]);
+    expect(siblings(all, all[0]!).map((x) => x.id)).toEqual(["u1"]);
+    expect(leafFrom(all, "u1")).toBe("a1b"); // the newest child, down to its end
+    expect(leafFrom(all, "a1")).toBe("u2b");
+    expect(leafFrom(all, "u2")).toBe("a2");
+    expect(leafFrom(all, null)).toBe("a1b");
+    expect(leafFrom([], null)).toBeNull();
+  });
+
+  test("displayPath: versions, regenerate on the last reply, facts kept for a streamed reply, a stored error", () => {
+    const text = (id: string, parent_id: string | null, role: "user" | "assistant", t: string, status = "done") => ({ id, parent_id, role, parts: t ? [{ type: "text", text: t }] : [], model: role === "assistant" ? "gpt-x" : null, status });
+    const all: any[] = [text("u1", null, "user", "q"), text("a1", "u1", "assistant", "one"), text("a1b", "u1", "assistant", "two"), text("u2", "a1b", "user", "q2"), text("a2", "u2", "assistant", "", "error")];
+    const facts = new Map([["a1b", reply({ parts: [{ type: "text", text: "two" }], done })]]);
+    const msgs: any[] = displayPath(all, "a2", "cv_9", facts);
+    expect(msgs.map((m) => m.id)).toEqual(["u1", "a1b", "u2", "a2"]);
+    expect(msgs[1].nav).toEqual({ n: 2, m: 2, prev: "a1", next: null });
+    expect(msgs[1].reply.done).toBe(done); // the streamed one keeps its footer facts
+    expect(msgs[1].canRegen).toBeUndefined();
+    expect(msgs[3].canRegen).toBe("u2");
+    expect(msgs[3].reply.parts[0]).toMatchObject({ type: "error" });
+    expect(msgs[2].canEdit).toBe(true);
+    const old: any[] = displayPath(all, "a1", "cv_9", new Map());
+    expect(old[1].reply.done).toEqual({ served_model: "gpt-x", conversation_id: "cv_9" });
+    expect(footerModel(old[1].reply)).toEqual({ items: ["gpt-x"], recordHref: "#/conversations/cv_9" }); // no cost for a reply read back
   });
 
   test("footerModel: a full reply, a reply with no done, tier and fallback", () => {
