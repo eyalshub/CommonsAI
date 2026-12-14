@@ -118,9 +118,9 @@ export function reachPaths(): Record<string, unknown> {
   };
 }
 
-const TIMEOUT = Symbol("timeout");
+export const TIMEOUT = Symbol("timeout");
 /** `p`, or TIMEOUT once `ms` have passed; the timer never outlives the race. */
-function within<T>(p: Promise<T>, ms: number): Promise<T | typeof TIMEOUT> {
+export function within<T>(p: Promise<T>, ms: number): Promise<T | typeof TIMEOUT> {
   return new Promise((ok, fail) => {
     const t = setTimeout(() => ok(TIMEOUT), Math.max(ms, 0));
     p.then((v) => (clearTimeout(t), ok(v)), (e) => (clearTimeout(t), fail(e)));

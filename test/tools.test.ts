@@ -421,3 +421,174 @@ test("cookbook: probe line names the counts and the import day", async () => {
     await a.close();
   }
 });
+
+// ---- scrape family (geo_scrape, geo_compare): the sidecar is a fake fetch, DNS a fake lookup; nothing touches the network ----
+const PUBLIC = async () => ["93.184.216.34"];
+type Sent = { url: string; body: Record<string, unknown> };
+function fakeSidecar(answer: (s: Sent, signal: AbortSignal | undefined) => Promise<Response> | Response = () => Response.json({ ok: true, fetch_tier: "1", markdown: "hi" })) {
+  const sent: Sent[] = [];
+  const f = (async (url: string, init: RequestInit) => {
+    const s = { url: String(url), body: JSON.parse(String(init.body ?? "{}")) as Record<string, unknown> };
+    sent.push(s);
+    return answer(s, init.signal ?? undefined);
+  }) as unknown as typeof fetch;
+  return { f, sent };
+}
+const scrapeUp = (f: typeof fetch, config: Record<string, unknown> = {}, extra: Record<string, unknown> = {}) =>
+  startCommons([], { clients: CLIENTS, scrape: { fetch: f, lookup: PUBLIC, config }, ...extra });
+const hangs = (_s: Sent, signal?: AbortSignal) => new Promise<Response>((_, no) => signal?.addEventListener("abort", () => no(signal.reason)));
+
+test("scrape schemas: country codes upper-cased; countries 2..5 distinct; page_id goes with section_id; credentials and non-http refused", async () => {
+  const { SCRAPE_SCHEMAS: S } = await import("../src/tools/scrape/scrape.ts");
+  expect(S.geo_scrape.parse({ url: "https://a.com/x#f", country_code: "de" })).toEqual({ url: "https://a.com/x#f", country_code: "DE" });
+  expect(S.geo_compare.parse({ url: "https://a.com", countries: ["us", "il"] }).countries).toEqual(["US", "IL"]);
+  for (const bad of [["US"], ["US", "US"], ["US", "DE", "IL", "GB", "JP", "FR"], ["USA", "DE"], ["U1", "DE"]]) expect(S.geo_compare.safeParse({ url: "https://a.com", countries: bad }).success, String(bad)).toBe(false);
+  expect(S.geo_scrape.safeParse({ url: "https://a.com", page_id: "abcdef1234" }).success).toBe(false);
+  expect(S.geo_scrape.safeParse({ url: "https://a.com", page_id: "abcdef1234", section_id: "sec_2" }).success).toBe(true);
+  for (const url of ["ftp://a.com", "https://u:p@a.com/", "javascript:alert(1)", "nope", `https://a.com/${"x".repeat(2100)}`]) expect(S.geo_scrape.safeParse({ url }).success, url.slice(0, 30)).toBe(false);
+});
+
+test("scrape SSRF: loopback, private, shared, link-local (metadata), multicast and IPv6 equivalents are blocked; a public address and a host resolving to one pass", async () => {
+  const { isBlockedIp, assertPublicUrl } = await import("../src/tools/scrape/scrape.ts");
+  for (const ip of ["127.0.0.1", "10.0.0.5", "172.16.9.9", "172.31.255.255", "192.168.1.1", "169.254.169.254", "100.64.0.1", "0.0.0.0", "224.0.0.1", "255.255.255.255", "::1", "::", "fe80::1", "fd12::1", "ff02::1", "::ffff:127.0.0.1", "::ffff:169.254.169.254", "not-an-ip"]) expect(isBlockedIp(ip), ip).toBe(true);
+  for (const ip of ["8.8.8.8", "93.184.216.34", "172.32.0.1", "2606:4700::1111"]) expect(isBlockedIp(ip), ip).toBe(false);
+  await expect(assertPublicUrl("http://localhost:4000/")).rejects.toThrow(/not a public/);
+  await expect(assertPublicUrl("http://[::1]:4000/")).rejects.toThrow(/non-public/);
+  await expect(assertPublicUrl("http://host.docker.internal/", async () => ["192.168.65.254"])).rejects.toThrow(/not a public/);
+  await expect(assertPublicUrl("http://rebind.test/", async () => ["93.184.216.34", "10.0.0.1"])).rejects.toThrow(/non-public/);
+  await expect(assertPublicUrl("http://gone.test/", async () => { throw new Error("ENOTFOUND"); })).rejects.toThrow(/does not resolve/);
+  await expect(assertPublicUrl("https://ok.test/", PUBLIC)).resolves.toBeUndefined();
+});
+
+test("geo_scrape: private and loopback URLs are 400 naming url and never reach the sidecar; a public URL is forwarded with the fields the sidecar knows", async () => {
+  const side = fakeSidecar();
+  const a = await scrapeUp(side.f);
+  try {
+    for (const url of ["http://127.0.0.1:4000/", "http://169.254.169.254/latest/meta-data", "http://[::1]/", "http://10.1.2.3/", "http://localhost/"]) {
+      const r = await post(a.base, "geo_scrape", { url });
+      expect(r.status, url).toBe(400);
+      expect(((await r.json()) as { error: string }).error).toMatch(/^url: /);
+    }
+    expect(side.sent).toHaveLength(0);
+    const ok = await post(a.base, "geo_scrape", { url: "https://shop.test/p?id=1", country_code: "de", query: "price" });
+    expect(ok.status).toBe(200);
+    expect(side.sent).toEqual([{ url: "http://scrape.test/scrape", body: { url: "https://shop.test/p?id=1", country_code: "DE", query: "price" } }]);
+    expect(await ok.json()).toMatchObject({ ok: true, markdown: "hi" });
+    const bad = await post(a.base, "geo_scrape", { url: "https://shop.test/", section_id: "sec_1" });
+    expect([bad.status, ((await bad.json()) as { error: string }).error]).toEqual([400, "section_id: page_id and section_id go together"]);
+  } finally {
+    await a.close();
+  }
+});
+
+test("geo_compare: forwards url and countries to /compare; a host that resolves to a private address is refused", async () => {
+  const side = fakeSidecar(() => Response.json({ ok: true, countries: { US: { ok: true }, DE: { ok: true } } }));
+  const a = await scrapeUp(side.f, {}, {});
+  try {
+    expect((await post(a.base, "geo_compare", { url: "https://shop.test/p", countries: ["us", "de"] })).status).toBe(200);
+    expect(side.sent).toEqual([{ url: "http://scrape.test/compare", body: { url: "https://shop.test/p", countries: ["US", "DE"] } }]);
+    expect((await post(a.base, "geo_compare", { url: "https://shop.test/p", countries: ["US"] })).status).toBe(400);
+  } finally {
+    await a.close();
+  }
+  const priv = await startCommons([], { clients: CLIENTS, scrape: { fetch: side.f, lookup: async () => ["192.168.0.9"] } });
+  try {
+    expect((await post(priv.base, "geo_compare", { url: "https://sneaky.test/", countries: ["US", "DE"] })).status).toBe(400);
+    expect(side.sent).toHaveLength(1);
+  } finally {
+    await priv.close();
+  }
+});
+
+test("scrape concurrency: max_concurrency 1 runs one call at a time in arrival order; a call that waits past the deadline is 504 and hands its slot on", async () => {
+  const gates: (() => void)[] = [];
+  const side = fakeSidecar(() => new Promise<Response>((ok) => gates.push(() => ok(Response.json({ ok: true })))));
+  const a = await scrapeUp(side.f, { max_concurrency: 1, timeout_ms: 400 });
+  try {
+    const first = post(a.base, "geo_scrape", { url: "https://a.test/1" });
+    await sleep(60);
+    const second = post(a.base, "geo_scrape", { url: "https://a.test/2" });
+    await sleep(60);
+    expect(side.sent.map((s) => s.body.url)).toEqual(["https://a.test/1"]); // the second is queued
+    expect((await second).status).toBe(504); // never got the slot before its own deadline
+    gates[0]!();
+    expect((await first).status).toBe(200);
+    const third = post(a.base, "geo_scrape", { url: "https://a.test/3" });
+    await sleep(60);
+    expect(side.sent.map((s) => s.body.url)).toEqual(["https://a.test/1", "https://a.test/3"]); // the abandoned waiter did not eat the slot
+    gates[1]!();
+    expect((await third).status).toBe(200);
+  } finally {
+    await a.close();
+  }
+});
+
+test("scrape failures: a sidecar that hangs is 504, one that is down is 502, a 500 with JSON is 502 with its message; events: tools.scrape on a reached call, tools.failed on every non-200", async () => {
+  const a = await scrapeUp(fakeSidecar(hangs).f, { timeout_ms: 150 });
+  try {
+    const r = await post(a.base, "geo_scrape", { url: "https://a.test/" });
+    expect([r.status, ((await r.json()) as { error: string }).error]).toEqual([504, "the scrape service did not answer within 0 s"]);
+    expect(a.events().filter((e) => e.code === "tools.failed")).toHaveLength(1);
+  } finally {
+    await a.close();
+  }
+  const down = await scrapeUp((async () => { throw new TypeError("fetch failed"); }) as unknown as typeof fetch);
+  try {
+    const r = await post(down.base, "geo_scrape", { url: "https://a.test/" });
+    expect(r.status).toBe(502);
+    expect(((await r.json()) as { error: string }).error).toMatch(/not reachable/);
+    expect(down.events().filter((e) => e.code === "tools.scrape")).toHaveLength(0);
+  } finally {
+    await down.close();
+  }
+  const boom = fakeSidecar(() => Response.json({ error: "TypeError: boom" }, { status: 500 }));
+  const b = await scrapeUp(boom.f);
+  try {
+    const r = await post(b.base, "geo_scrape", { url: "https://a.test/" });
+    expect([r.status, await r.json()]).toEqual([502, { error: "TypeError: boom" }]);
+  } finally {
+    await b.close();
+  }
+  const blocked = fakeSidecar(() => Response.json({ ok: false, blocked: true, fetch_tier: "2", error: { code: "blocked", message: "HTTP 403", hint: "x" } }));
+  const c = await scrapeUp(blocked.f);
+  try {
+    const r = await post(c.base, "geo_scrape", { url: "https://a.test/" });
+    expect(r.status).toBe(200); // the envelope says ok: false; the tool call itself worked
+    expect(await r.json()).toMatchObject({ ok: false, blocked: true });
+    const [ev] = c.events().filter((e) => e.code === "tools.scrape");
+    expect(JSON.parse(ev!.json as string)).toMatchObject({ tool: "geo_scrape", ok: false, tier: "2", via: "openapi" });
+  } finally {
+    await c.close();
+  }
+});
+
+test("scrape registration: OpenAPI lists geo_scrape and geo_compare with their escalation descriptions; MCP lists and calls them; off by default; probe line", async () => {
+  const side = fakeSidecar((s) => (s.url.endsWith("/health") ? Response.json({ ok: true, browser: true }) : Response.json({ ok: true, fetch_tier: "1" })));
+  const a = await scrapeUp(side.f, {}, { mcp: true });
+  try {
+    const doc = (await (await fetch(`${a.base}/tools/openapi.json`, { headers: AUTH })).json()) as { paths: Record<string, { post: { operationId: string; description: string; requestBody: { content: { "application/json": { schema: { required: string[] } } } } } }> };
+    expect(Object.keys(doc.paths)).toEqual(["/geo_scrape", "/geo_compare"]); // scrape only: reach is off
+    expect(doc.paths["/geo_scrape"]!.post.description).toMatch(/^Stage 2 deep page extractor .* AFTER search_web .* page_id \+ section_id\)/);
+    expect(doc.paths["/geo_compare"]!.post.description).toMatch(/across 2–5 country codes in parallel/);
+    expect(doc.paths["/geo_scrape"]!.post.requestBody.content["application/json"].schema.required).toEqual(["url"]);
+    expect(doc.paths["/geo_compare"]!.post.requestBody.content["application/json"].schema.required).toEqual(["url", "countries"]);
+    const rpc = async (body: unknown) => (await (await fetch(`${a.base}/tools/mcp`, { method: "POST", headers: { "content-type": "application/json", ...AUTH }, body: JSON.stringify(body) })).json()) as { result: { tools?: { name: string }[]; isError?: boolean; structuredContent?: unknown } };
+    expect((await rpc({ jsonrpc: "2.0", id: 1, method: "tools/list" })).result.tools!.map((t) => t.name)).toEqual(["geo_scrape", "geo_compare"]);
+    const call = await rpc({ jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "geo_scrape", arguments: { url: "https://a.test/", country_code: "il" } } });
+    expect(call.result).toMatchObject({ isError: false, structuredContent: { ok: true } });
+    expect(side.sent.at(-1)!.body).toMatchObject({ country_code: "IL" });
+    const vias = a.events().filter((e) => e.code === "tools.scrape").map((e) => JSON.parse(e.json as string).via);
+    expect(vias).toEqual(["mcp"]);
+    expect(await createTools({ config: a.config, scrape: { fetch: side.f, lookup: PUBLIC } }).probe()).toBe("tools: scrape ok (browser on)");
+  } finally {
+    await a.close();
+  }
+  const off = await startCommons([], { clients: CLIENTS, tools: { enabled: true }, runner: fakeRunner() });
+  try {
+    const doc = (await (await fetch(`${off.base}/tools/openapi.json`, { headers: AUTH })).json()) as { paths: Record<string, unknown> };
+    expect(Object.keys(doc.paths)).toEqual(["/reach_read", "/reach_search", "/reach_subtitle"]);
+    expect((await post(off.base, "geo_scrape", { url: "https://a.test/" })).status).toBe(404);
+  } finally {
+    await off.close();
+  }
+});

@@ -51,6 +51,7 @@ export type ToolsConfig = {
     concurrency: number;
   };
   cookbook: { enabled: boolean; db: string; max_chars: number };
+  scrape?: { enabled: boolean; url: string; timeout_ms: number; max_concurrency: number }; // geo_scrape / geo_compare: the scrape sidecar (deploy/chat-uis/scrape); optional so hand-built configs read as off
   mcp?: { enabled: boolean }; // /tools/mcp, the MCP endpoint (mcp-tool-server spec §5.2); optional so hand-built configs read as off
 }; // M7.5: /tools, agent-reach subprocesses; chef §5.3: the cookbook corpus
 export type GuardrailsConfig = {
@@ -255,6 +256,8 @@ const schema = z
             "dish_lookup",
             "pantry_match",
             "cookbook_read",
+            "geo_scrape",
+            "geo_compare",
           ]),
       })
       .default({}),
@@ -337,7 +340,7 @@ const schema = z
     measure: z
       .object({
         tool_result_warn_chars: z.number().int().min(1000).default(30000),
-        search_tools: z.array(z.string().min(1)).default(["search_web", "web_search_local"]),
+        search_tools: z.array(z.string().min(1)).default(["search_web", "web_search_local", "geo_scrape", "geo_compare"]),
         baselines_dir: z.string().min(1).default("docs/notes/baselines"),
         review_model: z
           .string()
@@ -415,6 +418,14 @@ const schema = z
             enabled: z.boolean().default(false),
             db: z.string().min(1).default("~/commons-data/cookbook.db"),
             max_chars: z.number().int().min(100).default(20000),
+          })
+          .default({}),
+        scrape: z
+          .object({
+            enabled: z.boolean().default(false),
+            url: z.string().url().default("http://127.0.0.1:8891"),
+            timeout_ms: z.number().int().min(1000).default(25000),
+            max_concurrency: z.number().int().min(1).max(8).default(2),
           })
           .default({}),
         mcp: z.object({ enabled: z.boolean().default(false) }).default({}),
@@ -660,7 +671,7 @@ memory:
   max_memories_per_pass: 5
   inject_limit: 5
   inject_budget_bytes: 32768   # bytes of memory items across one conversation; a turn over it gets no new memories
-  withheld_tools: [search_web, web_search_local, fetch_url, web_search, webSearch, WebSearch, WebFetch, reach_read, reach_search, reach_subtitle, dish_lookup, pantry_match, cookbook_read]   # results reflection never reads; exact names; [] to turn off
+  withheld_tools: [search_web, web_search_local, fetch_url, web_search, webSearch, WebSearch, WebFetch, reach_read, reach_search, reach_subtitle, dish_lookup, pantry_match, cookbook_read, geo_scrape, geo_compare]   # results reflection never reads; exact names; [] to turn off
   skip_projects: []            # projects never reflected (smokes, tests), e.g. [model-trial]
 
 spend:                    # USD per local day over every request except dashboard actions
@@ -674,7 +685,7 @@ backup:
 
 measure:
   tool_result_warn_chars: 30000   # a tool result longer than this is flagged on the Tools page and in the Inbox
-  search_tools: [search_web, web_search_local]      # tool names counted as searches per turn
+  search_tools: [search_web, web_search_local, geo_scrape, geo_compare]      # tool names counted as searches per turn
   baselines_dir: docs/notes/baselines   # where commons baseline writes its snapshot files; relative to this file
   # review_model: claude-sonnet-5       # catalog model for the optional paid benchmark review; off while unset
   review_max_chars: 12000
@@ -727,6 +738,11 @@ tools:
     enabled: false          # true mounts the chef tools on /tools; build the file first (docs/modules/cookbook.md)
     db: ~/commons-data/cookbook.db
     max_chars: 20000        # cookbook_read page text
+  scrape:
+    enabled: false          # true mounts geo_scrape and geo_compare; needs the scrape sidecar (deploy/chat-uis/scrape, docs/modules/tools.md)
+    url: http://127.0.0.1:8891
+    timeout_ms: 25000
+    max_concurrency: 2
   mcp:
     enabled: false          # true serves MCP at /tools/mcp (Streamable HTTP, same client tokens); mounts nothing by itself
 

@@ -7,6 +7,7 @@ import { matchProfile } from "../profiles.ts";
 import type { Cookbook } from "./cookbook/cookbook.ts";
 import { handleMcp, MCP_PATH } from "./mcp.ts";
 import { COOKBOOK_DESCRIPTION, COOKBOOK_SCHEMAS, COOKBOOK_TOOLS, cookbookCall, cookbookPaths, cookbookProbe, type CookbookTool } from "./cookbook/schema.ts";
+import { createScrape, SCRAPE_DESCRIPTION, SCRAPE_SCHEMAS, SCRAPE_TOOLS, scrapePaths, type Lookup, type ScrapeTool } from "./scrape/scrape.ts";
 import { createReach, execFileRunner, REACH_DESCRIPTION, REACH_SCHEMAS, reachPaths, type ReachTool, type Runner } from "./reach/reach.ts";
 
 /**
@@ -15,10 +16,11 @@ import { createReach, execFileRunner, REACH_DESCRIPTION, REACH_SCHEMAS, reachPat
  */
 export const TOOLS_PREFIX = "/tools";
 /** `cookbook`: the opened corpus, or the Error from opening it (enabled but missing: 503 per call, NOT found on the probe). */
-export type ToolsDeps = { config: Config; event?: (e: EventInput) => void; run?: Runner; cookbook?: Cookbook | Error };
-export type Tool = ReachTool | CookbookTool;
+/** `scrape`: the test seams of the scrape family (a fake fetch to the sidecar, a fake DNS lookup). */
+export type ToolsDeps = { config: Config; event?: (e: EventInput) => void; run?: Runner; cookbook?: Cookbook | Error; scrape?: { fetch?: typeof fetch; lookup?: Lookup } };
+export type Tool = ReachTool | CookbookTool | ScrapeTool;
 export type CallResult = { status: number; body: unknown };
-export type Mounted = { reach: boolean; cookbook: boolean };
+export type Mounted = { reach: boolean; cookbook: boolean; scrape: boolean };
 export type Tools = {
   handle(req: IncomingMessage, res: ServerResponse): Promise<boolean>;
   probe(): Promise<string>;
@@ -29,18 +31,19 @@ export type Tools = {
 
 const BODY_LIMIT = 64 * 1024;
 const HEADERS = { "content-type": "application/json", "cache-control": "no-store" };
-export const SCHEMAS = { ...REACH_SCHEMAS, ...COOKBOOK_SCHEMAS };
+export const SCHEMAS = { ...REACH_SCHEMAS, ...COOKBOOK_SCHEMAS, ...SCRAPE_SCHEMAS };
 const isCookbookTool = (t: string): t is CookbookTool => (COOKBOOK_TOOLS as readonly string[]).includes(t);
 /** True when `tool` is a known tool of a mounted family. */
-export const isMounted = (tool: string, mounted: Mounted): tool is Tool => Object.hasOwn(SCHEMAS, tool) && (isCookbookTool(tool) ? mounted.cookbook : mounted.reach);
+const isScrapeTool = (t: string): t is ScrapeTool => (SCRAPE_TOOLS as readonly string[]).includes(t);
+export const isMounted = (tool: string, mounted: Mounted): tool is Tool => Object.hasOwn(SCHEMAS, tool) && (isCookbookTool(tool) ? mounted.cookbook : isScrapeTool(tool) ? mounted.scrape : mounted.reach);
 
 /** The OpenAPI 3.1 document the UIs load; the operationId is the tool name they record (§5, §6). Lists only the mounted tools. */
-export function openapiDocument(serverUrl: string, mounted: Mounted = { reach: true, cookbook: false }): Record<string, unknown> {
+export function openapiDocument(serverUrl: string, mounted: Mounted = { reach: true, cookbook: false, scrape: false }): Record<string, unknown> {
   return {
     openapi: "3.1.0",
-    info: { title: "Commons tools", version: "1", description: [mounted.reach && REACH_DESCRIPTION, mounted.cookbook && COOKBOOK_DESCRIPTION].filter(Boolean).join(" ") },
+    info: { title: "Commons tools", version: "1", description: [mounted.reach && REACH_DESCRIPTION, mounted.cookbook && COOKBOOK_DESCRIPTION, mounted.scrape && SCRAPE_DESCRIPTION].filter(Boolean).join(" ") },
     servers: [{ url: serverUrl }],
-    paths: { ...(mounted.reach ? reachPaths() : {}), ...(mounted.cookbook ? cookbookPaths() : {}) },
+    paths: { ...(mounted.reach ? reachPaths() : {}), ...(mounted.cookbook ? cookbookPaths() : {}), ...(mounted.scrape ? scrapePaths() : {}) },
   };
 }
 
@@ -48,7 +51,9 @@ export function createTools(deps: ToolsDeps): Tools {
   const { reach } = deps.config.tools;
   const reacher = createReach(reach, deps.run ?? execFileRunner(reach.command));
   const event = deps.event ?? (() => {});
-  const mounted = { reach: reach.enabled, cookbook: deps.cookbook !== undefined };
+  const scrapeCfg = deps.config.tools.scrape;
+  const scraper = scrapeCfg?.enabled ? createScrape(scrapeCfg, deps.scrape) : undefined;
+  const mounted = { reach: reach.enabled, cookbook: deps.cookbook !== undefined, scrape: scraper !== undefined };
 
   const json = (res: ServerResponse, status: number, body: unknown) => {
     res.writeHead(status, HEADERS);
@@ -62,6 +67,12 @@ export function createTools(deps: ToolsDeps): Tools {
       const out = cookbookCall(deps.cookbook!, tool, input);
       const found = out.status === 200 && (out.body as { found?: unknown }).found === true;
       event({ kind: "tool", code: "tools.cookbook", json: { tool, ms: Math.round(performance.now() - start), ok: out.status === 200, found, client, via } });
+      if (out.status !== 200) event({ kind: "error", code: "tools.failed", owner: "commons", retry: "unknown", message: `${tool}: ${(out.body as { error: string }).error}` });
+      return out;
+    }
+    if (isScrapeTool(tool)) {
+      const out = await scraper!.call(tool, input);
+      if (out.reached) event({ kind: "tool", code: "tools.scrape", json: { tool, ms: Math.round(performance.now() - start), ok: out.ok, tier: out.tier, client, via } });
       if (out.status !== 200) event({ kind: "error", code: "tools.failed", owner: "commons", retry: "unknown", message: `${tool}: ${(out.body as { error: string }).error}` });
       return out;
     }
@@ -98,7 +109,8 @@ export function createTools(deps: ToolsDeps): Tools {
     },
     async probe() {
       const lines: string[] = [];
-      if (reach.enabled || !deps.cookbook) lines.push(await reacher.probe()); // without a cookbook, reach is what is mounted
+      if (reach.enabled || (!deps.cookbook && !scraper)) lines.push(await reacher.probe()); // with nothing else mounted, reach is what is mounted
+      if (scraper) lines.push(await scraper.probe());
       const cb = cookbookProbe(deps.cookbook);
       if (cb) lines.push(cb);
       return lines.join("\n");

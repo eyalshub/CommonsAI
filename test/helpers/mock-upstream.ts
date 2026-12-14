@@ -175,6 +175,7 @@ export async function startCommons(
     hookWorker?: ServerDeps["worker"]; // M7 Task 8: the SessionEnd hook's worker handle (a fake in tests)
     tools?: Partial<ToolsConfig["reach"]>; // M7.5: merged over the defaults; enabled true mounts /tools as serve does
     runner?: Runner; // M7.5: the fake subprocess runner
+    scrape?: { fetch?: typeof fetch; lookup?: (host: string) => Promise<string[]>; config?: Partial<NonNullable<ToolsConfig["scrape"]>> }; // scrape family: tools.scrape on, with a fake sidecar fetch and a fake DNS lookup
     mcp?: boolean; // mcp-tool-server: tools.mcp.enabled, the MCP endpoint at /tools/mcp
     cookbook?: Cookbook | Error; // chef §5.3: mounts the cookbook tools as serve does with tools.cookbook.enabled
     guardrails?: boolean; // guardrails passive: guardrails.enabled
@@ -204,7 +205,7 @@ export async function startCommons(
     discovery: { refresh_hours: 6 },
     routing: opts.routing ?? { fallback: true },
     ...(opts.guardrails ? { guardrails: { enabled: true, judge_model: null, allow_free_judge: false, models: [], max_usd_per_scan: 1, max_output_tokens: 512, concurrency: 1, data_dir: dir } } : {}),
-    tools: { reach: { enabled: false, command: "agent-reach", timeout_s: 60, max_chars: 20000, concurrency: 4, ...opts.tools }, cookbook: { enabled: opts.cookbook !== undefined, db: "", max_chars: 20000 }, mcp: { enabled: opts.mcp ?? false } }, measure: { tool_result_warn_chars: 30000, search_tools: ["search_web"], baselines_dir: "docs/notes/baselines", review_model: null, review_max_chars: 12000 },
+    tools: { reach: { enabled: false, command: "agent-reach", timeout_s: 60, max_chars: 20000, concurrency: 4, ...opts.tools }, cookbook: { enabled: opts.cookbook !== undefined, db: "", max_chars: 20000 }, scrape: { enabled: opts.scrape !== undefined, url: "http://scrape.test", timeout_ms: 25000, max_concurrency: 2, ...opts.scrape?.config }, mcp: { enabled: opts.mcp ?? false } }, measure: { tool_result_warn_chars: 30000, search_tools: ["search_web"], baselines_dir: "docs/notes/baselines", review_model: null, review_max_chars: 12000 },
   };
   const db = opts.db ?? openDb(":memory:");
   const trajectoriesDir = join(dir, "trajectories");
@@ -218,7 +219,7 @@ export async function startCommons(
 ${m.content}`) : null);
   const context = { db, store: memories, embedOf, limit: config.memory.inject_limit, budgetBytes: config.memory.inject_budget_bytes, timeoutMs: 300, today: () => "2026-10-21", timezone: config.timezone, log: (e: TypedError) => logs.push(e) };
   const deps: ServerDeps = { config, catalog: new Catalog(config, opts.discovered), runId: run.id, store, turns: new TurnTracker(store), context, log: (e, ids) => { logs.push(e); sink.log(e, ids); }, event: sink.event, onRequest: opts.onRequest, ...(opts.cooldowns ? { cooldowns: opts.cooldowns } : {}), ...(opts.hookWorker ? { worker: opts.hookWorker } : {}) };
-  if (config.tools.reach.enabled || opts.cookbook) deps.tools = createTools({ config, event: sink.event, ...(opts.runner ? { run: opts.runner } : {}), ...(opts.cookbook ? { cookbook: opts.cookbook } : {}) });
+  if (config.tools.reach.enabled || opts.scrape || opts.cookbook) deps.tools = createTools({ config, event: sink.event, ...(opts.runner ? { run: opts.runner } : {}), ...(opts.cookbook ? { cookbook: opts.cookbook } : {}), ...(opts.scrape ? { scrape: { ...(opts.scrape.fetch ? { fetch: opts.scrape.fetch } : {}), ...(opts.scrape.lookup ? { lookup: opts.scrape.lookup } : {}) } } : {}) });
   const server = createServer(deps);
   await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
   const port = (server.address() as AddressInfo).port;

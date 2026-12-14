@@ -38,6 +38,19 @@ services:
     build: ./reach
     restart: unless-stopped
     ports: ["127.0.0.1:8890:8080"]
+  # Stage 2 page tools for Commons (geo_scrape, geo_compare): browser-fingerprint fetch, headless Chromium only on demand (stopped after SCRAPE_BROWSER_IDLE_SEC), SSRF-guarded. Commons reaches it as http://127.0.0.1:8891 (tools.scrape.url). Geo proxies go in .env (GEO_EGRESS_MAP), never in this file.
+  scrape:
+    build: ./scrape
+    restart: unless-stopped
+    ports: ["127.0.0.1:8891:8080"]
+    shm_size: 256m
+    mem_limit: 900m
+    memswap_limit: 900m
+    environment:
+      - "GEO_EGRESS_MAP=${GEO_EGRESS_MAP:-}"
+      - "SCRAPE_DEFAULT_EGRESS=${SCRAPE_DEFAULT_EGRESS:-direct}"
+      - "SCRAPE_ENABLE_BROWSER=${SCRAPE_ENABLE_BROWSER:-true}"
+      - "SCRAPE_BROWSER_IDLE_SEC=${SCRAPE_BROWSER_IDLE_SEC:-30}"
   # Text-to-speech for Open WebUI: Microsoft Edge neural voices (Hebrew: he-IL-HilaNeural, he-IL-AvriNeural) behind an OpenAI-style /v1/audio/speech. Free, no key; Open WebUI reaches it as http://tts:5050/v1. Settings: voice/README.md.
   tts:
     build: ./tts # openai-edge-tts + the newest edge-tts; a 403 from Microsoft means rebuild with --no-cache
