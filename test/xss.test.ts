@@ -425,3 +425,22 @@ describe("XSS through the chat", () => {
     expect(box.props.dir).toBe("auto");
   });
 });
+
+describe("XSS through tool cards", () => {
+  const img = "<img src=x onerror=alert(1)>";
+  const reply = (sources: any[]) => {
+    const calls = [{ id: "c1", name: img, status: "ok", args: img, summary: img, ms: 3, sources }, { id: "c2", name: "search_web", status: "error", args: "{}", summary: img }];
+    return [{ id: "a1", role: "assistant", reply: { status: "done", parts: [{ type: "text", text: "ok [1] [2]" }], route: null, memory: null, done: null, tools: calls, sources } }] as any[];
+  };
+
+  test("tool name, arguments, summary and source titles render as text; a source url that is not http(s) is no link", () => {
+    const tree = threadView(reply([{ n: 1, url: "javascript:alert(1)", title: img }, { n: 2, url: "data:text/html,x", title: img }]));
+    expectTextOnly(tree, [img]); // no link of any kind: neither the card nor the [n] chips
+  });
+
+  test("a good source is a plain http(s) link in the card and as a chip", () => {
+    const links = walk(threadView(reply([{ n: 1, url: "https://a.example/", title: img }]))).filter((n) => n.type === "a").map((n) => String(n.props.href));
+    expect(links).toEqual(expect.arrayContaining(["https://a.example/"]));
+    expect(links.every((h) => h === "https://a.example/" || h.startsWith("#/"))).toBe(true);
+  });
+});

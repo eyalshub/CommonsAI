@@ -14,6 +14,35 @@ import { pathTo, siblings } from "./tree.js";
 /** A reply's text parts joined (reasoning and errors left out). @param {Reply} r */
 export const replyText = (r) => r.parts.map((p) => (p.type === "text" ? p.text : "")).join("");
 
+export const SEARCH_TOOLS = ["search_web", "fetch_url"];
+
+/** The tool names a request turns on: Search means the two web tools, `picked` the rest; each once. @param {{ search: boolean, picked: Iterable<string> }} s @returns {string[]} */
+export const toolsFor = ({ search, picked }) => [...new Set([...(search ? SEARCH_TOOLS : []), ...picked])];
+
+/** One line for the calls of a reply: "Searched the web · 3 pages read · Used reach_read, dish_lookup"; empty when none ran. @param {import("./reducer.js").ToolCall[]} tools */
+export function toolSummary(tools) {
+  const searched = tools.some((c) => c.name === "search_web");
+  const pages = tools.filter((c) => c.name === "fetch_url" && c.status === "ok").length;
+  const others = [...new Set(tools.filter((c) => !SEARCH_TOOLS.includes(c.name)).map((c) => c.name))];
+  return [searched ? t("chat.tool.searched") : "", pages ? (pages === 1 ? t("chat.tool.pageRead") : t("chat.tool.pagesRead", { n: pages })) : "", others.length ? t("chat.tool.used", { names: others.join(", ") }) : ""].filter(Boolean).join(" · ");
+}
+
+/** A source link for the page: http(s) only. @param {string} raw @returns {string | null} */
+export function httpHref(raw) {
+  try {
+    const u = new URL(raw);
+    return u.protocol === "http:" || u.protocol === "https:" ? u.href : null;
+  } catch {
+    return null;
+  }
+}
+
+/** The warning above the composer when Search is on and a web service is down; null otherwise. @param {boolean} search @param {{ searxng: boolean, extract: boolean } | null | undefined} web */
+export function searchWarning(search, web) {
+  if (!search || !web || (web.searxng && web.extract)) return null;
+  return t("chat.searchDown", { what: !web.searxng && !web.extract ? t("chat.searchDownBoth") : !web.searxng ? t("chat.searchDownSearx") : t("chat.searchDownExtract") });
+}
+
 /** The model that answered: the served one, else the routed one. @param {Reply} r @returns {string | null} */
 export const servedModel = (r) => r.done?.served_model ?? r.route?.model ?? null;
 

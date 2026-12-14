@@ -15,7 +15,7 @@ import { Copy, renderMarkdown } from "../lib/chat/markdown.js";
 import { leafFrom } from "../lib/chat/tree.js";
 import { IMAGES_MAX, readImage, safeImage } from "../lib/chat/image.js";
 import { chatsChanged } from "../lib/chat/history.js";
-import { appWarning, displayPath, footerModel, newChatId, replyText, servedModel, stopKey } from "../lib/chat/view.js";
+import { appWarning, displayPath, footerModel, httpHref, newChatId, replyText, searchWarning, servedModel, stopKey, toolsFor, toolSummary } from "../lib/chat/view.js";
 
 /** @typedef {import("../lib/chat/view.js").Msg} Msg */
 /** @typedef {import("../lib/chat/reducer.js").Reply} Reply */
@@ -42,6 +42,9 @@ const thread = {
   loading: false,
   /** @type {string | null} */ loadError: null,
   model: "commons-auto",
+  /** Search is on for the next messages */ search: false,
+  /** @type {Set<string>} the picked tools beyond Search */ picked: new Set(),
+  /** @type {{ tools: { name: string, description: string, group: string }[], web: { searxng: boolean, extract: boolean } } | null} what GET chat/tools said */ toolList: null,
   draft: "",
   /** @type {AbortController | null} the reply being streamed */ ctrl: null,
 };
@@ -120,7 +123,8 @@ async function run({ parentId, parts }) {
   thread.editing = null;
   thread.leaf = parentId;
   thread.pending = [...(parts ? [/** @type {Msg} */ ({ id: `live${++seq}`, role: "user", text: parts.map((p) => (p.type === "text" ? p.text : "")).join(""), images: parts.flatMap((p) => (p.type === "image" ? [p.data_url] : [])) })] : []), reply];
-  const body = { chat_id: chatId, model: thread.model, parent_id: parentId, ...(parts ? { parts } : {}) };
+  const names = toolsFor({ search: thread.search, picked: thread.picked }).filter((n) => thread.toolList?.tools.some((x) => x.name === n));
+  const body = { chat_id: chatId, model: thread.model, parent_id: parentId, ...(parts ? { parts } : {}), ...(names.length ? { tools: names } : {}) };
   const ctrl = (thread.ctrl = new AbortController());
   notify();
   try {
@@ -216,6 +220,19 @@ const secretBadge = (n) => html`<p><span class="badge">${t("chat.secretHidden", 
 /** The images of a message as thumbnails; only data:image sources are drawn. @param {string[] | undefined} urls */
 const thumbs = (urls) => (urls?.some(safeImage) ? html`<div class="msg-images">${urls.filter(safeImage).map((u, i) => html`<img key=${i} class="msg-img" src=${u} alt=${t("chat.imageAlt", { n: i + 1 })} />`)}</div>` : null);
 
+/** The calls of a reply: one summary line and a card per call (arguments, result summary, sources); all text children, source links http(s) only. @param {import("../lib/chat/reducer.js").ToolCall[]} calls */
+function toolCards(calls) {
+  if (!calls.length) return null;
+  return html`<div class="tool-cards">
+    <p class="muted tool-sum">${toolSummary(calls)}</p>
+    ${calls.map((c) => html`<details key=${c.id} class=${`tool-card${c.status === "error" ? " tool-error" : ""}`}>
+      <summary dir="ltr">${c.status === "running" ? t("chat.tool.running", { name: c.name }) : c.status === "error" ? t("chat.tool.failed", { name: c.name }) : c.name}${c.summary && c.status !== "running" ? html` · <span dir="auto">${c.summary}</span>` : null}</summary>
+      ${c.args ? html`<p class="muted">${t("chat.tool.args")}</p><pre dir="ltr"><code>${c.args}</code></pre>` : null}
+      ${c.sources?.length ? html`<p class="muted">${t("chat.tool.sources")}</p><ol class="tool-sources">${c.sources.map((s) => html`<li key=${s.n} value=${s.n}>${httpHref(s.url) ? html`<a href=${httpHref(s.url)} target="_blank" rel="noopener noreferrer" dir="auto">${s.title}</a>` : html`<span dir="auto">${s.title}</span>`}</li>`)}</ol>` : null}
+    </details>`)}
+  </div>`;
+}
+
 /** @param {Msg & { role: "assistant" }} m */
 function replyView(m) {
   const r = m.reply;
@@ -223,6 +240,7 @@ function replyView(m) {
   const hasText = r.parts.some((p) => p.type === "text" && p.text);
   const hasError = r.parts.some((p) => p.type === "error");
   return html`<article key=${m.id} class="msg msg-reply" dir="auto" aria-label=${t("chat.assistant")} aria-busy=${String(streaming)}>
+    ${toolCards(r.tools ?? [])}
     ${r.parts.map((p, i) => {
       if (p.type === "reasoning") return html`<details key=${i} class="msg-reasoning"><summary>${t("chat.reasoning")}</summary><div class="md">${renderMarkdown(p.text, cacheFor(`${m.id}:${i}`))}</div></details>`;
       if (p.type === "text") return html`<div key=${i} class="md">${renderMarkdown(p.text, cacheFor(`${m.id}:${i}`), r.sources)}</div>`;
@@ -407,6 +425,7 @@ export class Chat extends Component {
       );
     }
     get("app").then((app) => this.setState({ app }), () => {}); // no answer, no warning: the chat still works
+    get("chat/tools").then((b) => { thread.toolList = b; this.setState({ v: this.state.v + 1 }); }, () => {}); // no list, no Search and no picker
     scrollTo(0, document.documentElement.scrollHeight);
     this.input?.focus();
   }
@@ -426,6 +445,9 @@ export class Chat extends Component {
     const { draft, model, app, live } = this.state;
     const shown = [...displayPath(thread.stored, thread.leaf, thread.conversationId, thread.facts), ...(thread.pending ?? [])];
     const warning = appWarning(app);
+    const hasSearch = !!thread.toolList?.tools.some((x) => x.group === "search");
+    const picker = thread.toolList?.tools.filter((x) => x.group === "tools") ?? [];
+    const searchWarn = searchWarning(thread.search && hasSearch, thread.toolList?.web);
     const choices = this.state.models.includes(model) ? this.state.models : [model, ...this.state.models];
     return html`<div class="chat" onKeyDown=${this.onRootKey}>
       <h1 class="sr-only">${t("page.chat")}</h1>
@@ -438,6 +460,7 @@ export class Chat extends Component {
       ${thread.mems.length
         ? html`<details class="mem-panel"><summary>${t("chat.memoriesPanel")} (${thread.mems.length})</summary><ul>${thread.mems.map((m) => html`<li key=${m.id}><a href=${link("memories", m.id)} dir="auto">${m.title}</a></li>`)}</ul></details>`
         : null}
+      ${searchWarn ? html`<p class="warn chat-warn">${searchWarn}</p>` : null}
       <p class="sr-only" role="status" aria-live="polite">${live}</p>
       <${Dialog} open=${!!thread.flag} label=${t("chat.flag")} onClose=${() => { thread.flag = null; notify(); }}>
         ${thread.flag ? flagForm(thread.flag) : null}
@@ -450,6 +473,12 @@ export class Chat extends Component {
         ${thread.imageError ? html`<p class="error" role="alert">${thread.imageError}</p>` : null}
         <div class="composer-bar">
           <label class="btn btn-ghost attach"><input type="file" class="sr-only" accept="image/png,image/jpeg,image/gif,image/webp" multiple onChange=${this.onPick} />${t("chat.attach")}</label>
+          ${hasSearch ? html`<button type="button" class="btn btn-ghost" aria-pressed=${String(thread.search)} title=${t("chat.searchTitle")} onClick=${() => { thread.search = !thread.search; notify(); }}>${t("chat.search")}</button>` : null}
+          ${picker.length
+            ? html`<details class="tools-picker"><summary>${t("chat.tools")}${thread.picked.size ? ` (${thread.picked.size})` : ""}</summary>
+                <div class="tools-menu">${picker.map((x) => html`<label key=${x.name} title=${x.description}><input type="checkbox" checked=${thread.picked.has(x.name)} onChange=${() => { thread.picked.has(x.name) ? thread.picked.delete(x.name) : thread.picked.add(x.name); notify(); }} /> <span dir="ltr">${x.name}</span></label>`)}</div>
+              </details>`
+            : null}
           <select class="select" dir="ltr" aria-label=${t("chat.model")} value=${model} onChange=${this.onModel}>
             ${choices.map((m) => html`<option key=${m} value=${m}>${m}</option>`)}
           </select>

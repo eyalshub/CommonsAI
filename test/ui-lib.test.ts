@@ -1072,7 +1072,7 @@ describe("chat stream", () => {
   });
 });
 
-import { appWarning, displayPath, footerModel, newChatId, stopKey } from "../ui/lib/chat/view.js";
+import { appWarning, displayPath, footerModel, httpHref, newChatId, searchWarning, stopKey, toolsFor, toolSummary } from "../ui/lib/chat/view.js";
 import { leafFrom, pathTo, siblings } from "../ui/lib/chat/tree.js";
 import { dayGroups } from "../ui/lib/chat/history.js";
 import { IMAGE_MAX_BYTES, readImage, safeImage } from "../ui/lib/chat/image.js";
@@ -1335,4 +1335,27 @@ test("displayPath: a stored reply's tool parts become its tools and sources", ()
   expect(reply.tools).toEqual([{ id: "c1", name: "search_web", status: "ok", args: "{}", summary: "2 results", ms: 4, sources: [{ n: 1, url: "https://a.example/", title: "A" }] }]);
   expect(reply.sources).toEqual([{ n: 1, url: "https://a.example/", title: "A" }]);
   expect(reply.parts).toEqual([{ type: "text", text: "yes [1]" }]);
+});
+
+test("toolSummary: search and fetch counts, other tools named, none empty", () => {
+  const call = (name: string, status = "ok") => ({ id: name + status, name, status }) as any;
+  expect(toolSummary([])).toBe("");
+  expect(toolSummary([call("search_web"), call("fetch_url"), call("fetch_url"), call("fetch_url", "error")])).toBe("Searched the web · 2 pages read");
+  expect(toolSummary([call("fetch_url")])).toBe("1 page read");
+  expect(toolSummary([call("search_web"), call("reach_read"), call("dish_lookup"), call("reach_read")])).toBe("Searched the web · Used reach_read, dish_lookup");
+});
+
+test("toolsFor and searchWarning: Search means the two web tools, picked ones are added once; the warning names what is down", () => {
+  expect(toolsFor({ search: false, picked: new Set() })).toEqual([]);
+  expect(toolsFor({ search: true, picked: new Set(["reach_read", "fetch_url"]) })).toEqual(["search_web", "fetch_url", "reach_read"]);
+  expect(searchWarning(false, { searxng: false, extract: false })).toBeNull();
+  expect(searchWarning(true, null)).toBeNull();
+  expect(searchWarning(true, { searxng: true, extract: true })).toBeNull();
+  expect(searchWarning(true, { searxng: false, extract: true })).toMatch(/SearXNG/);
+  expect(searchWarning(true, { searxng: true, extract: false })).toMatch(/page reader/);
+});
+
+test("httpHref: only http and https", () => {
+  expect(httpHref("https://a.example/x")).toBe("https://a.example/x");
+  for (const bad of ["javascript:alert(1)", "data:text/html,x", "/relative", "ftp://a/", ""]) expect(httpHref(bad)).toBeNull();
 });
