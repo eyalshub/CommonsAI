@@ -11,6 +11,8 @@ export type ToolPart = Extract<Part, { type: "tool" }>;
 
 /** The most characters of tool output fed back to the model in one reply, over every round. */
 export const FEED_MAX = 48_000;
+/** Said first when a search tool is on, so the model prints the numbers the results carry and the page can turn them into links. */
+export const CITE_SYSTEM = "Cite sources from search_web and fetch_url results as [n], the number printed in the result, right after the claim. Use only numbers that appear in the results; never invent one.";
 /** The most characters of a call's arguments sent to the page and stored. */
 const ARGS_MAX = 500;
 /** The most tool calls run for one reply; a model asking for more gets an error result for the rest (each call can take a timeout). */

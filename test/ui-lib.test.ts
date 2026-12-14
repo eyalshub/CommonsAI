@@ -1275,3 +1275,64 @@ describe("design tokens", () => {
     for (const t of defined) expect(css, t).toContain(`var(${t})`);
   });
 });
+
+// --- Stage 3 Task 4: tool events and citations ---
+const SRC = [{ n: 1, url: "https://a.example/x", title: "A" }, { n: 2, url: "javascript:alert(1)", title: "bad" }];
+const chipsOf = (src: string, sources = SRC) => {
+  const cites: string[] = [];
+  const walk = (v: any): void => {
+    if (v == null || typeof v === "string") return;
+    if (Array.isArray(v)) return v.forEach(walk);
+    if (v.props?.class === "cite") cites.push(`${v.props.children}→${v.props.href}`);
+    walk(v.props?.children);
+  };
+  walk(renderMarkdown(src, undefined, sources));
+  return cites;
+};
+
+test("reduceReply: commons.tool updates a call by id and collects sources by number", () => {
+  let r = emptyReply();
+  r = reduceReply(r, { event: "commons.tool", data: JSON.stringify({ id: "c1", name: "search_web", status: "running" }) });
+  expect(r.tools).toEqual([{ id: "c1", name: "search_web", status: "running" }]);
+  r = reduceReply(r, { event: "commons.tool", data: JSON.stringify({ id: "c1", name: "search_web", status: "ok", args: "{}", summary: "2 results", ms: 5, sources: [{ n: 2, url: "https://b.example/", title: "B" }, { n: 1, url: "https://a.example/", title: "A" }] }) });
+  r = reduceReply(r, { event: "commons.tool", data: JSON.stringify({ id: "c2", name: "fetch_url", status: "ok", sources: [{ n: 2, url: "https://dup.example/", title: "dup" }, { n: 3, url: "https://c.example/" }] }) });
+  expect(r.tools.map((x) => [x.id, x.status])).toEqual([["c1", "ok"], ["c2", "ok"]]);
+  expect(r.sources.map((s) => [s.n, s.url])).toEqual([[1, "https://a.example/"], [2, "https://b.example/"], [3, "https://c.example/"]]); // the first source of a number stays
+  expect(reduceReply(r, { event: "commons.tool", data: JSON.stringify({ id: 5 }) })).toBe(r); // not a tool frame
+});
+
+test("markdown: [n] with a source is a chip; [3] with none, arr[1], [1] in inline code, a code block or link text stay plain", () => {
+  expect(chipsOf("Claim [1].")).toEqual(["1→https://a.example/x"]);
+  expect(chipsOf("Claim [3].")).toEqual([]); // no source 3
+  expect(chipsOf("see arr[1] and x]\\[1]")).toEqual([]);
+  expect(chipsOf("code `a [1] b`")).toEqual([]);
+  expect(chipsOf("```\nlet x = [1];\n```")).toEqual([]);
+  expect(chipsOf("a [see [1]](https://z.example/) b")).toEqual([]); // inside link text
+  expect(chipsOf("**bold [1]** and *em [1]*")).toEqual(["1→https://a.example/x", "1→https://a.example/x"]);
+  expect(chipsOf("Two [1][1]")).toEqual(["1→https://a.example/x"]); // the second follows ]: plain
+  expect(chipsOf("Claim [1].", [])).toEqual([]);
+});
+
+test("markdown: a source url of javascript: or data: is never a link", () => {
+  expect(chipsOf("Claim [2].")).toEqual([]);
+  expect(chipsOf("Claim [1].", [{ n: 1, url: "data:text/html,x", title: "t" }])).toEqual([]);
+});
+
+test("markdown: the cache keys on the sources, so a chip appears when its source arrives", () => {
+  const cache = new Map();
+  const first = renderMarkdown("Claim [1].", cache);
+  const later = renderMarkdown("Claim [1].", cache, SRC);
+  expect(JSON.stringify(first)).not.toContain("cite");
+  expect(JSON.stringify(later)).toContain("cite");
+});
+
+test("displayPath: a stored reply's tool parts become its tools and sources", () => {
+  const stored: any[] = [
+    { id: "u", parent_id: null, role: "user", parts: [{ type: "text", text: "q" }], model: null, status: "done", redact_count: 0, request_id: null },
+    { id: "a", parent_id: "u", role: "assistant", parts: [{ type: "tool", id: "c1", name: "search_web", args: "{}", ok: true, summary: "2 results", ms: 4, sources: [{ n: 1, url: "https://a.example/", title: "A" }] }, { type: "text", text: "yes [1]" }], model: "m", status: "done", redact_count: 0, request_id: "r" },
+  ];
+  const reply = (displayPath(stored, "a", "cv", new Map())[1] as any).reply;
+  expect(reply.tools).toEqual([{ id: "c1", name: "search_web", status: "ok", args: "{}", summary: "2 results", ms: 4, sources: [{ n: 1, url: "https://a.example/", title: "A" }] }]);
+  expect(reply.sources).toEqual([{ n: 1, url: "https://a.example/", title: "A" }]);
+  expect(reply.parts).toEqual([{ type: "text", text: "yes [1]" }]);
+});

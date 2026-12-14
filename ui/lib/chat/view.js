@@ -54,7 +54,16 @@ const URL_SAFE = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789
 /** A new chat id for this tab, fitting the engine's `chat_id` (`/^[A-Za-z0-9_-]{8,64}$/`). */
 export const newChatId = () => "tab_" + Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => URL_SAFE[b & 63]).join("");
 
-/** @typedef {{ id: string, parent_id: string | null, role: "user" | "assistant", parts: ({ type: "text", text: string } | { type: "image", data_url: string })[], model: string | null, status: "done" | "stopped" | "error", redact_count: number, request_id: string | null }} Stored */
+/** @typedef {{ id: string, parent_id: string | null, role: "user" | "assistant", parts: ({ type: "text", text: string } | { type: "image", data_url: string } | { type: "tool", id: string, name: string, args: string, ok: boolean, summary: string, ms: number, sources?: import("./reducer.js").Source[] })[], model: string | null, status: "done" | "stopped" | "error", redact_count: number, request_id: string | null }} Stored */
+
+/** The tool calls and sources of a stored reply, as the reducer would have built them from `commons.tool` events. @param {Stored["parts"]} parts @returns {{ tools: import("./reducer.js").ToolCall[], sources: import("./reducer.js").Source[] }} */
+export function storedTools(parts) {
+  const calls = parts.flatMap((p) => (p.type === "tool" ? [p] : []));
+  return {
+    tools: calls.map((p) => ({ id: p.id, name: p.name, status: p.ok ? "ok" : "error", args: p.args, summary: p.summary, ms: p.ms, ...(p.sources?.length ? { sources: p.sources } : {}) })),
+    sources: calls.flatMap((p) => p.sources ?? []).sort((a, b) => a.n - b.n),
+  };
+}
 
 /**
  * The branch ending at `leaf` as page messages. A reply streamed in this tab keeps its footer facts (`facts` by message id); one read back
@@ -77,6 +86,7 @@ export function displayPath(stored, leaf, conversationId, facts) {
       route: null,
       memory: null,
       done: { served_model: m.model, conversation_id: conversationId },
+      ...storedTools(m.parts),
     };
     const before = path[i - 1];
     return { id: m.id, role: "assistant", reply, requestId: m.request_id, redact, ...(nav ? { nav } : {}), ...(i === path.length - 1 && before?.role === "user" ? { canRegen: before.id } : {}) };

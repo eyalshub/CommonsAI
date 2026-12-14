@@ -2,10 +2,25 @@
 // The chat reply as a pure fold over SSE events: nothing here touches the DOM or mutates its input.
 
 /** @typedef {{ type: "text", text: string } | { type: "reasoning", text: string } | { type: "error", code: string, message: string }} Part */
-/** @typedef {{ status: "streaming" | "done" | "error" | "stopped", parts: Part[], route: any, memory: any, done: any }} Reply */
+/** @typedef {{ n: number, url: string, title: string }} Source */
+/** @typedef {{ id: string, name: string, status: "running" | "ok" | "error", args?: string, summary?: string, ms?: number, sources?: Source[] }} ToolCall */
+/** @typedef {{ status: "streaming" | "done" | "error" | "stopped", parts: Part[], route: any, memory: any, done: any, tools: ToolCall[], sources: Source[] }} Reply */
 
 /** @returns {Reply} */
-export const emptyReply = () => ({ status: "streaming", parts: [], route: null, memory: null, done: null });
+export const emptyReply = () => ({ status: "streaming", parts: [], route: null, memory: null, done: null, tools: [], sources: [] });
+
+/** `commons.tool` events by call id; every source of every call, by its number. @param {Reply} r @param {any} d @returns {Reply} */
+function withTool(r, d) {
+  if (typeof d.id !== "string" || typeof d.name !== "string") return r;
+  /** @type {ToolCall} */
+  const call = { id: d.id, name: d.name, status: d.status === "ok" || d.status === "error" ? d.status : "running", ...(typeof d.args === "string" ? { args: d.args } : {}), ...(typeof d.summary === "string" ? { summary: d.summary } : {}), ...(typeof d.ms === "number" ? { ms: d.ms } : {}) };
+  const sources = Array.isArray(d.sources) ? d.sources.filter((/** @type {any} */ s) => s && Number.isInteger(s.n) && typeof s.url === "string").map((/** @type {any} */ s) => ({ n: s.n, url: s.url, title: String(s.title ?? s.url) })) : [];
+  if (sources.length) call.sources = sources;
+  const at = r.tools.findIndex((x) => x.id === call.id);
+  const tools = at < 0 ? [...r.tools, call] : r.tools.map((x, i) => (i === at ? call : x));
+  const known = new Set(r.sources.map((s) => s.n));
+  return { ...r, tools, sources: [...r.sources, ...sources.filter((/** @type {Source} */ s) => !known.has(s.n))].sort((a, b) => a.n - b.n) };
+}
 
 /** @param {Part[]} parts @param {"text" | "reasoning"} type @param {string} text @returns {Part[]} */
 function append(parts, type, text) {
@@ -22,6 +37,7 @@ export function reduceReply(r, ev) {
   if (!d || typeof d !== "object") return r;
   if (ev.event === "commons.route") return { ...r, route: d };
   if (ev.event === "commons.memory") return { ...r, memory: d };
+  if (ev.event === "commons.tool") return withTool(r, d);
   if (ev.event === "commons.done") {
     if (!d.error) return { ...r, done: d, status: "done" };
     const e = d.error; // an object { code?, message? } or a bare string

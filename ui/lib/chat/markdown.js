@@ -275,18 +275,48 @@ export class Copy extends Component {
   }
 }
 
+/** @typedef {{ n: number, url: string, title?: string }} Cite */
+/** The sources of the reply being drawn, by number; module state, set for the duration of one `renderMarkdown` call (rendering is synchronous). @type {Map<number, Cite> | null} */
+let cites = null;
+/** True while drawing the label of a link: a number there is part of the link, never a chip. */
+let inLink = false;
+
+/** A `[n]` is a citation only in ordinary text: not after a word character or `]` (`arr[1]`), and only for a source this reply has. @param {string} text @returns {any[]} */
+function withCites(text) {
+  if (!cites?.size || !text.includes("[")) return [text];
+  /** @type {any[]} */ const out = [];
+  let last = 0;
+  for (const m of text.matchAll(/(?<![\w\]])\[(\d{1,3})\]/g)) {
+    const src = cites.get(Number(m[1]));
+    const href = src ? safeHref(src.url) : null;
+    if (!src || !href) continue;
+    out.push(text.slice(last, m.index), html`<a class="cite" dir="ltr" href=${href} target="_blank" rel="noopener noreferrer" title=${src.title ?? href}>${src.n}</a>`);
+    last = m.index + m[0].length;
+  }
+  out.push(text.slice(last));
+  return out;
+}
+
 /** @param {Inline[]} xs @returns {any[]} */
 const inl = (xs) => xs.map(inline);
 
 /** @param {Inline} n @returns {any} */
 function inline(n) {
   switch (n.type) {
-    case "text": return n.text;
+    case "text": return inLink ? n.text : withCites(n.text);
     case "code": return html`<code dir="ltr">${n.text}</code>`;
     case "strong": return html`<strong>${inl(n.children)}</strong>`;
     case "em": return html`<em>${inl(n.children)}</em>`;
     case "br": return html`<br />`;
-    case "link": return n.href ? html`<a href=${n.href} target="_blank" rel="noopener noreferrer">${inl(n.children)}</a>` : inl(n.children);
+    case "link": {
+      const was = inLink;
+      inLink = true;
+      try {
+        return n.href ? html`<a href=${n.href} target="_blank" rel="noopener noreferrer">${inl(n.children)}</a>` : inl(n.children);
+      } finally {
+        inLink = was;
+      }
+    }
   }
 }
 
@@ -320,15 +350,25 @@ function block(b) {
 /**
  * Markdown → vnodes, one per block; the caller wraps them in an element with class `md`. Each block's vnode is cached by its source
  * text, so while a reply streams only the last block is parsed again. Pass one Map per message; it keeps only the current blocks.
- * @param {string} src @param {Map<string, any>} [cache] @returns {any[]}
+ * `sources` (the reply's search results, by number) turn `[n]` into a chip; the cache key includes them, so a chip appears once its source arrives.
+ * @param {string} src @param {Map<string, any>} [cache] @param {Cite[]} [sources] @returns {any[]}
  */
-export function renderMarkdown(src, cache) {
+export function renderMarkdown(src, cache, sources) {
   /** @type {Map<string, any>} */ const next = new Map();
-  const out = splitBlocks(src).map((b) => {
-    const v = cache?.get(b) ?? next.get(b) ?? block(parseBlock(b));
-    next.set(b, v);
-    return v;
-  });
+  const sig = sources?.length ? `${sources.map((s) => `${s.n}=${s.url}`).join(" ")}\u0000` : "";
+  cites = sources?.length ? new Map(sources.map((s) => [s.n, s])) : null;
+  const out = (() => {
+    try {
+      return splitBlocks(src).map((b) => {
+        const k = sig + b;
+        const v = cache?.get(k) ?? next.get(k) ?? block(parseBlock(b));
+        next.set(k, v);
+        return v;
+      });
+    } finally {
+      cites = null;
+    }
+  })();
   if (cache) {
     cache.clear();
     for (const [k, v] of next) cache.set(k, v);

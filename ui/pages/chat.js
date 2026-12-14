@@ -225,7 +225,7 @@ function replyView(m) {
   return html`<article key=${m.id} class="msg msg-reply" dir="auto" aria-label=${t("chat.assistant")} aria-busy=${String(streaming)}>
     ${r.parts.map((p, i) => {
       if (p.type === "reasoning") return html`<details key=${i} class="msg-reasoning"><summary>${t("chat.reasoning")}</summary><div class="md">${renderMarkdown(p.text, cacheFor(`${m.id}:${i}`))}</div></details>`;
-      if (p.type === "text") return html`<div key=${i} class="md">${renderMarkdown(p.text, cacheFor(`${m.id}:${i}`))}</div>`;
+      if (p.type === "text") return html`<div key=${i} class="md">${renderMarkdown(p.text, cacheFor(`${m.id}:${i}`), r.sources)}</div>`;
       return html`<p key=${i} class="error msg-error"><strong>${t("chat.errorCode", { code: p.code })}</strong> <span dir="auto">${p.message}</span></p>`;
     })}
     ${streaming && !r.parts.length ? html`<p class="muted msg-wait">${t("chat.waiting")}</p>` : null}
