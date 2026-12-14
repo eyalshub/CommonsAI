@@ -2081,8 +2081,8 @@ test("@read: a detached agent call that never ends is aborted at read_agent_time
   await res.body!.getReader().read();
   ac.abort(); // the page leaves first: only the deadline can end the call
   await vi.waitFor(() => expect(runs()[0]).toMatchObject({ status: "failed", error: "the agent did not finish in time" }), { timeout: 10_000 });
-  expect(c.mock.calls[0]!.aborted).toBe(true);
-  expect(chatRows().at(-1)).toMatchObject({ role: "assistant", status: "error" });
+  await vi.waitFor(() => expect(c.mock.calls[0]?.aborted).toBe(true), { timeout: 10_000 }); // the mock notices the close a moment later
+  await vi.waitFor(() => expect(chatRows().at(-1)).toMatchObject({ role: "assistant", status: "error" }), { timeout: 10_000 });
 });
 
 test("app chat tools: a chat with no tool on carries no system message", async () => {

@@ -15,7 +15,7 @@ import { Copy, renderMarkdown } from "../lib/chat/markdown.js";
 import { leafFrom } from "../lib/chat/tree.js";
 import { IMAGES_MAX, readImage, safeImage } from "../lib/chat/image.js";
 import { chatsChanged } from "../lib/chat/history.js";
-import { appWarning, displayPath, footerModel, httpHref, newChatId, replyText, searchWarning, servedModel, stopKey, toolsFor, toolSummary } from "../lib/chat/view.js";
+import { appWarning, displayPath, footerModel, httpHref, newChatId, replyText, runView, searchWarning, servedModel, stopKey, toolsFor, toolSummary } from "../lib/chat/view.js";
 
 /** @typedef {import("../lib/chat/view.js").Msg} Msg */
 /** @typedef {import("../lib/chat/reducer.js").Reply} Reply */
@@ -38,6 +38,8 @@ const thread = {
   /** @type {{ id: string, title: string }[]} the memories saved from this chat */ mems: [],
   /** @type {ImagePart[]} the images of the message being written */ images: [],
   /** @type {string} why the last picked or pasted file was refused */ imageError: "",
+  /** @type {import("../lib/chat/view.js").Run | null} the chat's newest @read run */ run: null,
+  /** @type {ReturnType<typeof setTimeout> | null} the next read while an agent works */ poll: null,
   /** @type {{ requestId: string, label: string, note: string, busy: boolean, error: string } | null} the Flag dialog */ flag: null,
   loading: false,
   /** @type {string | null} */ loadError: null,
@@ -63,6 +65,9 @@ const busy = () => !!thread.ctrl;
 /** Shows chat `id` (null: a fresh one); a reply streaming for the chat left is stopped. @param {string | null} id */
 function resetTo(id) {
   thread.ctrl?.abort();
+  if (thread.poll) clearTimeout(thread.poll);
+  thread.poll = null;
+  thread.run = null;
   Object.assign(thread, { chatId: id, conversationId: "", stored: [], leaf: null, pending: null, facts: new Map(), mems: [], editing: null, flag: null, loading: false, loadError: null, ctrl: null });
   if (id === null) Object.assign(thread, { draft: "", images: [], imageError: "" });
   caches.clear();
@@ -82,6 +87,13 @@ async function refresh(chatId) {
     if (thread.chatId !== chatId) return false;
     Object.assign(thread, { conversationId: b.chat.conversation_id, stored: b.messages, pending: null });
     thread.leaf = leafFrom(b.messages, thread.leaf);
+    thread.run = b.run ?? null;
+    if (thread.poll) clearTimeout(thread.poll);
+    thread.poll = null;
+    if (thread.run?.status === "running") {
+      // an agent works while the tab may have been closed: read the chat again until its run ends
+      thread.poll = setTimeout(() => void refresh(chatId).then((ok) => ok && notify(thread.run?.status === "running" ? undefined : t("chat.finished"))), 5000);
+    }
     chatsChanged();
     if (b.chat.title === null) setTimeout(chatsChanged, 4000); // the title comes from a side call after the reply
     void loadMemories(chatId, b.chat.conversation_id);
@@ -445,6 +457,7 @@ export class Chat extends Component {
     const { draft, model, app, live } = this.state;
     const shown = [...displayPath(thread.stored, thread.leaf, thread.conversationId, thread.facts), ...(thread.pending ?? [])];
     const warning = appWarning(app);
+    const agent = busy() ? null : runView(thread.run, shown.at(-1)?.id ?? null, Date.now());
     const hasSearch = !!thread.toolList?.tools.some((x) => x.group === "search");
     const picker = thread.toolList?.tools.filter((x) => x.group === "tools") ?? [];
     const searchWarn = searchWarning(thread.search && hasSearch, thread.toolList?.web);
@@ -461,6 +474,7 @@ export class Chat extends Component {
         ? html`<details class="mem-panel"><summary>${t("chat.memoriesPanel")} (${thread.mems.length})</summary><ul>${thread.mems.map((m) => html`<li key=${m.id}><a href=${link("memories", m.id)} dir="auto">${m.title}</a></li>`)}</ul></details>`
         : null}
       ${searchWarn ? html`<p class="warn chat-warn">${searchWarn}</p>` : null}
+      ${agent ? html`<p class=${agent.failed ? "error" : "muted"} role="status">${agent.text}</p>` : null}
       <p class="sr-only" role="status" aria-live="polite">${live}</p>
       <${Dialog} open=${!!thread.flag} label=${t("chat.flag")} onClose=${() => { thread.flag = null; notify(); }}>
         ${thread.flag ? flagForm(thread.flag) : null}

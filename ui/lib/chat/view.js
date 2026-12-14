@@ -43,6 +43,21 @@ export function searchWarning(search, web) {
   return t("chat.searchDown", { what: !web.searxng && !web.extract ? t("chat.searchDownBoth") : !web.searxng ? t("chat.searchDownSearx") : t("chat.searchDownExtract") });
 }
 
+/** @typedef {{ id: string, parent_id: string | null, status: "running" | "done" | "failed", started_at: string, error: string | null }} Run */
+
+/**
+ * The line under the thread for an @read run (§10a): "Agent working… (started 2 min ago)" and keep polling while it runs, or why it failed.
+ * Only for the run that answers the message the thread ends on; a finished run's reply is a message of its own.
+ * @param {Run | null | undefined} run @param {string | null} leaf the last message shown @param {number} now ms @returns {{ text: string, poll: boolean, failed: boolean } | null}
+ */
+export function runView(run, leaf, now) {
+  if (!run || run.status === "done" || run.parent_id !== leaf) return null;
+  if (run.status === "failed") return { text: t("chat.agentFailed", { message: run.error ?? "—" }), poll: false, failed: true };
+  const min = Math.max(0, Math.floor((now - Date.parse(run.started_at)) / 60000));
+  const ago = min < 1 ? t("chat.agentJust") : min < 60 ? t("chat.agentMinutes", { n: min }) : t("chat.agentHours", { n: Math.floor(min / 60) });
+  return { text: t("chat.agentWorking", { ago }), poll: true, failed: false };
+}
+
 /** The model that answered: the served one, else the routed one. @param {Reply} r @returns {string | null} */
 export const servedModel = (r) => r.done?.served_model ?? r.route?.model ?? null;
 

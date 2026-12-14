@@ -1072,7 +1072,7 @@ describe("chat stream", () => {
   });
 });
 
-import { appWarning, displayPath, footerModel, httpHref, newChatId, searchWarning, stopKey, toolsFor, toolSummary } from "../ui/lib/chat/view.js";
+import { appWarning, displayPath, footerModel, httpHref, newChatId, runView, searchWarning, stopKey, toolsFor, toolSummary } from "../ui/lib/chat/view.js";
 import { leafFrom, pathTo, siblings } from "../ui/lib/chat/tree.js";
 import { dayGroups } from "../ui/lib/chat/history.js";
 import { IMAGE_MAX_BYTES, readImage, safeImage } from "../ui/lib/chat/image.js";
@@ -1358,4 +1358,16 @@ test("toolsFor and searchWarning: Search means the two web tools, picked ones ar
 test("httpHref: only http and https", () => {
   expect(httpHref("https://a.example/x")).toBe("https://a.example/x");
   for (const bad of ["javascript:alert(1)", "data:text/html,x", "/relative", "ftp://a/", ""]) expect(httpHref(bad)).toBeNull();
+});
+
+test("runView: running says how long and polls; failed says why; done, none or another message's run show nothing", () => {
+  const run = (status: string, over = {}) => ({ id: "r", parent_id: "u1", status, started_at: "2026-12-14T10:00:00.000Z", error: null, ...over }) as any;
+  const at = (min: number) => Date.parse("2026-12-14T10:00:00.000Z") + min * 60_000 + 5000;
+  expect(runView(run("running"), "u1", at(0))).toEqual({ text: "Agent working… (started just now)", poll: true, failed: false });
+  expect(runView(run("running"), "u1", at(2))!.text).toBe("Agent working… (started 2 min ago)");
+  expect(runView(run("running"), "u1", at(125))!.text).toBe("Agent working… (started 2 h ago)");
+  expect(runView(run("failed", { error: "the agent did not finish in time" }), "u1", at(3))).toEqual({ text: "The agent did not answer: the agent did not finish in time", poll: false, failed: true });
+  expect(runView(run("done"), "u1", at(3))).toBeNull();
+  expect(runView(null, "u1", at(3))).toBeNull();
+  expect(runView(run("running"), "u9", at(3))).toBeNull(); // the thread ends on another message
 });
