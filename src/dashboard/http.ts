@@ -1,5 +1,5 @@
 import { randomBytes, timingSafeEqual } from "node:crypto";
-import { chmodSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { extname, join, resolve, sep } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
@@ -98,8 +98,10 @@ export function createDashboard(deps: DashboardDeps): Dashboard {
   const saveSessions = () => {
     prune();
     try {
-      writeFileSync(sessionFile, JSON.stringify(Object.fromEntries(sessions)), { mode: 0o600 });
-      chmodSync(sessionFile, 0o600);
+      // temp file, then rename: a crash in between leaves the old file whole, never half a write
+      writeFileSync(`${sessionFile}.tmp`, JSON.stringify(Object.fromEntries(sessions)), { mode: 0o600 });
+      chmodSync(`${sessionFile}.tmp`, 0o600);
+      renameSync(`${sessionFile}.tmp`, sessionFile);
     } catch {
       // the session stays valid in memory until the next restart
     }

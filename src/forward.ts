@@ -244,6 +244,7 @@ async function attempt(req: UpstreamRequest, sink: Sink, t0: number, mayFallBack
     );
     if (isSse) {
       const a = assembler(kind);
+      let streamError: Obj | null = null; // a provider's own `{ "error": {...} }` frame inside a 2xx stream
       const out = translated ? anthropicStream(clientModel, cap.droppedFields) : null;
       try {
         for await (const ev of sseEvents(tapped)) {
@@ -253,6 +254,7 @@ async function attempt(req: UpstreamRequest, sink: Sink, t0: number, mayFallBack
           // separate guards: a translator throw must not cost the assembler the event (and the row its usage)
           if (out) try { for (const f of out.feed(data)) sink.write(Buffer.from(f)); } catch { fault(); } // written before the next upstream event is read
           try { a.feed(data); } catch { fault(); }
+          if (data !== "[DONE]" && data.error && typeof data.error === "object") streamError ??= data.error;
         }
       } catch (e) {
         if (!aborted()) cap.error = { code: "upstream.stream_closed", owner: "provider", retry: "unknown" };
@@ -262,6 +264,10 @@ async function attempt(req: UpstreamRequest, sink: Sink, t0: number, mayFallBack
       cap.usage = a.usage;
       cap.costUsd = a.cost;
       if (a.provider) cap.servedProvider = a.provider;
+      if (streamError && !cap.error) {
+        const slug = String(streamError.code ?? streamError.type ?? "stream_error").replace(/[^A-Za-z0-9_.-]/g, "_").slice(0, 60);
+        cap.error = { code: `upstream.${slug}`, owner: "provider", retry: "unknown", ...(typeof streamError.message === "string" ? { message: streamError.message.slice(0, 500) } : {}) };
+      }
       if (!a.done && !cap.error) cap.error = aborted() ?? { code: "upstream.stream_closed", owner: "provider", retry: "unknown" };
     } else {
       const parts: Uint8Array[] = [];

@@ -1464,7 +1464,7 @@ test("app chat events: route first, provider frames, done last with request id, 
     conversation_id: conversationIdOf("tab_abc12345"),
     served_model: "gpt-5-codex",
     usage: { input: row.usage_input, output: row.usage_output, cache_read: row.cache_read, cache_write: row.cache_write },
-    cost_usd: row.cost_usd,
+    cost_usd: row.cost_usd ?? expect.any(Number), // the row reports none: the catalog price fills in
     duration_ms: row.duration_ms,
     fallback: null,
     error: null,
@@ -1744,4 +1744,59 @@ test("title: not called again once a title exists, and not after an error reply"
   await appEvents(await failing({ ...APP_BODY, chat_id: "tab_err00001" }));
   expect(rows().filter((r) => r.purpose === "title")).toHaveLength(0);
   expect(chatTitleOf("tab_err00001")).toBeNull();
+});
+
+// --- Stage 2 Task 8: Stage 1 carry-overs, engine side ---
+test("app chat: request_id is null in done when the row write throws, and the reply is still stored", async () => {
+  const chat = await startApp();
+  vi.spyOn(c.store, "write").mockImplementation(() => {
+    throw Object.assign(new Error("database is locked"), { code: "record.write_failed", owner: "commons", retry: "unknown" });
+  });
+  const evs = await appEvents(await chat(APP_BODY));
+  expect(named(evs, "commons.done")).toMatchObject({ request_id: null, message_id: expect.any(String) });
+  expect(chatRows().at(-1)).toMatchObject({ role: "assistant", request_id: null, status: "done" });
+});
+
+test("app chat: the cooldown fallback is named in done", async () => {
+  const cooldowns = new Cooldowns();
+  cooldowns.coolDown("gpt-a", "60");
+  const chat = await startApp({
+    models: [{ name: "gpt-a", provider: "openai", tier: "balanced" }, { name: "gpt-b", provider: "openai", tier: "balanced" }],
+    aliases: { "commons-auto": { pick: "balanced" } },
+    cooldowns,
+  });
+  const evs = await appEvents(await chat({ ...APP_BODY, model: "commons-auto" }));
+  expect(called(c)).toEqual(["gpt-b"]);
+  expect(named(evs, "commons.done")).toMatchObject({ served_model: "gpt-b", fallback: { from: "gpt-a", to: "gpt-b", reason: "cooldown" }, error: null });
+});
+
+test("app chat: an aborted page gets no done frame, and the reply is still stored as stopped", async () => {
+  const chat = await startApp({ hold: () => new Promise(() => {}) });
+  const ac = new AbortController();
+  const res = await chat(APP_BODY, ac.signal);
+  const reader = res.body!.getReader();
+  const seen = Buffer.from((await reader.read()).value!).toString();
+  ac.abort();
+  await vi.waitFor(() => expect(chatRows().map((r) => r.status)).toEqual(["done", "stopped"]));
+  expect(seen).not.toContain("commons.done");
+  expect(chatRows()[1]).toMatchObject({ role: "assistant", status: "stopped" });
+});
+
+test("app chat: an error frame inside a 2xx stream becomes done.error", async () => {
+  const chat = await startApp({ frames: (f) => [...f.slice(0, 2), `data: ${JSON.stringify({ error: { message: "model overloaded", type: "overloaded_error", code: "overloaded" } })}\n\n`] });
+  const evs = await appEvents(await chat(APP_BODY));
+  const done = named(evs, "commons.done");
+  expect(done.error).toMatchObject({ code: expect.any(String), message: expect.stringContaining("overloaded") });
+  expect(chatRows().at(-1)).toMatchObject({ role: "assistant", status: "error" });
+});
+
+test("app chat: done.cost_usd falls back to the catalog price when the provider reports none", async () => {
+  const chat = await startApp({ models: [{ name: "gpt-5-codex", provider: "openai", tier: "balanced", price: { in: 1, out: 2 } }] });
+  const done = named(await appEvents(await chat(APP_BODY)), "commons.done");
+  await vi.waitFor(() => expect(rows()).toHaveLength(1));
+  expect(rows()[0]!.cost_usd).toBeNull(); // nothing reported
+  expect(done.usage.input).toBeGreaterThan(0);
+  expect(done.cost_usd).toBeCloseTo((done.usage.input * 1 + done.usage.output * 2) / 1_000_000, 10);
+  const unpriced = named(await appEvents(await (await startApp())({ ...APP_BODY, chat_id: "tab_noprice1", model: "mystery-1" })), "commons.done");
+  expect(unpriced.cost_usd).toBeNull(); // no price: unknown, never $0
 });

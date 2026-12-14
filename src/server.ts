@@ -14,6 +14,7 @@ import {
   type Format,
   type Resolved,
 } from "./catalog.ts";
+import { priceRequests, type PricedRow } from "./cost.ts";
 import { hasImage } from "./classify.ts";
 import type { Config, Family, Rung } from "./config.ts";
 import {
@@ -176,6 +177,19 @@ function doneFact(
       : null,
     text: captured.summary.text,
   };
+}
+
+/** A direct provider reports no cost: the stored row priced from the catalog (the engine run's price snapshot), null when there is no price. Never throws. */
+function catalogCost(deps: ServerDeps, requestId: string): number | null {
+  try {
+    const row = deps.store.db
+      .prepare("select r.*, m.provider_kind, e.price_json from requests r left join request_meta m on m.request_id = r.id left join engine_runs e on e.id = m.run_id where r.id = ?")
+      .get(requestId) as PricedRow | undefined;
+    const line = row ? priceRequests([row], deps.catalog).lines[0] : undefined;
+    return line && !line.unknown ? (line.reported ?? line.computed) : null;
+  } catch {
+    return null;
+  }
 }
 
 const BODY_LIMIT = 20 * 1024 * 1024;
@@ -1103,7 +1117,11 @@ async function handle(
 
   } finally {
     // the app's commons.done: exactly once after forward returned, whatever failed above
-    if (app) app.facts.done(doneFact(identity.conversationId, ids.requestId ?? null, captured, durationMs, skipped && { from: skipped.model, to: resolved.model }));
+    if (app) {
+      const fact = doneFact(identity.conversationId, ids.requestId ?? null, captured, durationMs, skipped && { from: skipped.model, to: resolved.model });
+      if (fact.cost_usd === null && fact.request_id) fact.cost_usd = catalogCost(deps, fact.request_id);
+      app.facts.done(fact);
+    }
   }
 }
 

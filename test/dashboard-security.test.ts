@@ -1,5 +1,5 @@
-import { test, expect, afterEach } from "vitest";
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { test, expect, afterEach, vi } from "vitest";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer, request } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -290,3 +290,31 @@ function withBaseline(c: { db: DatabaseSync; config: { measure: { baselines_dir:
   const path = writeBaseline(dir, buildBaseline(c.db, { from: "2026-01-01", to: "2026-12-31", tz: "UTC" }, "one", { now: new Date("2026-11-17T10:00:00Z") }));
   return path.split(/[\\/]/).pop()!;
 }
+
+test("sessions file is written atomically: no temp file left, and a stale half-written temp file never hides the good one", async () => {
+  const c = await start();
+  const cookie = await login(c);
+  const file = join(c.config.data_dir, "dashboard.sessions.json");
+  expect(existsSync(`${file}.tmp`)).toBe(false);
+  writeFileSync(`${file}.tmp`, '{"half'); // a crash between the temp write and the rename
+  expect((await call(await restarted(c), "/_commons/api/v1/settings", { headers: { cookie } })).status).toBe(200);
+  await login(c); // the next write replaces the stale temp file
+  expect(existsSync(`${file}.tmp`)).toBe(false);
+  expect(Object.keys(JSON.parse(readFileSync(file, "utf8")))).toHaveLength(2);
+});
+
+test("an expired session is refused in memory, without a restart; the next write prunes it from the file", async () => {
+  const c = await start();
+  const cookie = await login(c);
+  const get = () => call(c.port, "/_commons/api/v1/settings", { headers: { cookie } });
+  expect((await get()).status).toBe(200);
+  const real = Date.now;
+  const later = vi.spyOn(Date, "now").mockImplementation(() => real() + 31 * 24 * 3600 * 1000);
+  try {
+    expect((await get()).status).toBe(401);
+    await login(c); // a new session: saving prunes the expired one
+    expect(Object.keys(JSON.parse(readFileSync(join(c.config.data_dir, "dashboard.sessions.json"), "utf8")))).toHaveLength(1);
+  } finally {
+    later.mockRestore();
+  }
+});
