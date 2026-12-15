@@ -85,6 +85,7 @@ export class ChatStore {
   /** Messages whose text contains `q` (case-folded), in live chats only, newest first; text parts only, `q` literal. */
   searchText(q: string, limit: number): { chat_id: string; title: string | null; message_id: string; role: "user" | "assistant"; snippet: string; created_at: string }[] {
     const needle = q.toLowerCase();
+    limit = Math.min(Math.max(1, Math.trunc(limit)), 20);
     // the column holds JSON, so look for q as JSON writes it, then check the real text below (a hit inside a tool or image part does not count)
     const like = `%${JSON.stringify(q).slice(1, -1).replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
     const rows = this.db
@@ -115,7 +116,7 @@ export class ChatStore {
     const messages: { role: string; text: string; created_at: string }[] = [];
     let left = maxChars;
     let truncated = false;
-    for (const m of leaf ? this.branch(leaf.id) : []) {
+    for (const m of leaf ? this.branch(leaf.id).filter((x) => x.chat_id === chatId) : []) { // the walk follows parent ids: never past this chat
       const text = m.parts.filter((p): p is Extract<Part, { type: "text" }> => p.type === "text").map((p) => p.text).join("\n");
       if (!text) continue;
       if (text.length > left) {

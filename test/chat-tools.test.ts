@@ -230,3 +230,11 @@ test("create_tasks and update_task: the whole list comes back, bounds are enforc
   expect(tools.map((t) => t.name)).not.toContain("x");
   expect(chatTools({ config: config() }).map((t) => t.name)).not.toContain("create_tasks");
 });
+
+test("AskRegistry: a question id carries a whole UUID", () => {
+  const reg = new AskRegistry();
+  const { id, answer } = reg.open("c1", "q", [], new AbortController().signal, 60_000);
+  expect(id).toMatch(/^ask_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/);
+  reg.answer("c1", id, "done"); // settles it: no timer left
+  return answer;
+});

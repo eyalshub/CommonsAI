@@ -12,7 +12,7 @@ export class AskRegistry {
 
   open(chatId: string, _question: string, _options: string[], signal: AbortSignal, timeoutMs: number): { id: string; answer: Promise<string> } {
     if (this.waiting.has(chatId)) throw new Error("a question is already open");
-    const id = `ask_${randomUUID().slice(0, 12)}`;
+    const id = `ask_${randomUUID()}`; // all 122 random bits: an id is never guessed
     const answer = new Promise<string>((ok, fail) => {
       const onAbort = () => settle({ error: new Error("no answer: the page left") });
       const timer = setTimeout(() => settle({ error: new Error(`no answer within ${Math.round(timeoutMs / 60_000)} minutes`) }), timeoutMs);

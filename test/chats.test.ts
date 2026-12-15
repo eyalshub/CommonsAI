@@ -209,3 +209,14 @@ test("tasks: masked titles, other chats and deleted chats are not found, the 101
   expect(chats.setTask("chat-0001", a!.id, { status: "open" }, at(7))).toBeUndefined();
   expect(() => chats.addTasks("chat-0001", ["x"], at(7))).toThrow(/not found/);
 });
+
+test("view never leaves its chat, even when a parent id points into another chat; searchText caps limit at 20", () => {
+  const { chats } = store();
+  chats.ensure("chat-0001", "cv_1", "m", at(0));
+  chats.ensure("chat-0002", "cv_2", "m", at(0));
+  const other = chats.add(msg("chat-0002", null, "user", text("secret of chat two")), at(1));
+  chats.add(msg("chat-0001", other.id, "assistant", text("reply")), at(2)); // the route refuses this; the store alone does not
+  expect(chats.view("chat-0001", 1000)!.messages.map((m) => m.text)).toEqual(["reply"]);
+  for (let i = 0; i < 25; i++) chats.add(msg("chat-0001", null, "user", text(`needle ${i}`)), at(3));
+  expect(chats.searchText("needle", 500)).toHaveLength(20);
+});
