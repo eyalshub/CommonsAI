@@ -21,7 +21,7 @@ type Msg = { id?: unknown; method: string; params?: Record<string, unknown> };
 const BODY_LIMIT = 64 * 1024;
 const HEADERS = { "content-type": "application/json", "cache-control": "no-store" };
 const VERSION = (JSON.parse(readFileSync(new URL("../../package.json", import.meta.url), "utf8")) as { version: string }).version;
-const PATHS = (m: Mounted) => ({ ...(m.reach ? reachPaths() : {}), ...(m.cookbook ? cookbookPaths() : {}), ...(m.scrape ? scrapePaths() : {}) }) as Record<string, { post: { operationId: string; description: string; requestBody: { content: { "application/json": { schema: Record<string, unknown> } } } } }>;
+const PATHS = (m: Mounted) => ({ ...(m.reach ? reachPaths(m.reachSearch !== false) : {}), ...(m.cookbook ? cookbookPaths() : {}), ...(m.scrape ? scrapePaths() : {}) }) as Record<string, { post: { operationId: string; description: string; requestBody: { content: { "application/json": { schema: Record<string, unknown> } } } } }>;
 
 const TTL_MS = 3_600_000;
 const INSTRUCTIONS = (m: Mounted) => [m.reach && REACH_DESCRIPTION, m.cookbook && COOKBOOK_DESCRIPTION, m.scrape && SCRAPE_DESCRIPTION].filter(Boolean).join(" ");

@@ -35,6 +35,36 @@ export function execFileRunner(command: string): Runner {
     });
 }
 
+/**
+ * The :8890 reach service (deploy/chat-uis/reach) behind the same argv the subprocess takes: `read` and `youtube subtitle` become one POST /read_platform;
+ * a search is answered with `unsupported` (the tool is not mounted when `tools.reach.url` is set, this is the guard for a direct call).
+ */
+export function serviceRunner(baseUrl: string): Runner {
+  const base = baseUrl.replace(/\/+$/, "");
+  const answer = (doc: unknown): RunResult => ({ stdout: JSON.stringify(doc), stderr: "", code: 0, timedOut: false });
+  return async (args, timeoutMs) => {
+    const signal = AbortSignal.timeout(timeoutMs);
+    try {
+      if (args[0] === "doctor") {
+        const r = await fetch(`${base}/openapi.json`, { signal });
+        if (!r.ok) throw new Error(`reach service answered ${r.status}`);
+        return answer({ result: { version: "service" } });
+      }
+      if (args[1] === "search") return answer({ ok: false, error: { code: "unsupported", message: "reach_search is not available through the reach service" } });
+      const url = args[0] === "read" ? args[1] : args[2]; // ["read", url, …] or ["youtube", "subtitle", url, …]
+      const r = await fetch(`${base}/read_platform`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ url }), signal });
+      if (!r.ok) throw new Error(`reach service answered ${r.status}`);
+      const text = await r.text();
+      // the service answers 200 with this sentence for a host it does not read (reddit, bilibili)
+      if (text.startsWith("Not a supported link")) return answer({ ok: false, error: { code: "unsupported", message: text.slice(0, 300) } });
+      return answer({ ok: true, channel: "service", action: args[0] === "read" ? "read" : "subtitle", items: [{ title: url, url, text }] });
+    } catch (e) {
+      if (signal.aborted) return { stdout: "", stderr: "", code: null, timedOut: true };
+      throw new Error(`reach service: ${(e instanceof Error ? e.message : String(e)).slice(0, 200)}`);
+    }
+  };
+}
+
 const hostOk = (h: string) => REACH_HOSTS.some((d) => h === d || h.endsWith(`.${d}`));
 const URL_FIELD = z.string().max(2048).superRefine((s, ctx) => {
   let u: URL;
@@ -85,8 +115,8 @@ const REACH_RESPONSE = "agent-reach's JSON: ok, channel, action, items[] (title,
 const URL_SCHEMA = { type: "string", format: "uri", maxLength: 2048, description: `An http(s) URL on one of: ${REACH_HOSTS.join(", ")} (subdomains included). Other sites are refused: use your own page-fetch tool for them.` };
 
 /** The OpenAPI paths of the three reach tools (§5, §6). */
-export function reachPaths(): Record<string, unknown> {
-  return {
+export function reachPaths(search = true): Record<string, unknown> {
+  const paths = {
     "/reach_read": op(
       "reach_read",
       "Read one URL: a GitHub repo, issue or PR (with comments), a Reddit post and its thread, a YouTube video's description, a V2EX or Bilibili page. Not live news and not arbitrary websites: use web search or your page-fetch tool for those.",
@@ -116,6 +146,8 @@ export function reachPaths(): Record<string, unknown> {
       REACH_RESPONSE,
     ),
   };
+  if (!search) delete (paths as Record<string, unknown>)["/reach_search"];
+  return paths;
 }
 
 export const TIMEOUT = Symbol("timeout");

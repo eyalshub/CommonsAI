@@ -284,7 +284,8 @@ test("config: tools defaults; memory.withheld_tools default includes reach_read,
   expect(loadConfig(write(base + "tools: { mcp: { enabled: true } }\n"), { A: "k" }).tools.mcp).toEqual({ enabled: true });
   expect(c.memory.withheld_tools).toEqual(expect.arrayContaining(["search_web", "web_search_local", "fetch_url", "web_search", "webSearch", "WebSearch", "WebFetch", "reach_read", "reach_search", "reach_subtitle"]));
   expect(loadConfig(write(base + "tools: { reach: { enabled: true, command: /opt/agent-reach } }\n"), { A: "k" }).tools.reach).toMatchObject({ enabled: true, command: "/opt/agent-reach", timeout_s: 60 });
-  for (const bad of ["timeout_s: 0", "max_chars: 50", "concurrency: 0", "concurrency: 33", "command: ''"]) {
+  expect(loadConfig(write(base + "tools: { reach: { enabled: true, url: 'http://127.0.0.1:8890' } }\n"), { A: "k" }).tools.reach.url).toBe("http://127.0.0.1:8890");
+  for (const bad of ["timeout_s: 0", "max_chars: 50", "concurrency: 0", "concurrency: 33", "command: ''", "url: 'ftp://x'"]) {
     const file = write(`${base}tools: { reach: { ${bad} } }\n`);
     expect(() => loadConfig(file, { A: "k" })).toThrow(ConfigError);
     expect(() => loadConfig(file, { A: "k" })).toThrow(new RegExp(`^tools\.reach\.${bad.split(":")[0]}: `));

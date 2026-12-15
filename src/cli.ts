@@ -38,7 +38,7 @@ import { backupDb } from "./backup.ts";
 import { appChat, createServer, type ServerDeps } from "./server.ts";
 import { createTools } from "./tools/server.ts";
 import { ChatStore } from "./chats.ts";
-import { execFileRunner } from "./tools/reach/reach.ts";
+import { execFileRunner, serviceRunner } from "./tools/reach/reach.ts";
 import { openCookbook } from "./tools/cookbook/cookbook.ts";
 import { todayIn } from "./time.ts";
 import { TurnTracker } from "./turns.ts";
@@ -195,7 +195,7 @@ function serve(): void {
   };
   // /tools (M7.5 §6, chef §5.3): only when opted in, so an install that never asked runs no program and opens no file on a request
   const cookbook = config.tools.cookbook.enabled ? tryOpenCookbook(config.tools.cookbook.db, config.tools.cookbook.max_chars) : undefined;
-  if (config.tools.reach.enabled || config.tools.scrape?.enabled || cookbook) deps.tools = createTools({ config, event: sink.event, run: execFileRunner(config.tools.reach.command), ...(cookbook ? { cookbook } : {}) });
+  if (config.tools.reach.enabled || config.tools.scrape?.enabled || cookbook) deps.tools = createTools({ config, event: sink.event, run: config.tools.reach.url ? serviceRunner(config.tools.reach.url) : execFileRunner(config.tools.reach.command), ...(cookbook ? { cookbook } : {}) });
   const server = createServer(deps);
   server.on("error", (e: NodeJS.ErrnoException) => fail(e.code === "EADDRINUSE" ? `port ${config.port} is in use` : e.message));
   // dashboard GETs read on a worker thread with their own connection: a slow one never holds a model call (§4)

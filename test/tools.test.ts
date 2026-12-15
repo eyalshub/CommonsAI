@@ -4,7 +4,8 @@ import { join } from "node:path";
 import { test, expect } from "vitest";
 import type { FixtureLine } from "./helpers/replay.ts";
 import { createTools } from "../src/tools/server.ts";
-import type { RunResult, Runner } from "../src/tools/reach/reach.ts";
+import { serviceRunner, type RunResult, type Runner } from "../src/tools/reach/reach.ts";
+import { createServer } from "node:http";
 import { buildCorpus } from "../src/tools/cookbook/import.ts";
 import { openCookbook, type Cookbook } from "../src/tools/cookbook/cookbook.ts";
 import { startCommons } from "./helpers/mock-upstream.ts";
@@ -590,5 +591,68 @@ test("scrape registration: OpenAPI lists geo_scrape and geo_compare with their e
     expect((await post(off.base, "geo_scrape", { url: "https://a.test/" })).status).toBe(404);
   } finally {
     await off.close();
+  }
+});
+
+// --- the :8890 reach service (parallel-plan 1, Task 3): a local http server stands in for it ---
+async function service(handler: (url: string, body: string) => Promise<[number, string]> | [number, string]) {
+  const seen: { url: string; body: string }[] = [];
+  const srv = createServer((req, res) => {
+    let body = "";
+    req.on("data", (c) => (body += c));
+    req.on("end", async () => {
+      seen.push({ url: req.url ?? "", body });
+      const [status, text] = await handler(req.url ?? "", body);
+      res.writeHead(status, { "content-type": "text/plain; charset=utf-8" });
+      res.end(text);
+    });
+  });
+  await new Promise<void>((r) => srv.listen(0, "127.0.0.1", r));
+  const base = `http://127.0.0.1:${(srv.address() as { port: number }).port}`;
+  return { base, seen, close: () => srv.closeAllConnections() ?? srv.close() };
+}
+
+test("serviceRunner: read and youtube subtitle POST {url} to /read_platform and keep Hebrew; search is unsupported; doctor reads openapi.json", async () => {
+  const s = await service((url) => (url === "/openapi.json" ? [200, "{}"] : [200, "שלום עולם — text"]));
+  try {
+    const run = serviceRunner(s.base);
+    const read = JSON.parse((await run(["read", "https://github.com/a/b", "--timeout", "5"], 2000)).stdout);
+    expect(read).toMatchObject({ ok: true, items: [{ url: "https://github.com/a/b", text: "שלום עולם — text" }] });
+    expect(JSON.parse(s.seen[0]!.body)).toEqual({ url: "https://github.com/a/b" });
+    const sub = JSON.parse((await run(["youtube", "subtitle", "https://youtu.be/x", "--lang", "he"], 2000)).stdout);
+    expect(sub).toMatchObject({ ok: true, action: "subtitle", items: [{ text: "שלום עולם — text" }] });
+    expect(JSON.parse(s.seen[1]!.body)).toEqual({ url: "https://youtu.be/x" });
+    expect(JSON.parse((await run(["github", "search", "q"], 2000)).stdout)).toMatchObject({ ok: false, error: { code: "unsupported" } });
+    expect(JSON.parse((await run(["doctor"], 2000)).stdout)).toEqual({ result: { version: "service" } });
+  } finally {
+    s.close();
+  }
+});
+
+test("serviceRunner: a host the service does not read is ok:false, a 500 or a closed server rejects short, a slow one is timedOut", async () => {
+  const s = await service((_, body) => (body.includes("reddit") ? [200, "Not a supported link (youtube.com, youtu.be, github.com, v2ex.com). Use fetch_url for other pages."] : body.includes("slow") ? new Promise(() => {}) : [500, "boom"]));
+  const run = serviceRunner(s.base);
+  expect(JSON.parse((await run(["read", "https://reddit.com/r/x"], 2000)).stdout)).toMatchObject({ ok: false, error: { code: "unsupported" } });
+  await expect(run(["read", "https://github.com/a/b"], 2000)).rejects.toThrow(/answered 500/);
+  expect((await run(["read", "https://github.com/slow"], 150)).timedOut).toBe(true);
+  s.close();
+  await expect(serviceRunner("http://127.0.0.1:1")(["read", "https://github.com/a/b"], 2000)).rejects.toThrow(/^reach service: /);
+});
+
+test("with tools.reach.url set, reach_search is not mounted (not in openapi, a direct call is 404); without it all three are", async () => {
+  const names = async (a: Awaited<ReturnType<typeof up>>) => Object.keys(((await (await fetch(`${a.base}/tools/openapi.json`, { headers: AUTH })).json()) as { paths: object }).paths);
+  const withUrl = await up(fakeRunner(), { url: "http://127.0.0.1:1" });
+  try {
+    expect(await names(withUrl)).toEqual(["/reach_read", "/reach_subtitle"]);
+    expect((await post(withUrl.base, "reach_search", { channel: "github", query: "x" })).status).toBe(404);
+    expect((await post(withUrl.base, "reach_read", { url: "https://github.com/x" })).status).toBe(200);
+  } finally {
+    await withUrl.close();
+  }
+  const without = await up(fakeRunner());
+  try {
+    expect(await names(without)).toEqual(["/reach_read", "/reach_search", "/reach_subtitle"]);
+  } finally {
+    await without.close();
   }
 });

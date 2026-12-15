@@ -46,6 +46,7 @@ export type ToolsConfig = {
   reach: {
     enabled: boolean;
     command: string;
+    url?: string; // the :8890 reach service; set: reach_read and reach_subtitle go through it, reach_search is not mounted
     timeout_s: number;
     max_chars: number;
     concurrency: number;
@@ -411,6 +412,7 @@ const schema = z
           .object({
             enabled: z.boolean().default(false),
             command: z.string().min(1).default("agent-reach"),
+            url: z.string().url().regex(/^https?:\/\//, "must be http or https").optional(),
             timeout_s: z.number().int().min(1).default(60),
             max_chars: z.number().int().min(100).default(20000),
             concurrency: z.number().int().min(1).max(32).default(4),
@@ -744,6 +746,7 @@ tools:
   reach:
     enabled: false          # true mounts /tools; needs agent-reach on PATH (uv tool install …; agent-reach setup)
     command: agent-reach    # or a full path
+    # url: http://127.0.0.1:8890   # read through the Open WebUI reach service instead of the agent-reach command: reach_read and reach_subtitle only, no reach_search
     timeout_s: 60
     max_chars: 20000        # per item text in a response
     concurrency: 4
