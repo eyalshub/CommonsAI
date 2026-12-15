@@ -64,7 +64,7 @@ create table if not exists memory_saves(
   primary key (source_conversation_id, idempotency_key));
 `;
 
-export const SCHEMA_VERSION = 10; // 8 = Jev router; 9 = Commons App chat store; 10 = chat_runs, the @read run record (Guardrails' tables were cut 2026-12-13 and take the next free number if they return; user 2026-12-14)
+export const SCHEMA_VERSION = 11; // 8 = Jev router; 9 = Commons App chat store; 10 = chat_runs, the @read run record; 11 = chat_tasks (Guardrails' tables were cut 2026-12-13 and take the next free number if they return; user 2026-12-14)
 
 // M6 spec §9.1, exactly as written there; the legacy run owns every row written before M6 (runs.ts LEGACY_RUN)
 const MIGRATION_1 = `
@@ -291,7 +291,14 @@ create table if not exists chat_runs(id text primary key, chat_id text not null 
 create index if not exists chat_runs_chat on chat_runs(chat_id, started_at);
 `;
 
-const MIGRATIONS = [MIGRATION_1, MIGRATION_2, MIGRATION_3, MIGRATION_4, MIGRATION_5, MIGRATION_6, MIGRATION_7, MIGRATION_JEV, MIGRATION_CHATS, MIGRATION_RUNS];
+/** Commons App parity 1 (Task 5): the tasks a chat's model keeps with create_tasks and update_task. */
+const MIGRATION_TASKS = `
+create table if not exists chat_tasks(id text primary key, chat_id text not null references chats(id), title text not null,
+  status text not null check (status in ('open','done')), created_at text not null, updated_at text not null);
+create index if not exists chat_tasks_chat on chat_tasks(chat_id, created_at);
+`;
+
+const MIGRATIONS = [MIGRATION_1, MIGRATION_2, MIGRATION_3, MIGRATION_4, MIGRATION_5, MIGRATION_6, MIGRATION_7, MIGRATION_JEV, MIGRATION_CHATS, MIGRATION_RUNS, MIGRATION_TASKS];
 
 /**
  * The base schema and the migrations up to `version`, each once: the version is re-read under the write lock, so a second process opening the file skips it.

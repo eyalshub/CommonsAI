@@ -31,11 +31,15 @@ const WEB_PARAMETERS = {
 const CHAT_SCHEMAS = {
   search_chats: z.object({ query: z.string().min(1).max(200), limit: z.number().int().min(1).max(20).default(8) }).strict(),
   view_chat: z.object({ chat_id: z.string().min(1).max(64) }).strict(),
+  create_tasks: z.object({ titles: z.array(z.string().min(1).max(200)).min(1).max(20) }).strict(),
+  update_task: z.object({ id: z.string().min(1).max(64), status: z.enum(["open", "done"]).optional(), title: z.string().min(1).max(200).optional() }).strict().refine((a) => a.status !== undefined || a.title !== undefined, "give a status or a title"),
   ask_user: z.object({ question: z.string().min(1).max(500), options: z.array(z.string().min(1).max(100)).max(6).default([]) }).strict(),
 };
 const CHAT_PARAMETERS = {
   search_chats: { type: "object", properties: { query: { type: "string", maxLength: 200, description: "Text to look for in the messages." }, limit: { type: "integer", minimum: 1, maximum: 20, description: "How many messages (default 8)." } }, required: ["query"], additionalProperties: false },
   view_chat: { type: "object", properties: { chat_id: { type: "string", maxLength: 64, description: "A chat_id from search_chats." } }, required: ["chat_id"], additionalProperties: false },
+  create_tasks: { type: "object", properties: { titles: { type: "array", minItems: 1, maxItems: 20, items: { type: "string", minLength: 1, maxLength: 200 }, description: "Short titles of the tasks to add to this chat's list." } }, required: ["titles"], additionalProperties: false },
+  update_task: { type: "object", properties: { id: { type: "string", maxLength: 64, description: "A task id from create_tasks or update_task." }, status: { type: "string", enum: ["open", "done"] }, title: { type: "string", minLength: 1, maxLength: 200 } }, required: ["id"], additionalProperties: false },
   ask_user: { type: "object", properties: { question: { type: "string", maxLength: 500, description: "One short question for the user." }, options: { type: "array", maxItems: 6, items: { type: "string", maxLength: 100 }, description: "Optional answers to offer as buttons; the user may type another." } }, required: ["question"], additionalProperties: false },
 };
 /** The most characters of one chat view_chat returns. */
@@ -125,6 +129,46 @@ export function chatTools(deps: ChatToolDeps): ChatTool[] {
         }
         const v = chats.view(a.chat_id, VIEW_CHARS);
         return v ? { ok: true, text: JSON.stringify(v), summary: cut(`read "${v.title ?? a.chat_id}"`, SUMMARY_MAX) } : failure("chat not found");
+      },
+    });
+  }
+  if (chats) {
+    // the whole list comes back each time, so the model never has to remember it
+    const listed = (chatId: string): ToolOutcome => {
+      const list = chats.tasks(chatId);
+      const done = list.filter((x) => x.status === "done").length;
+      return { ok: true, text: JSON.stringify(list), summary: `${list.length} tasks: ${done} done, ${list.length - done} open` };
+    };
+    out.push({
+      name: "create_tasks",
+      description: "Add tasks to this chat's task list (up to 20 at a time, 100 in all). Returns the whole list with ids.",
+      parameters: CHAT_PARAMETERS.create_tasks,
+      group: "tools",
+      async run(args, ctx) {
+        let a;
+        try {
+          a = parse(CHAT_SCHEMAS.create_tasks, args);
+          chats.addTasks(ctx.chatId, a.titles, new Date().toISOString());
+        } catch (e) {
+          return failure((e as Error).message);
+        }
+        return listed(ctx.chatId);
+      },
+    });
+    out.push({
+      name: "update_task",
+      description: "Mark a task of this chat done or open again, or rename it. Returns the whole list.",
+      parameters: CHAT_PARAMETERS.update_task,
+      group: "tools",
+      async run(args, ctx) {
+        let a;
+        try {
+          a = parse(CHAT_SCHEMAS.update_task, args);
+        } catch (e) {
+          return failure((e as Error).message);
+        }
+        const { id, ...patch } = a;
+        return chats.setTask(ctx.chatId, id, patch, new Date().toISOString()) ? listed(ctx.chatId) : failure("task not found");
       },
     });
   }

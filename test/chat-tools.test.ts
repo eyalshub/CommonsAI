@@ -206,3 +206,27 @@ test("ask_user: the answer is the tool result, the summary names question and an
   for (const bad of [{}, { question: "" }, { question: "q".repeat(501) }, { question: "q", options: Array(7).fill("a") }, { question: "q", extra: 1 }]) expect((await tool.run(bad, c)).ok).toBe(false);
   expect(asked).toHaveLength(1);
 });
+
+test("create_tasks and update_task: the whole list comes back, bounds are enforced by the schema, another chat's id is not found", async () => {
+  const { openDb } = await import("../src/db.ts");
+  const { ChatStore } = await import("../src/chats.ts");
+  const store = new ChatStore(openDb(":memory:"), (t) => ({ text: t, count: 0 }));
+  store.ensure("c1", "cv_1", "m", "2026-12-14T10:00:00.000Z");
+  store.ensure("c2", "cv_2", "m", "2026-12-14T10:00:00.000Z");
+  const tools = chatTools({ config: config(), chats: store });
+  const create = tools.find((t) => t.name === "create_tasks")!;
+  const update = tools.find((t) => t.name === "update_task")!;
+  const made = await create.run({ titles: ["לקנות חלב", "to call"] }, ctx());
+  expect(made).toMatchObject({ ok: true, summary: "2 tasks: 0 done, 2 open" });
+  const list = JSON.parse(made.text) as { id: string; title: string }[];
+  expect(list.map((x) => x.title)).toEqual(["לקנות חלב", "to call"]);
+  const done = await update.run({ id: list[0]!.id, status: "done" }, ctx());
+  expect(done.summary).toBe("2 tasks: 1 done, 1 open");
+  expect(JSON.parse(done.text)[0]).toMatchObject({ status: "done" });
+  expect((await update.run({ id: list[0]!.id }, ctx())).ok).toBe(false); // neither field
+  expect((await create.run({ titles: Array(21).fill("x") }, ctx())).ok).toBe(false);
+  expect((await create.run({ titles: [] }, ctx())).ok).toBe(false);
+  expect(await update.run({ id: list[0]!.id, status: "open" }, { ...ctx(), chatId: "c2" })).toMatchObject({ ok: false, text: "Error: task not found" });
+  expect(tools.map((t) => t.name)).not.toContain("x");
+  expect(chatTools({ config: config() }).map((t) => t.name)).not.toContain("create_tasks");
+});

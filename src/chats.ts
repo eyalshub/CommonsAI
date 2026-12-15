@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 
 /** One part of a chat message (spec G3, G8): text, or an image as a data URL. */
@@ -9,6 +9,9 @@ export type Part =
   | { type: "tool"; id: string; name: string; args: string; ok: boolean; summary: string; ms: number; sources?: { n: number; url: string; title: string }[] };
 /** One @read run of the agent (schema 10). */
 export type RunRow = { id: string; parent_id: string | null; request_id: string | null; status: "running" | "done" | "failed"; started_at: string; finished_at: string | null; error: string | null };
+/** One task of a chat (schema 11). */
+export type TaskRow = { id: string; title: string; status: "open" | "done" };
+export const TASKS_MAX = 100;
 export type ChatRow = { id: string; conversation_id: string; title: string | null; created_at: string; updated_at: string; last_model: string | null };
 export type ChatMessage = {
   id: string; chat_id: string; parent_id: string | null; role: "user" | "assistant"; parts: Part[]; redact_count: number;
@@ -124,6 +127,33 @@ export class ChatStore {
       left -= text.length;
     }
     return { title: chat.title, messages, truncated };
+  }
+
+  /** The tasks of a chat, oldest first; empty for an unknown or deleted chat. */
+  tasks(chatId: string): TaskRow[] {
+    if (this.state(chatId) === "deleted") return [];
+    return this.db.prepare("select id, title, status from chat_tasks where chat_id = ? order by created_at, rowid").all(chatId) as TaskRow[];
+  }
+
+  /** New open tasks (titles masked). A chat that is not stored yet is fine (its first reply is still running); a deleted one or a 101st task throws. */
+  addTasks(chatId: string, titles: string[], now: string): TaskRow[] {
+    if (this.state(chatId) === "deleted") throw new Error("chat not found");
+    const have = (this.db.prepare("select count(*) as n from chat_tasks where chat_id = ?").get(chatId) as { n: number }).n;
+    if (have + titles.length > TASKS_MAX) throw new Error(`a chat holds at most ${TASKS_MAX} tasks`);
+    const add = this.db.prepare("insert into chat_tasks(id, chat_id, title, status, created_at, updated_at) values (?, ?, ?, 'open', ?, ?)");
+    return titles.map((t) => {
+      const row: TaskRow = { id: `tk_${randomBytes(9).toString("hex").slice(0, 12)}`, title: this.mask(t).text, status: "open" };
+      add.run(row.id, chatId, row.title, now, now);
+      return row;
+    });
+  }
+
+  /** Changes one task; undefined when the id is unknown, belongs to another chat, or the chat is deleted. */
+  setTask(chatId: string, id: string, patch: { status?: "open" | "done"; title?: string }, now: string): TaskRow | undefined {
+    if (this.state(chatId) === "deleted") return undefined;
+    const title = patch.title === undefined ? null : this.mask(patch.title).text;
+    const n = this.db.prepare("update chat_tasks set title = coalesce(?, title), status = coalesce(?, status), updated_at = ? where id = ? and chat_id = ?").run(title, patch.status ?? null, now, id, chatId).changes;
+    return n ? (this.db.prepare("select id, title, status from chat_tasks where id = ?").get(id) as TaskRow) : undefined;
   }
 
   /** Newest `updated_at` first; `q` matches title substrings literally; the cursor is `updated_at|id` of the last row. */

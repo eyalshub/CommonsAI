@@ -376,7 +376,7 @@ describe("XSS through the markdown renderer", () => {
   });
 });
 
-import { Chat, threadView } from "../ui/pages/chat.js";
+import { Chat, tasksPanel, threadView } from "../ui/pages/chat.js";
 import { html } from "../ui/lib/view.js";
 
 describe("XSS through the chat", () => {
@@ -452,5 +452,13 @@ describe("XSS through the ask_user card", () => {
     const tree = threadView(withAsk());
     expectTextOnly(tree, [evil, "<img src=x onerror=alert(1)>"]);
     expect(walk(tree).some((n) => n.type === "input" && n.props.dir === "auto")).toBe(true);
+  });
+});
+
+describe("XSS through the task panel", () => {
+  test("a task title with markup renders as text", () => {
+    const evil = "<img src=x onerror=alert(1)> שלום";
+    const tree = tasksPanel([{ id: "tk_1", title: evil, status: "open" }, { id: "tk_2", title: "ok", status: "done" }]);
+    expectTextOnly(tree, [evil]);
   });
 });

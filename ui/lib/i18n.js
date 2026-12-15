@@ -86,6 +86,7 @@ export const EN = {
   "chat.deleteTitle": "Delete this chat?",
   "chat.deleteBody": "“{title}” leaves the history. Its requests stay in the record.",
   "chat.memoriesPanel": "Memories from this chat",
+  "chat.tasksPanel": "Tasks",
   "chat.noMemories": "No memory came from this chat.",
   "chat.secretHidden": "secret hidden ({n})",
   "chat.search": "Search",

@@ -1,3 +1,6 @@
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { test, expect } from "vitest";
 import { openDb } from "../src/db.ts";
 import { ChatStore, type Part } from "../src/chats.ts";
@@ -13,11 +16,11 @@ const text = (t: string): Part[] => [{ type: "text", text: t }];
 const msg = (chatId: string, parentId: string | null, role: "user" | "assistant", parts: Part[]) =>
   ({ chat_id: chatId, parent_id: parentId, role, parts, request_id: null, model: null, status: "done" as const });
 
-test("migrations 9 and 10 create chats, chat_messages and chat_runs", () => {
+test("migrations 9 to 11 create chats, chat_messages, chat_runs and chat_tasks", () => {
   const { db } = store();
-  expect(db.prepare("select max(version) as v from schema_version").get()).toEqual({ v: 10 });
+  expect(db.prepare("select max(version) as v from schema_version").get()).toEqual({ v: 11 });
   const names = (db.prepare("select name from sqlite_master where type = 'table' and name like 'chat%'").all() as { name: string }[]).map((r) => r.name).sort();
-  expect(names).toEqual(["chat_messages", "chat_runs", "chats"]);
+  expect(names).toEqual(["chat_messages", "chat_runs", "chat_tasks", "chats"]);
 });
 
 test("add masks text parts, counts them, and leaves image parts untouched", () => {
@@ -172,4 +175,37 @@ test("view: the newest branch as text, no deleted chat, cut at maxChars", () => 
   expect(chats.view("chat-0001", 1000)).toBeUndefined();
   expect(chats.view("nope", 1000)).toBeUndefined();
   expect(a2.id).toBeTruthy();
+});
+
+test("a file at schema 10 migrates to 11 and keeps its chats", () => {
+  const dir = mkdtempSync(join(tmpdir(), "commons-mig-"));
+  const file = join(dir, "c.db");
+  const old = openDb(file);
+  old.exec("drop table chat_tasks; delete from schema_version where version = 11");
+  new ChatStore(old, (t) => redactCount(t)).ensure("chat-0001", "cv_1", "m", at(0));
+  old.close();
+  const db = openDb(file);
+  expect(db.prepare("select max(version) as v from schema_version").get()).toEqual({ v: 11 });
+  expect(new ChatStore(db, (t) => redactCount(t)).open("chat-0001")).toBeTruthy();
+  expect(db.prepare("select count(*) as n from chat_tasks").get()).toEqual({ n: 0 });
+});
+
+test("tasks: masked titles, other chats and deleted chats are not found, the 101st task is refused, Hebrew round-trips", () => {
+  const { chats } = store();
+  chats.ensure("chat-0001", "cv_1", "m", at(0));
+  chats.ensure("chat-0002", "cv_2", "m", at(0));
+  const [a] = chats.addTasks("chat-0001", ["לקנות חלב", "key sk-ant-api03-" + "a".repeat(40)], at(1));
+  expect(a).toMatchObject({ title: "לקנות חלב", status: "open" });
+  expect(chats.tasks("chat-0001")[1]!.title).not.toContain("sk-ant-api03-aaaa");
+  expect(chats.setTask("chat-0002", a!.id, { status: "done" }, at(2))).toBeUndefined(); // another chat's id
+  expect(chats.setTask("chat-0001", "tk_nope", { status: "done" }, at(2))).toBeUndefined();
+  expect(chats.setTask("chat-0001", a!.id, { status: "done" }, at(2))).toEqual({ id: a!.id, title: "לקנות חלב", status: "done" });
+  expect(chats.setTask("chat-0001", a!.id, { title: "חלב ולחם" }, at(3))).toMatchObject({ title: "חלב ולחם", status: "done" });
+  chats.addTasks("chat-0001", Array.from({ length: 98 }, (_, i) => `t${i}`), at(4));
+  expect(() => chats.addTasks("chat-0001", ["one too many"], at(5))).toThrow(/at most 100/);
+  expect(chats.tasks("chat-0001")).toHaveLength(100);
+  chats.remove("chat-0001", at(6));
+  expect(chats.tasks("chat-0001")).toEqual([]);
+  expect(chats.setTask("chat-0001", a!.id, { status: "open" }, at(7))).toBeUndefined();
+  expect(() => chats.addTasks("chat-0001", ["x"], at(7))).toThrow(/not found/);
 });

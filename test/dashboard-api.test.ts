@@ -667,8 +667,10 @@ test("GET chats/:id returns the tree; a deleted chat is 404", async () => {
   const s = chatStore(c.db);
   s.ensure("chat-0001", "cv_1", "m", "2026-12-14T10:00:01.000Z");
   const u = s.add({ chat_id: "chat-0001", parent_id: null, role: "user", parts: [{ type: "text", text: "hi" }], request_id: null, model: null, status: "done" }, "2026-12-14T10:00:02.000Z");
+  s.addTasks("chat-0001", ["משימה", "task"], "2026-12-14T10:00:02.500Z");
   const r = await c.api("/chats/chat-0001");
   expect(r.status).toBe(200);
+  expect(r.body.tasks).toEqual([expect.objectContaining({ title: "משימה", status: "open" }), expect.objectContaining({ title: "task" })]);
   expect(r.body.chat).toMatchObject({ id: "chat-0001", conversation_id: "cv_1" });
   expect(r.body.messages).toEqual([{ ...u, parts: [{ type: "text", text: "hi" }] }]);
   s.remove("chat-0001", "2026-12-14T10:00:03.000Z");

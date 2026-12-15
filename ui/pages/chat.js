@@ -36,6 +36,7 @@ const thread = {
   /** @type {Map<string, Reply>} the footer facts of replies streamed in this tab, by stored message id */ facts: new Map(),
   /** @type {{ id: string, text: string } | null} the user message being edited */ editing: null,
   /** @type {{ id: string, title: string }[]} the memories saved from this chat */ mems: [],
+  /** @type {{ id: string, title: string, status: string }[]} the tasks the model keeps for this chat */ tasks: [],
   /** @type {ImagePart[]} the images of the message being written */ images: [],
   /** @type {string} why the last picked or pasted file was refused */ imageError: "",
   /** @type {import("../lib/chat/view.js").Run | null} the chat's newest @read run */ run: null,
@@ -70,7 +71,7 @@ function resetTo(id) {
   if (thread.poll) clearTimeout(thread.poll);
   thread.poll = null;
   thread.run = null;
-  Object.assign(thread, { chatId: id, conversationId: "", stored: [], leaf: null, pending: null, facts: new Map(), mems: [], editing: null, flag: null, loading: false, loadError: null, ctrl: null });
+  Object.assign(thread, { chatId: id, conversationId: "", stored: [], leaf: null, pending: null, facts: new Map(), mems: [], tasks: [], editing: null, flag: null, loading: false, loadError: null, ctrl: null });
   if (id === null) Object.assign(thread, { draft: "", images: [], imageError: "" });
   caches.clear();
 }
@@ -90,6 +91,7 @@ async function refresh(chatId) {
     Object.assign(thread, { conversationId: b.chat.conversation_id, stored: b.messages, pending: null });
     thread.leaf = leafFrom(b.messages, thread.leaf);
     thread.run = b.run ?? null;
+    thread.tasks = Array.isArray(b.tasks) ? b.tasks : [];
     if (thread.poll) clearTimeout(thread.poll);
     thread.poll = null;
     if (thread.run?.status === "running") {
@@ -187,6 +189,12 @@ async function addImages(files) {
     else thread.images = [...thread.images, r];
   }
   notify();
+}
+
+/** The task list the model keeps for this chat, read only; text children only. @param {{ id: string, title: string, status: string }[]} tasks */
+export function tasksPanel(tasks) {
+  if (!tasks.length) return null;
+  return html`<details class="mem-panel" open><summary>${t("chat.tasksPanel")} (${tasks.filter((x) => x.status === "done").length}/${tasks.length})</summary><ul class="task-list">${tasks.map((x) => html`<li key=${x.id} dir="auto"><span aria-hidden="true">${x.status === "done" ? "☑" : "☐"}</span> <span class=${x.status === "done" ? "task-done" : ""}>${x.title}</span></li>`)}</ul></details>`;
 }
 
 /** Sends the answer to the question the reply is waiting on; the question stays until the reply goes on. @param {string} askId @param {string} text */
@@ -506,6 +514,7 @@ export class Chat extends Component {
         ${thread.loading ? html`<p class="muted">${t("chat.loading")}</p>` : null}
         ${shown.length ? threadView(shown) : thread.loading || thread.loadError ? null : html`<p class="empty">${t("chat.start")}</p>`}
       </div>
+      ${tasksPanel(thread.tasks)}
       ${thread.mems.length
         ? html`<details class="mem-panel"><summary>${t("chat.memoriesPanel")} (${thread.mems.length})</summary><ul>${thread.mems.map((m) => html`<li key=${m.id}><a href=${link("memories", m.id)} dir="auto">${m.title}</a></li>`)}</ul></details>`
         : null}

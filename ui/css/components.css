@@ -97,6 +97,8 @@
 .ask-card { border: 1px solid var(--c-line); border-radius: var(--r-2, 6px); padding: var(--sp-3); margin-block-end: var(--sp-2); }
 .ask-options { display: flex; flex-wrap: wrap; gap: var(--sp-2); margin-block-end: var(--sp-2); }
 .ask-input { inline-size: 100%; }
+.task-list { list-style: none; padding-inline-start: 0; }
+.task-done { text-decoration: line-through; color: var(--c-muted, inherit); }
 .tool-sources { margin-block: 0; padding-inline-start: var(--sp-5); }
 .tools-picker { position: relative; }
 .tools-picker summary { cursor: pointer; list-style: none; padding: var(--sp-1) var(--sp-2); }

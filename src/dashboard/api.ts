@@ -219,7 +219,10 @@ export function readRoutes(deps: DashboardDeps): Route[] {
     get("/baselines", () => ({ items: listBaselines(resolve(deps.config.measure.baselines_dir)) })),
     // Commons App Stage 2 (G3): the chat list and one chat's message tree; a deleted chat is never listed or opened
     get("/chats", (_, query) => chats().list(parse(z.object({ q: text, cursor: z.string().max(200).optional(), limit }), query))),
-    get("/chats/:id", ({ id }) => found(chats().open(id!, new Date().toISOString(), deps.config.routing.read_agent_timeout_s ?? 900) ?? null, `chat ${id}`)),
+    get("/chats/:id", ({ id }) => {
+      const opened = found(chats().open(id!, new Date().toISOString(), deps.config.routing.read_agent_timeout_s ?? 900) ?? null, `chat ${id}`);
+      return { ...opened, tasks: chats().tasks(id!) };
+    }),
     get("/chat/tools", () => toolsState({ config: deps.config, chats: chats(), ...(deps.tools ? { tools: deps.tools } : {}) })), // what the app chat's Tools picker offers (G4); main thread: it holds the mounted tools
     get("/app", () => appProfileState(deps.config)), // the Commons App profile's state for Settings and the chat warning (§10a); never a token
     get("/baselines/:name", ({ name }) => {
