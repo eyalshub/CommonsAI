@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import { parse } from "yaml";
 import { z } from "zod";
 
@@ -599,6 +599,7 @@ export function loadConfig(
   try {
     text = readFileSync(path, "utf8");
   } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === "ENOENT") throw new ConfigError(`no ${basename(path)} in ${dirname(resolve(path))}: run \`npx commons init\``);
     throw new ConfigError(`${path}: ${(e as Error).message}`);
   }
   let raw: unknown;

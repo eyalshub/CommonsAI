@@ -392,3 +392,9 @@ test("routing.jev: probabilities outside [0,1] and timeout_ms under 100 are reje
 test("ownSecrets includes routing.jev.key", () => {
   expect(ownSecrets(loadConfig(write(base + jevYaml), { A: "k", TYPESAFE_API_KEY: "k-test-jev-0001" }))).toContain("k-test-jev-0001");
 });
+
+test("a missing config file says to run init, not ENOENT", () => {
+  const path = join(dir, "absent", "commons.yaml");
+  expect(() => loadConfig(path, {})).toThrow(/^no commons\.yaml in .*absent: run `npx commons init`$/);
+  expect(() => loadConfig(path, {})).not.toThrow(/ENOENT/);
+});

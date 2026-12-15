@@ -1,6 +1,6 @@
 import { test, expect, vi } from "vitest";
 vi.setConfig({ testTimeout: 30_000 }); // each test spawns node, which can take several seconds on a busy Windows box
-import { execFileSync, spawn, type SpawnSyncReturns } from "node:child_process";
+import { execFileSync, spawn, spawnSync, type SpawnSyncReturns } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer as createHttpServer } from "node:http";
 import { createServer as createNetServer, type AddressInfo } from "node:net";
@@ -958,4 +958,39 @@ test("cli: baseline diff prints one row per metric and exits 0", () => {
   expect(lines).toHaveLength(1 + 26);
   expect(lines.find((l) => l.startsWith("agent_spend_usd "))).toMatch(/(better|worse|same|n\/a)$/);
   expect(run(dir, "baseline", "diff", a).status).toBe(2);
+});
+
+test("cli: serve with no commons.yaml says to run init", () => {
+  const r = run(tmp(), "serve");
+  expect(r.status).toBe(1);
+  expect(r.stderr).toMatch(/no commons\.yaml in .*: run `npx commons init`/);
+  expect(r.stderr).not.toMatch(/ENOENT/);
+});
+
+test("cli: --port overrides the yaml's port and a bad value is refused", async () => {
+  const dir = tmp();
+  configWith(dir); // port: 0 in the yaml
+  for (const bad of ["0", "70000", "abc", "80.5"]) {
+    const r = run(dir, "serve", "--port", bad);
+    expect(r.status).toBe(1);
+    expect(r.stderr).toMatch(/--port: .* is not a port/);
+  }
+  const free = await new Promise<number>((res) => { const s = createNetServer().listen(0, "127.0.0.1", () => { const p = (s.address() as AddressInfo).port; s.close(() => res(p)); }); });
+  const child = spawn("node", [cli, "serve", "--port", String(free)], { cwd: dir, env, stdio: ["ignore", "pipe", "pipe"] });
+  try {
+    const out = await new Promise<string>((resolve, reject) => {
+      let buf = "";
+      child.stdout.on("data", (d) => { buf += d; if (buf.includes("listening")) resolve(buf); });
+      child.on("exit", () => reject(new Error(`serve exited: ${buf}`)));
+    });
+    expect(out).toContain(`listening on http://localhost:${free}`);
+  } finally {
+    child.kill();
+  }
+});
+
+test("cli: init warns when no provider key is in the environment", () => {
+  const r = spawnSync("node", [cli, "init"], { cwd: tmp(), env, encoding: "utf8" }); // run() drops stderr on exit 0
+  expect(r.status).toBe(0);
+  expect(r.stderr).toMatch(/no provider key found in the environment: only Ollama is configured/);
 });

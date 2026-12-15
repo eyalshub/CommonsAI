@@ -45,16 +45,21 @@ Commons runs on your machine, between your chat UIs and agents and the model pro
 
 Requires Node ≥ 22.18, which runs TypeScript directly: there is no build step.
 
+| What you need | |
+|---|---|
+| **Required** | Node ≥ 22.18, npm, and one provider key (OpenRouter, Anthropic or OpenAI) |
+| **Optional** | Docker with SearXNG, the extractor and voice (`deploy/chat-uis/`); the `:8890` reach service; Ollama for local models; the Windows-only scripts (`serve` at logon, the launcher, the shortcuts) |
+
 ```bash
 git clone https://github.com/eyalshub/commons-.git commons && cd commons
 npm install
 
-export OPENROUTER_API_KEY=...    # or ANTHROPIC_API_KEY / OPENAI_API_KEY
+export OPENROUTER_API_KEY=...    # or ANTHROPIC_API_KEY / OPENAI_API_KEY: export it first, then init
 npx commons init                 # writes commons.yaml from the example; never overwrites
-npx commons serve                # http://localhost:4000, loopback only
+npx commons serve                # http://localhost:4000, loopback only; --port 4100 or `port:` in commons.yaml to change it
 ```
 
-`serve` stops before opening the port if a referenced key is missing, names the variable, and prints the base URLs to set in your clients. Then:
+`init` only configures the providers whose key is in the environment, and warns if there is none. `serve` stops before opening the port if a referenced key is missing, names the variable, and prints the base URLs to set in your clients. On startup it fetches the model list from each provider that has `discover: true` (OpenRouter in the example), so it makes that one call before you send anything. Then:
 
 ```bash
 npx commons cost --last          # what the last conversation cost, request by request
@@ -221,7 +226,7 @@ Both chat UIs share the project `personal`, so a memory learned in one is seen i
 
 ## Configuration
 
-One file, `commons.yaml`, written by `init`. [`commons.example.yaml`](commons.example.yaml) documents every option. Keys are referenced as `$NAME` and read from the environment: they never reach the database, the logs or the dashboard. Each model has a provider, a price in USD per million tokens and a tier (`fast`, `balanced`, `code`, `deep`); Commons never guesses a tier from a name.
+One file, `commons.yaml`, written by `init`. `port:` sets the port (default 4000) and `serve --port <n>` overrides it. [`commons.example.yaml`](commons.example.yaml) documents every option. Keys are referenced as `$NAME` and read from the environment: they never reach the database, the logs or the dashboard. Each model has a provider, a price in USD per million tokens and a tier (`fast`, `balanced`, `code`, `deep`); Commons never guesses a tier from a name.
 
 ```yaml
 providers:

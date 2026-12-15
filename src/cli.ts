@@ -52,7 +52,7 @@ const tryOpenCookbook = (db: string, maxChars: number) => {
   }
 };
 
-const USAGE = `usage: commons init | serve [--config path] | dashboard [--config path] | cost [<conversation> | --last] [--input N --output N --cache-read N --cache-write N] | check
+const USAGE = `usage: commons init | serve [--config path] [--port n] | dashboard [--config path] | cost [<conversation> | --last] [--input N --output N --cache-read N --cache-write N] | check
        commons memory list [--project P | --global | --unassigned] [--state active|scheduled|superseded] | show <id> | search <query> [--project P]
        commons memory add --kind fact|preference|procedure|contact --title T --content C (--project P | --global) [--from YYYY-MM-DD]
        commons memory delete <id> | restore <id> | move <id> (--project P | --global)
@@ -71,6 +71,7 @@ function parse() {
   allowPositionals: true,
   options: {
     config: { type: "string", default: "commons.yaml" },
+    port: { type: "string" },
     last: { type: "boolean", default: false },
     input: { type: "string" },
     output: { type: "string" },
@@ -119,7 +120,13 @@ function fail(message: string, code = 1): never {
 
 function load(opts?: { allowMissingKeys: boolean }): Config {
   try {
-    return loadConfig(flags.config, process.env, opts);
+    const config = loadConfig(flags.config, process.env, opts);
+    if (flags.port !== undefined) { // --port beats the yaml's port
+      const n = Number(flags.port);
+      if (!/^\d+$/.test(flags.port) || n < 1 || n > 65535) return fail(`--port: ${flags.port} is not a port (an integer from 1 to 65535)`);
+      config.port = n;
+    }
+    return config;
   } catch (e) {
     return fail((e as Error).message);
   }
@@ -158,6 +165,8 @@ function init(): void {
     throw e;
   }
   console.log("wrote commons.yaml (providers whose key is not in the environment are commented out)\nnext: commons serve");
+  if (!["ANTHROPIC_API_KEY", "OPENAI_API_KEY", "OPENROUTER_API_KEY"].some((v) => process.env[v]))
+    console.error("no provider key found in the environment: only Ollama is configured. Set e.g. OPENROUTER_API_KEY and run init again.");
 }
 
 function serve(): void {
