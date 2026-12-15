@@ -1990,7 +1990,7 @@ test("GET /chat/tools lists what the picker offers and whether SearXNG and the e
   const login = await fetch(`${c.base}/_commons/?t=${c.dashboard!.oneTimeToken()}`, { redirect: "manual" });
   const cookie = String(login.headers.get("set-cookie")).split(";")[0]!;
   const res = await fetch(`${c.base}/_commons/api/v1/chat/tools`, { headers: { cookie } });
-  expect(await res.json()).toEqual({ tools: [expect.objectContaining({ name: "search_web", group: "search" }), expect.objectContaining({ name: "fetch_url", group: "search" })], web: { searxng: false, extract: false } });
+  expect(await res.json()).toEqual({ tools: [expect.objectContaining({ name: "search_web", group: "search" }), expect.objectContaining({ name: "fetch_url", group: "search" }), expect.objectContaining({ name: "search_chats", group: "tools" }), expect.objectContaining({ name: "view_chat", group: "tools" })], web: { searxng: false, extract: false } });
 });
 
 // --- @read run record (Commons App Stage 3, §10a): the agent keeps working when the page closes ---

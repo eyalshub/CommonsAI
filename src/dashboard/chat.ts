@@ -158,7 +158,7 @@ export async function chatRoute(deps: DashboardDeps, req: IncomingMessage, res: 
   if (b.parent_id !== null && (!parent || parent.chat_id !== b.chat_id)) throw new ApiError(404, `message ${b.parent_id} not found in this chat`);
   if (!b.parts && parent?.role !== "user") throw new ApiError(400, "parent_id: regenerate needs the user message's id");
   if (b.parts && parent?.role === "user") throw new ApiError(400, "parent_id: a new message follows a reply, or starts a branch with null");
-  const registry = chatTools({ config: deps.config, ...(deps.tools ? { tools: deps.tools } : {}) });
+  const registry = chatTools({ config: deps.config, chats, ...(deps.tools ? { tools: deps.tools } : {}) });
   const unknown = b.tools.find((n) => !registry.some((t) => t.name === n));
   if (unknown !== undefined) throw new ApiError(400, `tools: unknown tool ${unknown}`);
   const messages = threadMessages(parent ? chats.branch(parent.id) : [], b.parts);
@@ -272,6 +272,7 @@ export async function chatRoute(deps: DashboardDeps, req: IncomingMessage, res: 
       tools,
       maxRounds: deps.config.routing.max_tool_rounds ?? 6,
       client: matched.name,
+      chatId: b.chat_id,
       signal: left.signal,
       mask: (t) => deps.store.mask(t),
       round,

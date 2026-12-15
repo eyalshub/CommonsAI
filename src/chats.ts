@@ -79,6 +79,53 @@ export class ChatStore {
     return { chat, messages: rows.map(toMessage), run: this.latestRun(chatId, now, runTimeoutS) };
   }
 
+  /** Messages whose text contains `q` (case-folded), in live chats only, newest first; text parts only, `q` literal. */
+  searchText(q: string, limit: number): { chat_id: string; title: string | null; message_id: string; role: "user" | "assistant"; snippet: string; created_at: string }[] {
+    const needle = q.toLowerCase();
+    // the column holds JSON, so look for q as JSON writes it, then check the real text below (a hit inside a tool or image part does not count)
+    const like = `%${JSON.stringify(q).slice(1, -1).replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
+    const rows = this.db
+      .prepare(`select m.id, m.chat_id, c.title, m.role, m.parts_json, m.created_at from chat_messages m join chats c on c.id = m.chat_id
+        where c.deleted_at is null and m.parts_json like ? escape '\\' order by m.created_at desc, m.rowid desc`) // shortcut: scans parts_json; upgrade to FTS past ~10k messages
+      .iterate(like) as Iterable<{ id: string; chat_id: string; title: string | null; role: "user" | "assistant"; parts_json: string; created_at: string }>;
+    const out: ReturnType<ChatStore["searchText"]> = [];
+    for (const r of rows) {
+      for (const p of JSON.parse(r.parts_json) as Part[]) {
+        if (p.type !== "text") continue;
+        const at = p.text.toLowerCase().indexOf(needle);
+        if (at < 0) continue;
+        const from = Math.max(0, at - 80);
+        const to = Math.min(p.text.length, at + needle.length + 120);
+        out.push({ chat_id: r.chat_id, title: r.title, message_id: r.id, role: r.role, snippet: `${from > 0 ? "…" : ""}${p.text.slice(from, to)}${to < p.text.length ? "…" : ""}`, created_at: r.created_at });
+        break;
+      }
+      if (out.length >= limit) break;
+    }
+    return out;
+  }
+
+  /** The newest branch of a live chat as plain text (images and tool parts left out), oldest first, cut to `maxChars` in all; undefined when unknown or deleted. */
+  view(chatId: string, maxChars: number): { title: string | null; messages: { role: string; text: string; created_at: string }[]; truncated: boolean } | undefined {
+    const chat = this.db.prepare("select title from chats where id = ? and deleted_at is null").get(chatId) as { title: string | null } | undefined;
+    if (!chat) return undefined;
+    const leaf = this.db.prepare("select id from chat_messages where chat_id = ? order by created_at desc, rowid desc limit 1").get(chatId) as { id: string } | undefined;
+    const messages: { role: string; text: string; created_at: string }[] = [];
+    let left = maxChars;
+    let truncated = false;
+    for (const m of leaf ? this.branch(leaf.id) : []) {
+      const text = m.parts.filter((p): p is Extract<Part, { type: "text" }> => p.type === "text").map((p) => p.text).join("\n");
+      if (!text) continue;
+      if (text.length > left) {
+        if (left > 0) messages.push({ role: m.role, text: text.slice(0, left), created_at: m.created_at });
+        truncated = true;
+        break;
+      }
+      messages.push({ role: m.role, text, created_at: m.created_at });
+      left -= text.length;
+    }
+    return { title: chat.title, messages, truncated };
+  }
+
   /** Newest `updated_at` first; `q` matches title substrings literally; the cursor is `updated_at|id` of the last row. */
   list(p: { q?: string; cursor?: string; limit: number }): { items: ChatRow[]; next_cursor: string | null } {
     const where = ["deleted_at is null"];

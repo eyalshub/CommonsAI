@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { ChatStore } from "./chats.ts";
 import type { Config } from "./config.ts";
 import { ApiError, parse } from "./dashboard/api.ts";
 import { isMounted, openapiDocument, SCHEMAS, type Tool, type Tools } from "./tools/server.ts";
@@ -8,7 +9,7 @@ import { fetchUrl, searchWeb, type WebDeps } from "./tools/web/web.ts";
 /** The tools a user may turn on in the app chat (G4): the two web tools and the mounted `/tools` families, one list the loop and the picker share. */
 export type Source = { n: number; url: string; title: string };
 export type ToolOutcome = { ok: boolean; text: string; summary: string; sources?: Source[] };
-export type ToolCtx = { signal: AbortSignal; client: string; nextSource(): number };
+export type ToolCtx = { signal: AbortSignal; client: string; chatId: string; nextSource(): number };
 export type ChatTool = {
   name: string;
   description: string;
@@ -16,7 +17,7 @@ export type ChatTool = {
   group: "search" | "tools";
   run(args: Record<string, unknown>, ctx: ToolCtx): Promise<ToolOutcome>;
 };
-export type ChatToolDeps = { config: Config; tools?: Tools; web?: WebDeps & { lookup?: Lookup } };
+export type ChatToolDeps = { config: Config; tools?: Tools; web?: WebDeps & { lookup?: Lookup }; chats?: ChatStore };
 
 const SUMMARY_MAX = 300;
 const WEB_SCHEMAS = {
@@ -27,6 +28,16 @@ const WEB_PARAMETERS = {
   search_web: { type: "object", properties: { query: { type: "string", maxLength: 300, description: "What to search for." }, limit: { type: "integer", minimum: 1, maximum: 10, description: "How many results (default 8)." } }, required: ["query"], additionalProperties: false },
   fetch_url: { type: "object", properties: { url: { type: "string", maxLength: 2048, description: "An http(s) page URL on the public internet." } }, required: ["url"], additionalProperties: false },
 };
+const CHAT_SCHEMAS = {
+  search_chats: z.object({ query: z.string().min(1).max(200), limit: z.number().int().min(1).max(20).default(8) }).strict(),
+  view_chat: z.object({ chat_id: z.string().min(1).max(64) }).strict(),
+};
+const CHAT_PARAMETERS = {
+  search_chats: { type: "object", properties: { query: { type: "string", maxLength: 200, description: "Text to look for in the messages." }, limit: { type: "integer", minimum: 1, maximum: 20, description: "How many messages (default 8)." } }, required: ["query"], additionalProperties: false },
+  view_chat: { type: "object", properties: { chat_id: { type: "string", maxLength: 64, description: "A chat_id from search_chats." } }, required: ["chat_id"], additionalProperties: false },
+};
+/** The most characters of one chat view_chat returns. */
+const VIEW_CHARS = 8000;
 const cut = (s: string, n: number) => (s.length > n ? `${s.slice(0, n)}…` : s);
 const failure = (message: string): ToolOutcome => ({ ok: false, text: `Error: ${message}`, summary: cut(message, SUMMARY_MAX) });
 
@@ -77,6 +88,41 @@ export function chatTools(deps: ChatToolDeps): ChatTool[] {
         } catch (e) {
           return failure((e as Error).message);
         }
+      },
+    });
+  }
+  const chats = deps.chats;
+  if (chats) {
+    out.push({
+      name: "search_chats",
+      description: "Search the messages of past chats in this app (Open WebUI chats are not here). Returns chat_id, title, who wrote it and a snippet.",
+      parameters: CHAT_PARAMETERS.search_chats,
+      group: "tools",
+      async run(args) {
+        let a;
+        try {
+          a = parse(CHAT_SCHEMAS.search_chats, args);
+        } catch (e) {
+          return failure((e as Error).message);
+        }
+        const hits = chats.searchText(a.query, a.limit);
+        return { ok: true, text: hits.length ? JSON.stringify(hits) : "No messages found.", summary: `${hits.length} messages found` };
+      },
+    });
+    out.push({
+      name: "view_chat",
+      description: "Read one past chat of this app as text, by chat_id (from search_chats).",
+      parameters: CHAT_PARAMETERS.view_chat,
+      group: "tools",
+      async run(args) {
+        let a;
+        try {
+          a = parse(CHAT_SCHEMAS.view_chat, args);
+        } catch (e) {
+          return failure((e as Error).message);
+        }
+        const v = chats.view(a.chat_id, VIEW_CHARS);
+        return v ? { ok: true, text: JSON.stringify(v), summary: cut(`read "${v.title ?? a.chat_id}"`, SUMMARY_MAX) } : failure("chat not found");
       },
     });
   }

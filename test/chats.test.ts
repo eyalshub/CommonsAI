@@ -139,3 +139,37 @@ test("discardRun takes back a refused run, its user message, and a chat left emp
   expect(chats.open("chat-0002")!.messages).toHaveLength(1);
   expect(chats.open("chat-0002")!.run).toBeNull();
 });
+
+test("searchText: literal match, live chats only, text parts only, newest first, Hebrew", () => {
+  const { chats } = store();
+  chats.ensure("chat-0001", "cv_1", "m", at(0));
+  chats.ensure("chat-0002", "cv_2", "m", at(0));
+  chats.ensure("chat-0003", "cv_3", "m", at(0));
+  chats.add(msg("chat-0001", null, "user", text("it was 50% off")), at(1));
+  chats.add(msg("chat-0001", null, "user", text("it was 5000 off")), at(2));
+  chats.add(msg("chat-0002", null, "user", text("שלום עולם, זה סיכום")), at(3));
+  chats.add(msg("chat-0003", null, "user", text("secret 50% plan")), at(4));
+  chats.add(msg("chat-0003", null, "assistant", [{ type: "tool", id: "t", name: "x", args: "{\"q\":\"50%\"}", ok: true, summary: "50%", ms: 1 }]), at(5));
+  chats.remove("chat-0003", at(6));
+  expect(chats.searchText("50%", 10).map((h) => h.chat_id)).toEqual(["chat-0001"]); // % is literal, the deleted chat and the tool part do not count
+  expect(chats.searchText("סיכום", 10)[0]).toMatchObject({ chat_id: "chat-0002", role: "user" });
+  expect(chats.searchText("OFF", 1)).toHaveLength(1);
+  expect(chats.searchText("OFF", 10).map((h) => h.created_at)).toEqual([at(2), at(1)]);
+  expect(chats.searchText("a\"b\\c_d", 10)).toEqual([]);
+});
+
+test("view: the newest branch as text, no deleted chat, cut at maxChars", () => {
+  const { chats } = store();
+  chats.ensure("chat-0001", "cv_1", "m", at(0));
+  const u = chats.add(msg("chat-0001", null, "user", text("question")), at(1));
+  chats.add(msg("chat-0001", u.id, "assistant", text("old answer")), at(2));
+  const a2 = chats.add(msg("chat-0001", u.id, "assistant", [...text("new answer"), { type: "image", data_url: "data:image/png;base64,AAAA" }]), at(3));
+  const v = chats.view("chat-0001", 1000)!;
+  expect(v.messages.map((m) => m.text)).toEqual(["question", "new answer"]);
+  expect(v.truncated).toBe(false);
+  expect(chats.view("chat-0001", 12)).toMatchObject({ truncated: true, messages: [{ text: "question" }, { text: "new answer".slice(0, 4) }] });
+  chats.remove("chat-0001", at(4));
+  expect(chats.view("chat-0001", 1000)).toBeUndefined();
+  expect(chats.view("nope", 1000)).toBeUndefined();
+  expect(a2.id).toBeTruthy();
+});

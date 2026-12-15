@@ -29,7 +29,7 @@ const WEB = { enabled: true, searxng_url: "http://127.0.0.1:1", extract_url: "ht
 const config = (web: Partial<typeof WEB> = {}) => ({ tools: { web: { ...WEB, ...web } } }) as unknown as Config;
 const ctx = (): ToolCtx => {
   let n = 0;
-  return { signal: new AbortController().signal, client: "app", nextSource: () => ++n };
+  return { signal: new AbortController().signal, client: "app", chatId: "c1", nextSource: () => ++n };
 };
 const PUBLIC = async () => ["93.184.216.34"]; // a DNS answer for tests: no lookup leaves the machine
 
@@ -113,4 +113,25 @@ test("chatSystem: the date and time to 15 minutes in the machine zone, then the 
   expect(chatSystem({ search: false, now: new Date("2026-12-14T15:07:00Z"), tz })).toBe("Current date and time: Monday 2026-12-14 17:00 (Asia/Jerusalem).");
   expect(chatSystem({ search: true, now: new Date("2026-12-14T15:47:00Z"), tz })).toBe(`Current date and time: Monday 2026-12-14 17:45 (Asia/Jerusalem).\n\n${CITE_SYSTEM}`);
   expect(chatSystem({ search: false, now: new Date("2026-12-14T22:05:00Z"), tz })).toBe("Current date and time: Tuesday 2026-12-15 00:00 (Asia/Jerusalem).");
+});
+
+test("search_chats and view_chat exist only with a chat store, run read-only, and refuse a bad query before running", async () => {
+  const { openDb } = await import("../src/db.ts");
+  const { ChatStore } = await import("../src/chats.ts");
+  const store = new ChatStore(openDb(":memory:"), (t) => ({ text: t, count: 0 }));
+  store.ensure("chat-0001", "cv_1", "m", "2026-12-14T10:00:00.000Z");
+  store.add({ chat_id: "chat-0001", parent_id: null, role: "user", parts: [{ type: "text", text: "pasta for four" }], request_id: null, model: null, status: "done" }, "2026-12-14T10:00:01.000Z");
+  expect(chatTools({ config: config() }).map((t) => t.name)).not.toContain("search_chats");
+  const tools = chatTools({ config: config(), chats: store });
+  expect(tools.map((t) => t.name)).toEqual(expect.arrayContaining(["search_chats", "view_chat"]));
+  const search = tools.find((t) => t.name === "search_chats")!;
+  const hit = await search.run({ query: "pasta" }, ctx());
+  expect(hit).toMatchObject({ ok: true, summary: "1 messages found" });
+  expect(JSON.parse(hit.text)[0]).toMatchObject({ chat_id: "chat-0001", role: "user" });
+  expect((await search.run({ query: "x".repeat(5000) }, ctx())).ok).toBe(false);
+  const view = tools.find((t) => t.name === "view_chat")!;
+  expect((await view.run({ chat_id: "chat-0001" }, ctx())).ok).toBe(true);
+  expect(await view.run({ chat_id: "missing" }, ctx())).toMatchObject({ ok: false, text: "Error: chat not found" });
+  store.remove("chat-0001", "2026-12-14T10:01:00.000Z");
+  expect(await view.run({ chat_id: "chat-0001" }, ctx())).toMatchObject({ ok: false });
 });

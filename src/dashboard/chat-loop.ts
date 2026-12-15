@@ -70,6 +70,7 @@ export type LoopOpts = {
   tools: ChatTool[]; // the ones the user turned on, already checked against the registry
   maxRounds: number; // routing.max_tool_rounds
   client: string;
+  chatId: string; // the chat being answered
   signal: AbortSignal; // the page left
   mask(text: string): string;
   round(messages: Msg[], tools: ReturnType<typeof toolDefinitions> | null, n: number): Promise<RoundResult>;
@@ -91,7 +92,7 @@ export async function runRounds(o: LoopOpts): Promise<LoopResult> {
   let fed = 0;
   let calls = 0;
   let sources = 0;
-  const ctx = { signal: o.signal, client: o.client, nextSource: () => ++sources };
+  const ctx = { signal: o.signal, client: o.client, chatId: o.chatId, nextSource: () => ++sources };
   for (let n = 1; n <= o.maxRounds + 1; n++) {
     if (o.signal.aborted) {
       aborted = true;
