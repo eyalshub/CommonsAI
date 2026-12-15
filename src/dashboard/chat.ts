@@ -9,6 +9,7 @@ import { APP_SESSION_HEADER, appProfile } from "../profiles.ts";
 import type { AppCall, DoneFact } from "../server.ts";
 import { AUTO_ALIAS, readAgentAsked } from "../router.ts";
 import { ApiError, parse } from "./api.ts";
+import { asks, ASK_TIMEOUT_MS, withPing } from "./ask.ts";
 import { chatSystem, runRounds, ToolFrameFilter, type Refusal, type RoundResult } from "./chat-loop.ts";
 import { SECURITY, type DashboardDeps } from "./http.ts";
 import { logOf } from "./own.ts";
@@ -273,6 +274,13 @@ export async function chatRoute(deps: DashboardDeps, req: IncomingMessage, res: 
       maxRounds: deps.config.routing.max_tool_rounds ?? 6,
       client: matched.name,
       chatId: b.chat_id,
+      ask: async (question, options) => {
+        const q = deps.store.mask(question);
+        const opts = options.map((x) => deps.store.mask(x));
+        const { id, answer } = asks.open(b.chat_id, q, opts, left.signal, ASK_TIMEOUT_MS);
+        write(sseFrame("commons.ask", { id, question: q, options: opts }));
+        return withPing(answer, () => void (live() && res.write(": ping\n\n"))); // an SSE comment: no event reaches the page's reader
+      },
       signal: left.signal,
       mask: (t) => deps.store.mask(t),
       round,

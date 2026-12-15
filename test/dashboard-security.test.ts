@@ -127,6 +127,22 @@ test("a session survives a new dashboard on the same data_dir; an expired one do
   expect((await get(await restarted(c))).status).toBe(401); // unreadable: no sessions, no crash
 });
 
+test("POST chat/answer: no session 401, another Origin 403, non-JSON or an extra field 400, an unknown question 404", async () => {
+  const c = await start();
+  const cookie = await login(c);
+  const origin = `http://127.0.0.1:${c.port}`;
+  const path = "/_commons/api/v1/chat/answer";
+  const body = JSON.stringify({ chat_id: "tab_abc12345", ask_id: "ask_x", text: "B" });
+  const json = { "content-type": "application/json" };
+  expect((await call(c.port, path, { method: "POST", headers: { ...json, origin }, body })).status).toBe(401);
+  expect((await call(c.port, path, { method: "POST", headers: { ...json, cookie, origin: "http://evil.example" }, body })).status).toBe(403);
+  expect((await call(c.port, path, { method: "POST", headers: { cookie, origin }, body })).status).toBe(403);
+  expect((await call(c.port, path, { method: "POST", headers: { ...json, cookie, origin }, body: "not json" })).status).toBe(400);
+  expect((await call(c.port, path, { method: "POST", headers: { ...json, cookie, origin }, body: JSON.stringify({ chat_id: "tab_abc12345", ask_id: "ask_x", text: "B", extra: 1 }) })).status).toBe(400);
+  expect((await call(c.port, path, { method: "POST", headers: { ...json, cookie, origin }, body: JSON.stringify({ chat_id: "tab_abc12345", ask_id: "ask_x", text: "" }) })).status).toBe(400);
+  expect((await call(c.port, path, { method: "POST", headers: { ...json, cookie, origin }, body })).status).toBe(404);
+});
+
 test("the sessions file never holds the raw cookie value", async () => {
   const c = await start();
   const cookie = await login(c);

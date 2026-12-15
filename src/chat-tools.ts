@@ -9,7 +9,7 @@ import { fetchUrl, searchWeb, type WebDeps } from "./tools/web/web.ts";
 /** The tools a user may turn on in the app chat (G4): the two web tools and the mounted `/tools` families, one list the loop and the picker share. */
 export type Source = { n: number; url: string; title: string };
 export type ToolOutcome = { ok: boolean; text: string; summary: string; sources?: Source[] };
-export type ToolCtx = { signal: AbortSignal; client: string; chatId: string; nextSource(): number };
+export type ToolCtx = { signal: AbortSignal; client: string; chatId: string; nextSource(): number; ask(question: string, options: string[]): Promise<string> };
 export type ChatTool = {
   name: string;
   description: string;
@@ -31,10 +31,12 @@ const WEB_PARAMETERS = {
 const CHAT_SCHEMAS = {
   search_chats: z.object({ query: z.string().min(1).max(200), limit: z.number().int().min(1).max(20).default(8) }).strict(),
   view_chat: z.object({ chat_id: z.string().min(1).max(64) }).strict(),
+  ask_user: z.object({ question: z.string().min(1).max(500), options: z.array(z.string().min(1).max(100)).max(6).default([]) }).strict(),
 };
 const CHAT_PARAMETERS = {
   search_chats: { type: "object", properties: { query: { type: "string", maxLength: 200, description: "Text to look for in the messages." }, limit: { type: "integer", minimum: 1, maximum: 20, description: "How many messages (default 8)." } }, required: ["query"], additionalProperties: false },
   view_chat: { type: "object", properties: { chat_id: { type: "string", maxLength: 64, description: "A chat_id from search_chats." } }, required: ["chat_id"], additionalProperties: false },
+  ask_user: { type: "object", properties: { question: { type: "string", maxLength: 500, description: "One short question for the user." }, options: { type: "array", maxItems: 6, items: { type: "string", maxLength: 100 }, description: "Optional answers to offer as buttons; the user may type another." } }, required: ["question"], additionalProperties: false },
 };
 /** The most characters of one chat view_chat returns. */
 const VIEW_CHARS = 8000;
@@ -126,6 +128,22 @@ export function chatTools(deps: ChatToolDeps): ChatTool[] {
       },
     });
   }
+  out.push({
+    name: "ask_user",
+    description: "Ask the user one question and wait for the answer, when you cannot go on without it. Offer options when the answer is a choice.",
+    parameters: CHAT_PARAMETERS.ask_user,
+    group: "tools",
+    async run(args, ctx) {
+      let a;
+      try {
+        a = parse(CHAT_SCHEMAS.ask_user, args);
+      } catch (e) {
+        return failure((e as Error).message);
+      }
+      const answer = await ctx.ask(a.question, a.options); // rejects when the page left or nobody answered: the loop turns that into a tool error
+      return { ok: true, text: `The user answered: ${answer}`, summary: cut(`asked: ${a.question} → ${answer}`, SUMMARY_MAX) };
+    },
+  });
   const tools = deps.tools;
   if (tools) {
     const doc = openapiDocument("", tools.mounted) as { paths: Record<string, { post: { description?: string; summary?: string; requestBody?: { content: { "application/json": { schema: object } } } } }> };

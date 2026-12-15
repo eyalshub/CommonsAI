@@ -29,7 +29,7 @@ const WEB = { enabled: true, searxng_url: "http://127.0.0.1:1", extract_url: "ht
 const config = (web: Partial<typeof WEB> = {}) => ({ tools: { web: { ...WEB, ...web } } }) as unknown as Config;
 const ctx = (): ToolCtx => {
   let n = 0;
-  return { signal: new AbortController().signal, client: "app", chatId: "c1", nextSource: () => ++n };
+  return { signal: new AbortController().signal, client: "app", chatId: "c1", ask: async () => "yes", nextSource: () => ++n };
 };
 const PUBLIC = async () => ["93.184.216.34"]; // a DNS answer for tests: no lookup leaves the machine
 
@@ -82,15 +82,15 @@ test("search_web: SearXNG down, 500 or garbage gives ok false with a plain reaso
 });
 
 test("chatTools lists only what is enabled and mounted, with parameters equal to the OpenAPI schema; definitions are function tools", () => {
-  expect(chatTools({ config: config({ enabled: false }) })).toEqual([]);
+  expect(chatTools({ config: config({ enabled: false }) }).map((t) => t.name)).toEqual(["ask_user"]); // ask_user needs no service
   const mounted = { reach: true, cookbook: false, scrape: true };
   const callTool = vi.fn(async () => ({ status: 200, body: { ok: true, text: "x" } }));
   const tools = chatTools({ config: config(), tools: { mounted, callTool } as unknown as Tools });
-  expect(tools.map((t) => t.name)).toEqual(["search_web", "fetch_url", "reach_read", "reach_search", "reach_subtitle", "geo_scrape", "geo_compare"]);
-  expect(tools.map((t) => t.group)).toEqual(["search", "search", "tools", "tools", "tools", "tools", "tools"]);
+  expect(tools.map((t) => t.name)).toEqual(["search_web", "fetch_url", "ask_user", "reach_read", "reach_search", "reach_subtitle", "geo_scrape", "geo_compare"]);
+  expect(tools.map((t) => t.group)).toEqual(["search", "search", "tools", "tools", "tools", "tools", "tools", "tools"]);
   const doc = openapiDocument("", mounted) as { paths: Record<string, { post: { requestBody: { content: { "application/json": { schema: object } } } } }> };
-  for (const t of tools.filter((x) => x.group === "tools")) expect(t.parameters).toEqual(doc.paths[`/${t.name}`]!.post.requestBody.content["application/json"].schema);
-  expect(toolDefinitions(tools)[2]).toEqual({ type: "function", function: { name: "reach_read", description: expect.any(String), parameters: tools[2]!.parameters } });
+  for (const t of tools.filter((x) => x.group === "tools" && x.name !== "ask_user")) expect(t.parameters).toEqual(doc.paths[`/${t.name}`]!.post.requestBody.content["application/json"].schema);
+  expect(toolDefinitions(tools)[3]).toEqual({ type: "function", function: { name: "reach_read", description: expect.any(String), parameters: tools[3]!.parameters } });
 });
 
 test("a /tools call goes through callTool as via chat; a page it read becomes a numbered source; bad arguments never run the tool", async () => {
@@ -134,4 +134,75 @@ test("search_chats and view_chat exist only with a chat store, run read-only, an
   expect(await view.run({ chat_id: "missing" }, ctx())).toMatchObject({ ok: false, text: "Error: chat not found" });
   store.remove("chat-0001", "2026-12-14T10:01:00.000Z");
   expect(await view.run({ chat_id: "chat-0001" }, ctx())).toMatchObject({ ok: false });
+});
+
+// --- ask_user (parallel-plan 1, Task 4) ---
+import { AskRegistry, withPing } from "../src/dashboard/ask.ts";
+
+test("AskRegistry: one answer resolves once; a wrong chat, a wrong id and a second answer are false", async () => {
+  const reg = new AskRegistry();
+  const { id, answer } = reg.open("c1", "q", [], new AbortController().signal, 60_000);
+  expect(reg.answer("c2", id, "x")).toBe(false);
+  expect(reg.answer("c1", "ask_nope", "x")).toBe(false);
+  expect(reg.answer("c1", id, "שלום")).toBe(true);
+  await expect(answer).resolves.toBe("שלום");
+  expect(reg.answer("c1", id, "again")).toBe(false);
+  expect(() => reg.open("c1", "q2", [], new AbortController().signal, 60_000)).not.toThrow(); // the slot is free again
+});
+
+test("AskRegistry: a second open on the same chat throws; abort and timeout reject and clear the timer and the slot", async () => {
+  vi.useFakeTimers();
+  try {
+    const reg = new AskRegistry();
+    const ac = new AbortController();
+    const a = reg.open("c1", "q", [], ac.signal, 60_000);
+    expect(() => reg.open("c1", "q", [], new AbortController().signal, 60_000)).toThrow("a question is already open");
+    const gone = expect(a.answer).rejects.toThrow("no answer: the page left");
+    ac.abort();
+    await gone;
+    expect(vi.getTimerCount()).toBe(0);
+    expect(reg.answer("c1", a.id, "late")).toBe(false);
+    const t = reg.open("c1", "q", [], new AbortController().signal, 120_000);
+    const late = expect(t.answer).rejects.toThrow("no answer within 2 minutes");
+    await vi.advanceTimersByTimeAsync(120_000);
+    await late;
+    expect(vi.getTimerCount()).toBe(0);
+    expect(reg.answer("c1", t.id, "after the timeout")).toBe(false);
+    const pre = new AbortController();
+    pre.abort();
+    await expect(reg.open("c1", "q", [], pre.signal, 60_000).answer).rejects.toThrow("the page left"); // aborted before the open: no slot left behind
+    expect(() => reg.open("c1", "q", [], new AbortController().signal, 60_000)).not.toThrow();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test("withPing: a comment at 20 s and 40 s while pending, nothing after it settles", async () => {
+  vi.useFakeTimers();
+  try {
+    let settle!: (v: string) => void;
+    const ping = vi.fn();
+    const p = withPing(new Promise<string>((r) => (settle = r)), ping);
+    await vi.advanceTimersByTimeAsync(40_000);
+    expect(ping).toHaveBeenCalledTimes(2);
+    settle("ok");
+    await expect(p).resolves.toBe("ok");
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(ping).toHaveBeenCalledTimes(2);
+    expect(vi.getTimerCount()).toBe(0);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test("ask_user: the answer is the tool result, the summary names question and answer; a bad question never asks", async () => {
+  const tool = chatTools({ config: config() }).find((t) => t.name === "ask_user")!;
+  expect(tool.group).toBe("tools");
+  const asked: [string, string[]][] = [];
+  const c = { ...ctx(), ask: async (q: string, o: string[]) => (asked.push([q, o]), "השני") };
+  const out = await tool.run({ question: "הראשון או השני?", options: ["הראשון", "השני"] }, c);
+  expect(out).toEqual({ ok: true, text: "The user answered: השני", summary: "asked: הראשון או השני? → השני" });
+  expect(asked).toEqual([["הראשון או השני?", ["הראשון", "השני"]]]);
+  for (const bad of [{}, { question: "" }, { question: "q".repeat(501) }, { question: "q", options: Array(7).fill("a") }, { question: "q", extra: 1 }]) expect((await tool.run(bad, c)).ok).toBe(false);
+  expect(asked).toHaveLength(1);
 });

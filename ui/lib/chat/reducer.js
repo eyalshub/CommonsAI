@@ -4,10 +4,11 @@
 /** @typedef {{ type: "text", text: string } | { type: "reasoning", text: string } | { type: "error", code: string, message: string }} Part */
 /** @typedef {{ n: number, url: string, title: string }} Source */
 /** @typedef {{ id: string, name: string, status: "running" | "ok" | "error", args?: string, summary?: string, ms?: number, sources?: Source[] }} ToolCall */
-/** @typedef {{ status: "streaming" | "done" | "error" | "stopped", parts: Part[], route: any, memory: any, done: any, tools: ToolCall[], sources: Source[] }} Reply */
+/** @typedef {{ id: string, question: string, options: string[] }} Ask an ask_user question the reply is waiting on */
+/** @typedef {{ status: "streaming" | "done" | "error" | "stopped", parts: Part[], route: any, memory: any, done: any, tools: ToolCall[], sources: Source[], ask: Ask | null }} Reply */
 
 /** @returns {Reply} */
-export const emptyReply = () => ({ status: "streaming", parts: [], route: null, memory: null, done: null, tools: [], sources: [] });
+export const emptyReply = () => ({ status: "streaming", parts: [], route: null, memory: null, done: null, tools: [], sources: [], ask: null });
 
 /** `commons.tool` events by call id; every source of every call, by its number. @param {Reply} r @param {any} d @returns {Reply} */
 function withTool(r, d) {
@@ -37,13 +38,14 @@ export function reduceReply(r, ev) {
   if (!d || typeof d !== "object") return r;
   if (ev.event === "commons.route") return { ...r, route: d };
   if (ev.event === "commons.memory") return { ...r, memory: d };
-  if (ev.event === "commons.tool") return withTool(r, d);
+  if (ev.event === "commons.tool") return d.status === "ok" || d.status === "error" ? { ...withTool(r, d), ask: null } : withTool(r, d); // a tool that finished ends its question
+  if (ev.event === "commons.ask") return typeof d.id === "string" && typeof d.question === "string" ? { ...r, ask: { id: d.id, question: d.question, options: Array.isArray(d.options) ? d.options.filter((/** @type {any} */ o) => typeof o === "string") : [] } } : r;
   if (ev.event === "commons.done") {
-    if (!d.error) return { ...r, done: d, status: "done" };
+    if (!d.error) return { ...r, ask: null, done: d, status: "done" };
     const e = d.error; // an object { code?, message? } or a bare string
     const code = String((typeof e === "object" ? e.code : null) ?? "error");
     const message = typeof e === "string" ? e : String(e.message ?? e.code ?? "error");
-    return { ...r, done: d, status: "error", parts: [...r.parts, { type: "error", code, message }] };
+    return { ...r, ask: null, done: d, status: "error", parts: [...r.parts, { type: "error", code, message }] };
   }
   if (ev.event) return r;
   const delta = d.choices?.[0]?.delta;
@@ -56,8 +58,8 @@ export function reduceReply(r, ev) {
 }
 
 /** @param {Reply} r @returns {Reply} */
-export const stopReply = (r) => (r.status === "done" || r.status === "error" ? r : { ...r, status: "stopped" });
+export const stopReply = (r) => (r.status === "done" || r.status === "error" ? r : { ...r, ask: null, status: "stopped" });
 
 /** A read that broke before `commons.done`; a reply already done or failed is kept as it is. @param {Reply} r @param {string} message @param {string} [code] the HTTP status when there was one @returns {Reply} */
 export const failReply = (r, message, code = "client") =>
-  r.status === "done" || r.status === "error" ? r : { ...r, status: "error", parts: [...r.parts, { type: "error", code, message }] };
+  r.status === "done" || r.status === "error" ? r : { ...r, ask: null, status: "error", parts: [...r.parts, { type: "error", code, message }] };

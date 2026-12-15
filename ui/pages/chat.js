@@ -41,6 +41,8 @@ const thread = {
   /** @type {import("../lib/chat/view.js").Run | null} the chat's newest @read run */ run: null,
   /** @type {ReturnType<typeof setTimeout> | null} the next read while an agent works */ poll: null,
   /** @type {{ requestId: string, label: string, note: string, busy: boolean, error: string } | null} the Flag dialog */ flag: null,
+  /** @type {Map<string, string>} the answers sent to ask_user questions, by question id */ answered: new Map(),
+  /** @type {string} the answer being typed */ askDraft: "",
   loading: false,
   /** @type {string | null} */ loadError: null,
   model: "commons-auto",
@@ -187,6 +189,39 @@ async function addImages(files) {
   notify();
 }
 
+/** Sends the answer to the question the reply is waiting on; the question stays until the reply goes on. @param {string} askId @param {string} text */
+async function answerAsk(askId, text) {
+  const chatId = thread.chatId;
+  const value = text.trim();
+  if (!chatId || !value || thread.answered.has(askId)) return;
+  thread.answered.set(askId, value);
+  thread.askDraft = "";
+  notify();
+  try {
+    await post("chat/answer", { chat_id: chatId, ask_id: askId, text: value });
+  } catch (e) {
+    thread.answered.delete(askId); // the question may have timed out or the reply ended: let the user see it and try again
+    notify(/** @type {Error} */ (e).message);
+  }
+}
+
+/** The question the model asked with ask_user: text only, one button per option, a box for another answer. @param {import("../lib/chat/reducer.js").Ask | null | undefined} ask */
+function askCard(ask) {
+  if (!ask) return null;
+  const sent = thread.answered.get(ask.id);
+  return html`<div class="ask-card" role="group" aria-label=${t("chat.ask.title")}>
+    <p class="muted">${t("chat.ask.title")}</p>
+    <p dir="auto" class="ask-question">${ask.question}</p>
+    ${sent !== undefined
+      ? html`<p class="muted">${t("chat.ask.sent")} <span dir="auto">${sent}</span></p>`
+      : html`<div class="ask-options">${ask.options.map((o) => html`<button key=${o} type="button" class="btn" dir="auto" onClick=${() => void answerAsk(ask.id, o)}>${o}</button>`)}</div>
+        <input type="text" dir="auto" class="ask-input" maxlength="4000" aria-label=${t("chat.ask.placeholder")} placeholder=${t("chat.ask.placeholder")} value=${thread.askDraft}
+          onInput=${(/** @type {any} */ e) => { thread.askDraft = e.currentTarget.value; }}
+          onKeyDown=${(/** @type {any} */ e) => { if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); void answerAsk(ask.id, thread.askDraft); } }} />
+        <button type="button" class="btn" onClick=${() => void answerAsk(ask.id, thread.askDraft)}>${t("chat.ask.send")}</button>`}
+  </div>`;
+}
+
 /** Saves the Flag dialog as an annotation on the reply's request. */
 async function saveFlag() {
   const f = thread.flag;
@@ -253,6 +288,7 @@ function replyView(m) {
   const hasError = r.parts.some((p) => p.type === "error");
   return html`<article key=${m.id} class="msg msg-reply" dir="auto" aria-label=${t("chat.assistant")} aria-busy=${String(streaming)}>
     ${toolCards(r.tools ?? [])}
+    ${askCard(r.ask)}
     ${r.parts.map((p, i) => {
       if (p.type === "reasoning") return html`<details key=${i} class="msg-reasoning"><summary>${t("chat.reasoning")}</summary><div class="md">${renderMarkdown(p.text, cacheFor(`${m.id}:${i}`))}</div></details>`;
       if (p.type === "text") return html`<div key=${i} class="md">${renderMarkdown(p.text, cacheFor(`${m.id}:${i}`), r.sources)}</div>`;

@@ -1430,8 +1430,11 @@ async function startApp(opts: Parameters<typeof startCommons>[1] = {}) {
   const login = await fetch(`${c.base}/_commons/?t=${c.dashboard!.oneTimeToken()}`, { redirect: "manual" });
   const cookie = String(login.headers.get("set-cookie")).split(";")[0]!;
   const origin = `http://127.0.0.1:${c.port}`;
-  return (b: Obj, signal?: AbortSignal) =>
-    fetch(`${c.base}/_commons/api/v1/chat`, { method: "POST", headers: { "content-type": "application/json", cookie, origin }, body: JSON.stringify(b), signal });
+  return Object.assign(
+    (b: Obj, signal?: AbortSignal) =>
+      fetch(`${c.base}/_commons/api/v1/chat`, { method: "POST", headers: { "content-type": "application/json", cookie, origin }, body: JSON.stringify(b), signal }),
+    { answer: (b: Obj) => fetch(`${c.base}/_commons/api/v1/chat/answer`, { method: "POST", headers: { "content-type": "application/json", cookie, origin }, body: JSON.stringify(b) }) },
+  );
 }
 const APP_BODY = { chat_id: "tab_abc12345", model: "gpt-5-codex", parent_id: null, parts: [{ type: "text", text: "hi" }] };
 type AppEvent = { event?: string; data: string; raw: Uint8Array };
@@ -1985,12 +1988,49 @@ test("app chat tools: every round is a recorded request, and the spend cap refus
   expect(chatRows().at(-1)).toMatchObject({ role: "assistant", status: "error" });
 });
 
+test("app chat tools: ask_user sends commons.ask, waits for POST chat/answer, and the reply goes on with the answer", async () => {
+  const chat = await startApp({ reply: loopReply(asksFor(callOf("c1", "ask_user", { question: "A or B?", options: ["A", "B"] }))) });
+  const res = await chat({ ...APP_BODY, tools: ["ask_user"] });
+  const reader = res.body!.getReader();
+  let seen = "";
+  while (!seen.includes("event: commons.ask")) seen += new TextDecoder().decode((await reader.read()).value);
+  const ask = JSON.parse(/event: commons\.ask\ndata: (.*)\n/.exec(seen)![1]!);
+  expect(ask).toMatchObject({ question: "A or B?", options: ["A", "B"] });
+  expect(c.mock.calls).toHaveLength(1); // the loop is waiting: no second round yet
+  expect((await chat.answer({ chat_id: APP_BODY.chat_id, ask_id: "ask_other", text: "B" })).status).toBe(404);
+  expect((await chat.answer({ chat_id: "tab_other01", ask_id: ask.id, text: "B" })).status).toBe(404);
+  expect((await chat.answer({ chat_id: APP_BODY.chat_id, ask_id: ask.id, text: "B" })).status).toBe(200);
+  expect((await chat.answer({ chat_id: APP_BODY.chat_id, ask_id: ask.id, text: "B" })).status).toBe(404); // once
+  for (;;) {
+    const r = await reader.read();
+    if (r.done) break;
+    seen += new TextDecoder().decode(r.value);
+  }
+  expect(toolMsgs(1)[0]).toContain("The user answered: B");
+  expect(seen).toContain("done [1]");
+  expect(seen.lastIndexOf("commons.done")).toBeGreaterThan(seen.indexOf("commons.ask"));
+});
+
+test("app chat tools: Stop while a question is open ends the reply stopped and leaves no open question", async () => {
+  const chat = await startApp({ reply: loopReply(asksFor(callOf("c1", "ask_user", { question: "A or B?" }))) });
+  const ac = new AbortController();
+  const res = await chat({ ...APP_BODY, tools: ["ask_user"] }, ac.signal);
+  const reader = res.body!.getReader();
+  let seen = "";
+  while (!seen.includes("event: commons.ask")) seen += new TextDecoder().decode((await reader.read()).value);
+  const id = JSON.parse(/event: commons\.ask\ndata: (.*)\n/.exec(seen)![1]!).id;
+  ac.abort();
+  await vi.waitFor(() => expect(chatRows().at(-1)).toMatchObject({ role: "assistant", status: "stopped" }));
+  expect((await chat.answer({ chat_id: APP_BODY.chat_id, ask_id: id, text: "late" })).status).toBe(404);
+  expect(c.mock.calls).toHaveLength(1);
+});
+
 test("GET /chat/tools lists what the picker offers and whether SearXNG and the extract service answer", async () => {
   await startApp({ web: {} }); // pointed at a closed port
   const login = await fetch(`${c.base}/_commons/?t=${c.dashboard!.oneTimeToken()}`, { redirect: "manual" });
   const cookie = String(login.headers.get("set-cookie")).split(";")[0]!;
   const res = await fetch(`${c.base}/_commons/api/v1/chat/tools`, { headers: { cookie } });
-  expect(await res.json()).toEqual({ tools: [expect.objectContaining({ name: "search_web", group: "search" }), expect.objectContaining({ name: "fetch_url", group: "search" }), expect.objectContaining({ name: "search_chats", group: "tools" }), expect.objectContaining({ name: "view_chat", group: "tools" })], web: { searxng: false, extract: false } });
+  expect(await res.json()).toEqual({ tools: [expect.objectContaining({ name: "search_web", group: "search" }), expect.objectContaining({ name: "fetch_url", group: "search" }), expect.objectContaining({ name: "search_chats", group: "tools" }), expect.objectContaining({ name: "view_chat", group: "tools" }), expect.objectContaining({ name: "ask_user", group: "tools" })], web: { searxng: false, extract: false } });
 });
 
 // --- @read run record (Commons App Stage 3, §10a): the agent keeps working when the page closes ---

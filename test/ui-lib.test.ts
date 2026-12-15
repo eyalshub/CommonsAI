@@ -1371,3 +1371,15 @@ test("runView: running says how long and polls; failed says why; done, none or a
   expect(runView(null, "u1", at(3))).toBeNull();
   expect(runView(run("running"), "u9", at(3))).toBeNull(); // the thread ends on another message
 });
+
+test("reduceReply: commons.ask sets the open question, a finished tool, done, stop and a read error clear it", () => {
+  const ask = { event: "commons.ask", data: JSON.stringify({ id: "ask_1", question: "A או B?", options: ["A", "B", 7] }) };
+  const r = reduceReply(emptyReply(), ask);
+  expect(r.ask).toEqual({ id: "ask_1", question: "A או B?", options: ["A", "B"] });
+  expect(reduceReply(r, { event: "commons.tool", data: '{"id":"c1","name":"ask_user","status":"running"}' }).ask).not.toBeNull();
+  expect(reduceReply(r, { event: "commons.tool", data: '{"id":"c1","name":"ask_user","status":"ok"}' }).ask).toBeNull();
+  expect(reduceReply(r, { event: "commons.done", data: "{}" }).ask).toBeNull();
+  expect(stopReply(r).ask).toBeNull();
+  expect(failReply(r, "net").ask).toBeNull();
+  expect(reduceReply(emptyReply(), { event: "commons.ask", data: '{"id":1}' }).ask).toBeNull();
+});

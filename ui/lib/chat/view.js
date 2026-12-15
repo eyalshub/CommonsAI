@@ -129,6 +129,7 @@ export function displayPath(stored, leaf, conversationId, facts) {
       parts: text ? [{ type: "text", text }] : m.status === "error" ? [{ type: "error", code: "error", message: t("chat.storedError") }] : [],
       route: null,
       memory: null,
+      ask: null,
       done: { served_model: m.model, conversation_id: conversationId },
       ...storedTools(m.parts),
     };

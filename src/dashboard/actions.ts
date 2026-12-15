@@ -8,6 +8,7 @@ import { correctMemory, saveMemory, writeDecision, type SaveDeps } from "../memo
 import { MemoryConflictError, UNASSIGNED, type MemoryRow } from "../memory/store.ts";
 import { maintain, reflectNow } from "../memory/worker.ts";
 import { ChatStore } from "../chats.ts";
+import { asks } from "./ask.ts";
 import { ApiError, parse, PREVIEW, previewParts, type Route } from "./api.ts";
 import type { DashboardDeps } from "./http.ts";
 import { contextDeps, embedder, embedParts, judgeOf, logOf, ownCalls, spendRefusal, todayOf, tokens, type Part } from "./own.ts";
@@ -252,6 +253,12 @@ export function writeRoutes(deps: DashboardDeps): Route[] {
     post("/chats/:id/delete", ({ id: chatId }) => {
       if (!chats().remove(chatId!, new Date().toISOString())) throw new ApiError(404, `chat ${chatId} not found`);
       return { deleted: true };
+    }),
+    // ask_user: the page answers the question the open reply is waiting on (Commons App parity 1, Task 4)
+    post("/chat/answer", (_, __, body) => {
+      const p = parse(z.object({ chat_id: z.string().min(1).max(64), ask_id: z.string().min(1).max(64), text: z.string().min(1).max(4000) }).strict(), body);
+      if (!asks.answer(p.chat_id, p.ask_id, p.text)) throw new ApiError(404, "no open question with that id");
+      return { ok: true };
     }),
     post("/memories/:id/delete", ({ id: memoryId }) =>
       refused(() => {

@@ -444,3 +444,13 @@ describe("XSS through tool cards", () => {
     expect(links.every((h) => h === "https://a.example/" || h.startsWith("#/"))).toBe(true);
   });
 });
+
+describe("XSS through the ask_user card", () => {
+  const evil = "<script>alert(1)</script> שלום";
+  const withAsk = () => [{ id: "a1", role: "assistant", reply: { status: "streaming", parts: [], route: null, memory: null, done: null, tools: [], sources: [], ask: { id: "ask_1", question: evil, options: [evil, "<img src=x onerror=alert(1)>"] } } }] as any[];
+  test("the question and every option render as text; the input is dir=auto", () => {
+    const tree = threadView(withAsk());
+    expectTextOnly(tree, [evil, "<img src=x onerror=alert(1)>"]);
+    expect(walk(tree).some((n) => n.type === "input" && n.props.dir === "auto")).toBe(true);
+  });
+});

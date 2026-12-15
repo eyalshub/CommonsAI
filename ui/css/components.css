@@ -94,6 +94,9 @@
 .tool-card summary { cursor: pointer; }
 .tool-error { border-inline-start-color: var(--c-bad, currentColor); }
 .tool-card pre { overflow-x: auto; margin-block: var(--sp-1); }
+.ask-card { border: 1px solid var(--c-line); border-radius: var(--r-2, 6px); padding: var(--sp-3); margin-block-end: var(--sp-2); }
+.ask-options { display: flex; flex-wrap: wrap; gap: var(--sp-2); margin-block-end: var(--sp-2); }
+.ask-input { inline-size: 100%; }
 .tool-sources { margin-block: 0; padding-inline-start: var(--sp-5); }
 .tools-picker { position: relative; }
 .tools-picker summary { cursor: pointer; list-style: none; padding: var(--sp-1) var(--sp-2); }
