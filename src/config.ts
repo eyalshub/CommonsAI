@@ -1,6 +1,7 @@
-import { readFileSync } from "node:fs";
+import { chmodSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
+import { parseEnv } from "node:util";
 import { parse } from "yaml";
 import { z } from "zod";
 
@@ -642,6 +643,37 @@ export function loadConfig(
   if (config.routing.jev?.key === "" && !opts.allowMissingKeys)
     throw new ConfigError("routing.jev.key: must not be empty");
   return config;
+}
+
+/** First run: no provider has a key. The default yaml's keyless Ollama line is written for everyone, so a local provider alone does not count (the app's Skip covers it). */
+export const setupNeeded = (config: Config): boolean => !Object.values(config.providers).some((p) => p.key);
+
+/** The provider keys the first-run dialog can save, by the default yaml's provider name. */
+export const SETUP_KEYS = { openrouter: "OPENROUTER_API_KEY", anthropic: "ANTHROPIC_API_KEY", openai: "OPENAI_API_KEY" } as const;
+
+/** `.env` fills only unset variables: a variable set in the shell wins. No file, nothing. */
+export function loadDotEnv(path: string, env: NodeJS.ProcessEnv = process.env): void {
+  let text: string;
+  try {
+    text = readFileSync(path, "utf8");
+  } catch {
+    return;
+  }
+  for (const [k, v] of Object.entries(parseEnv(text))) env[k] ??= v;
+}
+
+/** Sets `name=value` in the .env file (replaces its line, else appends), owner-only. The caller checks the value is one token. */
+export function writeEnvKey(path: string, name: string, value: string): void {
+  let text = "";
+  try {
+    text = readFileSync(path, "utf8");
+  } catch {
+    // no .env yet
+  }
+  const line = new RegExp(`^${name}=.*$`, "m");
+  text = line.test(text) ? text.replace(line, () => `${name}=${value}`) : `${text}${text && !text.endsWith("\n") ? "\n" : ""}${name}=${value}\n`;
+  writeFileSync(path, text, { mode: 0o600 });
+  chmodSync(path, 0o600); // mode applies only when the file is created
 }
 
 /** The spec §8 example with `embedding` commented out; a provider, its models, its default line and the memory model lines are commented out unless its key is in env. */

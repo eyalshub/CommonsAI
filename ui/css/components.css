@@ -18,6 +18,9 @@
 
 .dialog { background: var(--c-raised); color: var(--c-fg); border: 1px solid var(--c-line); border-radius: var(--r-3); box-shadow: var(--shadow-2); padding: var(--sp-5); max-inline-size: min(34rem, 92vw); }
 .dialog::backdrop { background: var(--c-scrim); }
+.setup { display: grid; gap: var(--sp-3); }
+.setup label { display: grid; gap: var(--sp-1); }
+.setup-actions { display: flex; gap: var(--sp-2); justify-content: flex-end; }
 
 .tooltip { background: var(--c-inv-bg); color: var(--c-inv-fg); border-radius: var(--r-1); padding: var(--sp-1) var(--sp-2); font-size: var(--fs-1); box-shadow: var(--shadow-1); max-inline-size: 20rem; }
 

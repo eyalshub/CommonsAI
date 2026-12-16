@@ -5,7 +5,10 @@ import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
-import { readRoutes } from "../src/dashboard/api.ts";
+import { ApiError, readRoutes } from "../src/dashboard/api.ts";
+import { writeRoutes } from "../src/dashboard/actions.ts";
+import { defaultConfigText, loadConfig } from "../src/config.ts";
+import type { DashboardDeps } from "../src/dashboard/http.ts";
 import { ChatStore } from "../src/chats.ts";
 import { createDashboard } from "../src/dashboard/http.ts";
 import { buildBaseline, writeBaseline } from "../src/baseline.ts";
@@ -332,5 +335,45 @@ test("an expired session is refused in memory, without a restart; the next write
     expect(Object.keys(JSON.parse(readFileSync(join(c.config.data_dir, "dashboard.sessions.json"), "utf8")))).toHaveLength(1);
   } finally {
     later.mockRestore();
+  }
+});
+
+test("POST setup: a refused or malformed key writes nothing; a good one lands in .env and the reloaded config, never in the answer", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "commons-setup-"));
+  const configPath = join(dir, "commons.yaml");
+  const envPath = join(dir, ".env");
+  const saved = process.env.OPENROUTER_API_KEY;
+  delete process.env.OPENROUTER_API_KEY;
+  try {
+    writeFileSync(configPath, defaultConfigText(process.env)); // what serve writes on a first run
+    const config = loadConfig(configPath, process.env, { allowMissingKeys: true });
+    let status = 401;
+    const fakeFetch = (async () => new Response("{}", { status })) as typeof fetch;
+    const reload = () => void Object.assign(config, loadConfig(configPath, process.env, { allowMissingKeys: true }));
+    const deps = { config, setup: { configPath, envPath, reload, fetch: fakeFetch } } as unknown as DashboardDeps;
+    const setup = writeRoutes(deps).find((r) => r.path === "/setup")!;
+    const key = "sk-or-v1-test_0123456789";
+    const refusedBy = async (body: unknown) => {
+      try {
+        await setup.handle({}, new URLSearchParams(), body);
+      } catch (e) {
+        expect(String((e as Error).message)).not.toContain(key);
+        return (e as ApiError).status;
+      }
+      return 0;
+    };
+    expect(await refusedBy({ provider: "openrouter", apiKey: `${key}\nEVIL=1` })).toBe(400); // a newline would add a .env line
+    expect(await refusedBy({ provider: "openrouter", apiKey: key, testFirst: true })).toBe(400); // the provider said 401
+    expect(existsSync(envPath)).toBe(false);
+    status = 200;
+    const out = await setup.handle({}, new URLSearchParams(), { provider: "openrouter", apiKey: key, testFirst: true });
+    expect(out).toEqual({ setupNeeded: false });
+    expect(JSON.stringify(out)).not.toContain(key);
+    expect(readFileSync(envPath, "utf8")).toBe(`OPENROUTER_API_KEY=${key}\n`);
+    expect(readFileSync(configPath, "utf8")).toBe(defaultConfigText(process.env)); // the openrouter lines are on now
+    expect(config.providers.openrouter?.key).toBe(key);
+  } finally {
+    if (saved === undefined) delete process.env.OPENROUTER_API_KEY;
+    else process.env.OPENROUTER_API_KEY = saved;
   }
 });

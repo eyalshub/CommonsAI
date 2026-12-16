@@ -23,6 +23,7 @@ export type DashboardDeps = {
   reader?: Reader; // stage 3c: GETs run on it, off the request path; without one (a :memory: db) they run inline
   chat?: AppChat; // Commons App G1: POST /chat runs the /v1 pipeline in-process; serve wires it
   tools?: Tools; // the mounted /tools families, for the app chat's tool picker and loop (G4); absent when none is mounted
+  setup?: { configPath: string; envPath: string; reload: () => void; fetch?: typeof fetch }; // first-run POST /setup: where it writes the key, and serve's in-place config reload; fetch is the tests' stand-in
 };
 export type Dashboard = { handle(req: IncomingMessage, res: ServerResponse): Promise<boolean>; oneTimeToken(): string };
 

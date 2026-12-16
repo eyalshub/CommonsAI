@@ -9,6 +9,7 @@ import { t } from "./lib/i18n.js";
 import { sidebarModel } from "./lib/nav.js";
 import { Palette } from "./components/palette.js";
 import { History } from "./components/history.js";
+import { SetupDialog } from "./components/setup-dialog.js";
 import { applyTheme, nextTheme, savedTheme } from "./lib/theme.js";
 import { Chat } from "./pages/chat.js";
 import { Overview } from "./pages/overview.js";
@@ -49,6 +50,8 @@ export const PAGES = [
 
 const tz = browserTz();
 applyTheme(savedTheme()); // before render; the CSP forbids an inline script in index.html
+const SKIP_KEY = "commons.setupSkipped"; // Skip (a local Ollama): not asked again in this browser
+const skipped = () => { try { return localStorage.getItem(SKIP_KEY) === "1"; } catch { return false; } };
 const THEME_NAMES = { system: t("theme.system"), light: t("theme.light"), dark: t("theme.dark") };
 
 /** @typedef {{ code: string, message: string }} SensorAlert */
@@ -65,11 +68,11 @@ export function alertBanner(alerts) {
   </div>`;
 }
 
-/** @extends {Component<{}, { hash: string, alerts: SensorAlert[], collapsed: boolean, open: boolean, theme: string, palette: boolean, models: string[] }>} */
+/** @extends {Component<{}, { hash: string, alerts: SensorAlert[], collapsed: boolean, open: boolean, theme: string, palette: boolean, models: string[], setup: boolean }>} */
 class App extends Component {
   constructor() {
     super();
-    this.state = { hash: location.hash, alerts: [], collapsed: false, open: false, theme: savedTheme(), palette: false, models: [] };
+    this.state = { hash: location.hash, alerts: [], collapsed: false, open: false, theme: savedTheme(), palette: false, models: [], setup: false };
     // fetched on load and on every route change; a failed fetch keeps the last answer (the page shows its own error)
     this.loadAlerts = () => {
       get("sensors").then((b) => this.setState({ alerts: b.alerts ?? [] }), () => {});
@@ -94,6 +97,15 @@ class App extends Component {
       get("models").then((b) => this.setState({ models: [...new Set(["commons-auto", ...(b.catalog ?? []).map((/** @type {{ name: string }} */ m) => m.name)])] }), () => { this.modelsLoaded = false; });
     };
     this.closePalette = () => this.setState({ palette: false });
+    this.closeSetup = () => this.setState({ setup: false }); // Esc or the scrim: asked again on the next load
+    this.skipSetup = () => {
+      try { localStorage.setItem(SKIP_KEY, "1"); } catch { /* storage blocked: asked again on the next load */ }
+      this.closeSetup();
+    };
+    this.setupDone = () => {
+      this.closeSetup();
+      location.hash = link("chat", null, { new: "1" });
+    };
     this.onModel = (/** @type {string} */ model) => {
       location.hash = link("chat", null, { model });
     };
@@ -117,6 +129,7 @@ class App extends Component {
   }
   componentDidMount() {
     this.loadAlerts();
+    get("app").then((b) => { if (b.setupNeeded && !skipped()) this.setState({ setup: true }); }, () => {});
     addEventListener("hashchange", this.onHash);
     addEventListener("keydown", onKey);
     addEventListener("keydown", this.onEsc);
@@ -157,6 +170,7 @@ class App extends Component {
         </div>
       </nav>
       <${Palette} open=${this.state.palette} onClose=${this.closePalette} models=${this.state.models} onModel=${this.onModel} />
+      <${SetupDialog} open=${this.state.setup} onDone=${this.setupDone} onSkip=${this.skipSetup} onClose=${this.closeSetup} />
       <main id="main" tabindex="-1" inert=${open || undefined}>${alertBanner(this.state.alerts)}${page ? html`<${page.view} key=${this.state.hash} id=${r.id} state=${r.state} tz=${tz} />` : html`<h1>${t("app.notFound")}</h1><p class="empty">${t("app.notFoundBody", { page: r.page })}</p>`}</main>`;
   }
 }

@@ -14,6 +14,7 @@ import { addDays, dayStart, spentTodayAll } from "./spend.ts";
 import { sensorAlerts, sensorCounters } from "./sensors.ts";
 import { todayIn } from "../time.ts";
 import { appProfileState } from "../profiles.ts";
+import { setupNeeded } from "../config.ts";
 import { ChatStore } from "../chats.ts";
 import { toolsState } from "../chat-tools.ts";
 
@@ -224,7 +225,7 @@ export function readRoutes(deps: DashboardDeps): Route[] {
       return { ...opened, tasks: chats().tasks(id!) };
     }),
     get("/chat/tools", () => toolsState({ config: deps.config, chats: chats(), ...(deps.tools ? { tools: deps.tools } : {}) })), // what the app chat's Tools picker offers (G4); main thread: it holds the mounted tools
-    get("/app", () => appProfileState(deps.config)), // the Commons App profile's state for Settings and the chat warning (§10a); never a token
+    get("/app", () => ({ ...appProfileState(deps.config), setupNeeded: setupNeeded(deps.config) })), // the Commons App profile's state for Settings and the chat warning (§10a); never a token
     get("/baselines/:name", ({ name }) => {
       if (!BASELINE_NAME.test(name!)) throw new ApiError(400, "name: not a baseline file name (YYYY-MM-DD-<label>.json)");
       return found(readBaseline(resolve(deps.config.measure.baselines_dir), name!), `baseline ${name}`);

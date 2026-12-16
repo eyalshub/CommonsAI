@@ -117,9 +117,9 @@ test("cli: check runs the marker script", () => {
   expect(r.stderr).toMatch(/src[\\/]x\.ts/);
 });
 
-test("cli: serve with a missing key exits 1 naming the variable before listening", () => {
+test("cli: serve with one key set and another missing exits 1 naming the variable before listening", () => {
   const dir = tmp();
-  writeFileSync(join(dir, "commons.yaml"), `port: 0\ndata_dir: ${dir.replaceAll("\\", "/")}\nproviders:\n  anthropic: { kind: anthropic, key: $COMMONS_TEST_MISSING_KEY }\n`);
+  writeFileSync(join(dir, "commons.yaml"), `port: 0\ndata_dir: ${dir.replaceAll("\\", "/")}\nproviders:\n  anthropic: { kind: anthropic, key: $COMMONS_TEST_MISSING_KEY }\n  openai: { kind: openai, key: literal-test-key }\n`);
   const r = run(dir, "serve");
   expect(r.status).toBe(1);
   expect(r.stderr).toMatch(/providers\.anthropic\.key: \$COMMONS_TEST_MISSING_KEY is not set/);
@@ -555,7 +555,7 @@ test("cli: reflect on a conversation claimed by another process: --now exits 1, 
   }
 });
 
-test("cli: a keyless reflection provider is allowed only as a local openai server (url): reflect accepts it; serve and reflect refuse a keyless anthropic one", async () => {
+test("cli: a keyless reflection provider is allowed only as a local openai server (url): reflect accepts it and refuses a keyless anthropic one (serve starts keyless in setup mode instead)", async () => {
   const dir = tmp();
   const path = join(dir, "commons.yaml");
   const yaml = (provider: string) =>
@@ -566,7 +566,6 @@ test("cli: a keyless reflection provider is allowed only as a local openai serve
   writeFileSync(path, yaml("{ kind: anthropic }"));
   const refused = "memory.reflection_model llama: providers.local.key is not set\n";
   expect(await runAsync(dir, "reflect")).toMatchObject({ status: 1, stderr: refused });
-  expect(await runAsync(dir, "serve", "--config", path)).toMatchObject({ status: 1, stderr: refused });
 });
 
 test("cli: reflect --now when the mock returns garbage twice prints failure parse and exits 0; the raw reply file exists", async () => {
@@ -960,11 +959,23 @@ test("cli: baseline diff prints one row per metric and exits 0", () => {
   expect(run(dir, "baseline", "diff", a).status).toBe(2);
 });
 
-test("cli: serve with no commons.yaml says to run init", () => {
-  const r = run(tmp(), "serve");
-  expect(r.status).toBe(1);
-  expect(r.stderr).toMatch(/no commons\.yaml in .*: run `npx commons init`/);
-  expect(r.stderr).not.toMatch(/ENOENT/);
+test("cli: serve with no commons.yaml and no key writes the default yaml and starts in setup mode", async () => {
+  const dir = tmp();
+  const free = await new Promise<number>((res) => { const s = createNetServer().listen(0, "127.0.0.1", () => { const p = (s.address() as AddressInfo).port; s.close(() => res(p)); }); });
+  // home is the temp dir, so the default ~/.commons data_dir never touches the real one
+  const child = spawn("node", [cli, "serve", "--port", String(free)], { cwd: dir, env: { ...env, USERPROFILE: dir, HOME: dir }, stdio: ["ignore", "pipe", "pipe"] });
+  try {
+    const out = await new Promise<string>((resolve, reject) => {
+      let buf = "";
+      child.stdout.on("data", (d) => { buf += d; if (buf.includes("listening")) resolve(buf); });
+      child.stderr.on("data", (d) => { buf += d; });
+      child.on("exit", () => reject(new Error(`serve exited: ${buf}`)));
+    });
+    expect(out).toContain("no provider key yet");
+    expect(readFileSync(join(dir, "commons.yaml"), "utf8")).toBe(defaultConfigText({}));
+  } finally {
+    child.kill();
+  }
 });
 
 test("cli: --port overrides the yaml's port and a bad value is refused", async () => {

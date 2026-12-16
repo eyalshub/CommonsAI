@@ -1,8 +1,10 @@
 import { randomBytes } from "node:crypto";
+import { readFileSync, writeFileSync } from "node:fs";
 import { z } from "zod";
 import { candidates, REVIEW_SYSTEM, reviewCandidates } from "../benchmark.ts";
 import type { Format } from "../catalog.ts";
 import { CompareError, runCompare } from "../compare.ts";
+import { defaultConfigText, SETUP_KEYS, setupNeeded, writeEnvKey } from "../config.ts";
 import { COMPARE_LABELS, dryRun, recordVerdict, requestOf, runEval, type EvalDeps } from "../eval.ts";
 import { correctMemory, saveMemory, writeDecision, type SaveDeps } from "../memory/save.ts";
 import { MemoryConflictError, UNASSIGNED, type MemoryRow } from "../memory/store.ts";
@@ -59,6 +61,27 @@ const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "a YYYY-MM-DD date").refine
 const id = z.string().min(1).max(200);
 
 /** Every POST of §9.3. Memory actions go through the CLI's store functions with source dashboard (correction: correctMemory); spending actions pass the cap first. */
+// one token, so it cannot break the .env line or start a comment; real keys are letters, digits, - and _
+const SETUP_BODY = z.object({ provider: z.enum(["openrouter", "anthropic", "openai"]), apiKey: z.string().regex(/^[\w.-]{8,400}$/, "not an API key"), testFirst: z.boolean().optional() }).strict();
+/** A call that needs the key and costs nothing: OpenRouter's key info, the others' model list. */
+const PING: Record<keyof typeof SETUP_KEYS, (key: string) => [string, Record<string, string>]> = {
+  openrouter: (key) => ["https://openrouter.ai/api/v1/key", { authorization: `Bearer ${key}` }],
+  anthropic: (key) => ["https://api.anthropic.com/v1/models", { "x-api-key": key, "anthropic-version": "2023-06-01" }],
+  openai: (key) => ["https://api.openai.com/v1/models", { authorization: `Bearer ${key}` }],
+};
+
+async function pingKey(provider: keyof typeof SETUP_KEYS, key: string, fetchOf: typeof fetch): Promise<void> {
+  const [url, headers] = PING[provider](key);
+  let status: number;
+  try {
+    status = (await fetchOf(url, { headers, signal: AbortSignal.timeout(10_000) })).status;
+  } catch {
+    throw new ApiError(502, `could not reach ${provider}: check the connection and try again`);
+  }
+  if (status === 401 || status === 403) throw new ApiError(400, `${provider} refused this key`);
+  if (status >= 400) throw new ApiError(502, `${provider} answered ${status}: try again`);
+}
+
 export function writeRoutes(deps: DashboardDeps): Route[] {
   const post = (path: string, handle: Route["handle"]): Route => ({ method: "POST", path, handle });
   const { db, catalog, config } = deps;
@@ -356,6 +379,21 @@ export function writeRoutes(deps: DashboardDeps): Route[] {
       const ed = evalDeps();
       charge(parts);
       return runEval(ed, p.annotation_ids ? { annotationIds: p.annotation_ids } : { status: p.status! }, "dashboard");
+    }),
+    // first run: test the key, save it in .env (never echoed or logged), turn the provider on in an untouched default yaml, reload without a restart
+    post("/setup", async (_, __, body) => {
+      const { provider, apiKey, testFirst } = parse(SETUP_BODY, body);
+      const setup = deps.setup;
+      if (!setup) throw new ApiError(503, "setup is not wired");
+      if (testFirst) await pingKey(provider, apiKey, setup.fetch ?? fetch);
+      const name = SETUP_KEYS[provider];
+      const untouched = readFileSync(setup.configPath, "utf8") === defaultConfigText(process.env); // a yaml the user edited is never rewritten
+      writeEnvKey(setup.envPath, name, apiKey);
+      process.env[name] = apiKey;
+      if (untouched) writeFileSync(setup.configPath, defaultConfigText(process.env));
+      setup.reload();
+      if (!Object.values(config.providers).some((p) => p.key === apiKey)) throw new ApiError(409, `${name} is saved in .env, but no provider in commons.yaml reads $${name}: add one and restart serve`);
+      return { setupNeeded: setupNeeded(config) };
     }),
     post("/eval/results/:eval_run_id/:annotation_id", ({ eval_run_id, annotation_id }, __, body) => {
       const p = parse(z.object({ passed: z.union([z.literal(0), z.literal(1), z.null()]).optional(), verdict: z.enum(["a", "b", "same"]).optional(), note: z.string().max(2000).optional() }), body);

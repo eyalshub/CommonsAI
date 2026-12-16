@@ -2,7 +2,7 @@ import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test, expect } from "vitest";
-import { loadConfig, defaultConfigText, ConfigError } from "../src/config.ts";
+import { loadConfig, defaultConfigText, ConfigError, loadDotEnv, setupNeeded, writeEnvKey } from "../src/config.ts";
 import { ownSecrets } from "../src/profiles.ts";
 
 const dir = mkdtempSync(join(tmpdir(), "cm-config-"));
@@ -397,4 +397,34 @@ test("a missing config file says to run init, not ENOENT", () => {
   const path = join(dir, "absent", "commons.yaml");
   expect(() => loadConfig(path, {})).toThrow(/^no commons\.yaml in .*absent: run `npx commons init`$/);
   expect(() => loadConfig(path, {})).not.toThrow(/ENOENT/);
+});
+
+test("loadDotEnv fills only unset variables; no file is a no-op", () => {
+  const dir = mkdtempSync(join(tmpdir(), "commons-env-"));
+  const path = join(dir, ".env");
+  writeFileSync(path, "# keys\nA_KEY=from-file\nB_KEY=from-file\n");
+  const env: NodeJS.ProcessEnv = { B_KEY: "from-shell" };
+  loadDotEnv(path, env);
+  expect(env).toEqual({ A_KEY: "from-file", B_KEY: "from-shell" });
+  loadDotEnv(join(dir, "missing.env"), env);
+  expect(env).toEqual({ A_KEY: "from-file", B_KEY: "from-shell" });
+});
+
+test("writeEnvKey replaces the variable's line or appends it, leaving the rest", () => {
+  const path = join(mkdtempSync(join(tmpdir(), "commons-env-")), ".env");
+  writeEnvKey(path, "OPENROUTER_API_KEY", "sk-or-one");
+  writeFileSync(path, readFileSync(path, "utf8") + "OTHER=x");
+  writeEnvKey(path, "OPENROUTER_API_KEY", "sk-or-two");
+  writeEnvKey(path, "OPENAI_API_KEY", "sk-oa");
+  expect(readFileSync(path, "utf8")).toBe("OPENROUTER_API_KEY=sk-or-two\nOTHER=x\nOPENAI_API_KEY=sk-oa\n");
+});
+
+test("setupNeeded: true with no key anywhere (the default keyless Ollama line does not count), false once one key is set", () => {
+  const dir = mkdtempSync(join(tmpdir(), "commons-setup-"));
+  const path = join(dir, "commons.yaml");
+  writeFileSync(path, defaultConfigText({}));
+  expect(setupNeeded(loadConfig(path, {}, { allowMissingKeys: true }))).toBe(true);
+  const env = { OPENROUTER_API_KEY: "sk-or-test" };
+  writeFileSync(path, defaultConfigText(env));
+  expect(setupNeeded(loadConfig(path, env))).toBe(false);
 });

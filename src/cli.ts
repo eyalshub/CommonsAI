@@ -12,7 +12,7 @@ import { Catalog, type Format } from "./catalog.ts";
 import { Discovery } from "./discovery.ts";
 import { baselineModel, snapshotRoutingPrices } from "./dashboard/routing.ts";
 import { type CompareSource, renderCompareTable, runCompare } from "./compare.ts";
-import { type Config, defaultConfigText, loadConfig } from "./config.ts";
+import { type Config, defaultConfigText, loadConfig, loadDotEnv, setupNeeded } from "./config.ts";
 import { requestEmbedOf, type ContextDeps } from "./context.ts";
 import { createDashboard } from "./dashboard/http.ts";
 import { startReader, warmUp } from "./dashboard/reader.ts";
@@ -112,6 +112,7 @@ function parse() {
 }
 const { values: flags, positionals } = parse();
 const [command, arg] = positionals;
+loadDotEnv(".env"); // the working folder's keys; a variable set in the shell wins
 
 function fail(message: string, code = 1): never {
   console.error(message);
@@ -170,8 +171,11 @@ function init(): void {
 }
 
 function serve(): void {
-  const config = load(); // exits 1 naming the missing variable before anything is opened or bound
-  const keyless = config.memory.enabled && reflectionKeyMissing(config);
+  if (!existsSync(flags.config)) writeFileSync(flags.config, defaultConfigText(process.env), { flag: "wx" }); // first run: no init needed
+  const loose = load({ allowMissingKeys: true });
+  const setup = setupNeeded(loose); // no key anywhere: start anyway, the dashboard asks for one
+  const config = setup ? loose : load(); // with a key set, a missing variable still exits 1 naming it before anything is opened or bound
+  const keyless = !setup && config.memory.enabled && reflectionKeyMissing(config);
   if (keyless) fail(keyless);
   const { dbPath, opts } = storage(config);
   mkdirSync(opts.trajectoriesDir, { recursive: true });
@@ -214,8 +218,16 @@ function serve(): void {
     void reader.close();
   });
   warmUp(reader);
+  // the dashboard saved a key: re-read the yaml into the same config object, which the catalog, server and dashboard all hold, so no restart is needed.
+  // shortcut: the reader thread's own config copy and the dashboard's reflection actions stay as they were until a restart; upgrade if a page needs them live
+  const reload = () => {
+    Object.assign(config, loadConfig(flags.config, process.env, { allowMissingKeys: true }), { port: config.port });
+    opts.ownSecrets.splice(0, Infinity, ...ownSecrets(config)); // the store's masker holds this array: the new key is masked from now on
+    discovery.start();
+    if (!handle && config.memory.enabled && !reflectionKeyMissing(config)) handle = startWorker(workerDeps(config, store, sink, runId));
+  };
   server.listen(config.port, "127.0.0.1", () => { // loopback only: the provider keys sit behind this port
-    if (worker) handle = startWorker(worker);
+    if (worker && !setup) handle = startWorker(worker); // keyless: paused until the dashboard saves a key (reload)
     discovery.start();
     // M10.5 §4.2: today's backup at start, then an hourly check (a no-op once today's copy exists); a failure never stops serve
     const { dir: backupDir, keep } = config.backup ?? { dir: null, keep: 7 };
@@ -234,7 +246,9 @@ function serve(): void {
     deps.dashboard = createDashboard({
       config, catalog, db, store, memory: context.store, event: sink.event, port, runId, reader, chat: appChat(deps), ...(deps.tools ? { tools: deps.tools } : {}), ...(dashboardWorker ? { worker: dashboardWorker } : {}),
       uiDir: fileURLToPath(new URL("../ui", import.meta.url)),
+      setup: { configPath: resolve(flags.config), envPath: resolve(".env"), reload },
     });
+    if (setup) console.log("no provider key yet: open the dashboard link below and add one");
     console.log(
       `commons listening on http://localhost:${port}\n` +
         `point your agent at it:\n  ANTHROPIC_BASE_URL=http://localhost:${port}\n  OPENAI_BASE_URL=http://localhost:${port}/v1\n` +
