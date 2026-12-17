@@ -462,3 +462,20 @@ describe("XSS through the task panel", () => {
     expectTextOnly(tree, [evil]);
   });
 });
+
+import { Rail } from "../ui/components/rail.js";
+import { Header } from "../ui/components/header.js";
+
+describe("XSS through the rail and header", () => {
+  test("a hostile label, badge kind and time zone render as text children only", () => {
+    const evil = '<img src=x onerror="alert(1)">';
+    const items = [{ id: "x", label: evil, icon: "ask", href: "#/chat", current: true, badge: { count: 2, tone: "bad" as const, kind: "errors" as const }, aria: evil }];
+    const noop = () => {};
+    const tree = Rail({ items, expanded: false, open: false, themeLabel: evil, onPalette: noop, onTheme: noop, onLabels: noop });
+    const imgs = walk(tree).filter((n) => n.type === "img");
+    expect(imgs.map((n) => n.props.src)).toEqual(["brand/logo.svg"]); // the logo only, never one built from text
+    expect(texts(tree).filter((x) => x.text === evil).length).toBe(2); // the item's tooltip and the theme button's
+    const head = Header({ tz: "UTC", now: new Date(0), onPalette: noop });
+    expect(walk(head).some((n) => n.props.dangerouslySetInnerHTML !== undefined)).toBe(false);
+  });
+});

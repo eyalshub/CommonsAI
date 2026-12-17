@@ -3,12 +3,12 @@
 import { Component } from "../vendor/preact.module.js";
 import { html } from "../lib/view.js";
 import { t } from "../lib/i18n.js";
-import { PAGE_TITLES, SECTIONS } from "../lib/nav.js";
+import { GROUPS, PAGE_TITLES } from "../lib/nav.js";
 import { paletteItems } from "../lib/palette.js";
 import { Dialog } from "./dialog.js";
 
-/** Chat, then the sections' pages in sidebar order. */
-const PAGES = ["chat", ...SECTIONS.flatMap((s) => s.pages)].map((key) => ({ key, label: t(PAGE_TITLES[key] ?? key) }));
+/** The pages in rail order (Chat first). */
+const PAGES = GROUPS.flatMap((g) => g.pages).map((key) => ({ key, label: t(PAGE_TITLES[key] ?? key) }));
 
 /** @extends {Component<{ models: string[], query?: string, onClose: () => void, onModel: (name: string) => void }, { query: string, at: number }>} */
 class Body extends Component {

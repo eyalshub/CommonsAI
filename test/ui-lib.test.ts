@@ -5,7 +5,11 @@ import { dayBuckets, dayRange, localDay, localMidnight, metricText, money, when 
 import { readState, route, writeState } from "../ui/lib/url.js";
 import { nextTheme, THEMES } from "../ui/lib/theme.js";
 import { EN, t } from "../ui/lib/i18n.js";
-import { PAGE_TITLES, SECTIONS, sidebarModel } from "../ui/lib/nav.js";
+import { GROUPS, PAGE_TITLES, groupTabs, railModel } from "../ui/lib/nav.js";
+import { Rail } from "../ui/components/rail.js";
+import { Header } from "../ui/components/header.js";
+import { dateLine } from "../ui/lib/signal.js";
+import { ICON_NAMES } from "../ui/lib/icons.js";
 import { bar, line, scale, sparkline, stackedBar } from "../ui/lib/chart.js";
 import { textOf, walk } from "./helpers/vnodes.ts";
 
@@ -832,24 +836,100 @@ describe("string table", () => {
     for (const f of walkJs(join(import.meta.dirname, "..", "ui"))) for (const m of readFileSync(f, "utf8").matchAll(/\bt\(\s*["'`]([^"'`]+)["'`]/g)) keys.add(m[1]!);
     expect(keys.size).toBeGreaterThan(5);
     for (const k of keys) expect(EN[k], k).toBeDefined();
-    for (const k of [...SECTIONS.map((s) => s.label), ...Object.values(PAGE_TITLES)]) expect(EN[k], k).toBeDefined();
+    for (const k of [...GROUPS.map((g) => g.label), ...Object.values(PAGE_TITLES)]) expect(EN[k], k).toBeDefined();
   });
 });
 
-describe("sidebar", () => {
-  test("sidebar holds each of the 13 pages once", () => {
-    const pages = SECTIONS.flatMap((s) => s.pages);
+describe("rail", () => {
+  const ALL = ["chat", "overview", "inbox", "conversations", "memories", "reflection", "cost", "routing", "models", "errors", "tools", "compare", "annotations", "settings"];
+  const noop = () => {};
+  const railProps = { expanded: false, open: false, themeLabel: "Theme: System", onPalette: noop, onTheme: noop, onLabels: noop };
+
+  test("the 7 groups reach each of the 14 pages once, Ask first and Settings last", () => {
+    const pages = GROUPS.flatMap((g) => g.pages);
+    expect(GROUPS.length).toBe(7);
     expect(new Set(pages).size).toBe(pages.length);
-    expect([...pages].sort()).toEqual(["overview", "inbox", "conversations", "memories", "reflection", "cost", "routing", "models", "errors", "tools", "compare", "annotations", "settings"].sort());
+    expect([...pages].sort()).toEqual([...ALL].sort());
+    expect(Object.keys(PAGE_TITLES).sort()).toEqual([...ALL].sort());
+    expect(GROUPS[0]!.pages).toEqual(["chat"]);
+    expect(GROUPS.at(-1)!.id).toBe("settings");
+    for (const g of GROUPS) expect(ICON_NAMES, g.icon).toContain(g.icon);
   });
 
-  test("sidebarModel marks the current page and chat", () => {
-    expect(sidebarModel("chat").chat).toEqual({ href: "#/chat", current: true });
-    const m = sidebarModel("memories");
-    expect(m.chat.current).toBe(false);
-    const items = m.sections.flatMap((s) => s.items);
-    expect(items.filter((i) => i.current).map((i) => i.key)).toEqual(["memories"]);
-    expect(items.find((i) => i.key === "annotations")!.label).toBe("Annotations & eval");
+  test("railModel: the current page marks its group, which links to its first page", () => {
+    const m = railModel("annotations");
+    expect(m.filter((i) => i.current).map((i) => i.id)).toEqual(["quality"]);
+    expect(m.find((i) => i.id === "quality")!.href).toBe("#/errors");
+    expect(m.find((i) => i.id === "traffic")).toMatchObject({ label: "Traffic & routing", href: "#/conversations", badge: null, aria: "Traffic & routing" });
+  });
+
+  test("groupTabs lists sibling pages only for a group with several pages", () => {
+    expect(groupTabs("routing").items.map((i) => [i.key, i.current])).toEqual([["conversations", false], ["routing", true], ["models", false], ["tools", false]]);
+    expect(groupTabs("routing").label).toBe("Traffic & routing");
+    expect(groupTabs("cost").items).toEqual([]);
+    expect(groupTabs("chat").items).toEqual([]);
+    expect(groupTabs("nope").items).toEqual([]);
+  });
+
+  test("a badge is said in the item's name; a zero count shows nothing", () => {
+    const m = railModel("overview", { quality: { count: 3, tone: "bad", kind: "errors" }, overview: { count: 0, tone: "accent", kind: "review" } });
+    expect(m.find((i) => i.id === "quality")).toMatchObject({ aria: "Quality, 3 errors", badge: { count: 3, tone: "bad" } });
+    expect(m.find((i) => i.id === "overview")).toMatchObject({ aria: "Overview", badge: null });
+  });
+
+  test("collapsed, every rail control shows its name as a .tooltip on hover and keyboard focus", () => {
+    const nodes = walk(Rail({ ...railProps, items: railModel("cost") }));
+    const controls = nodes.filter((n) => String(n.props.class ?? "").split(" ").includes("rail-item"));
+    expect(controls.length).toBe(10); // 6 groups, search, theme, labels, Settings
+    for (const c of controls) {
+      const tip = walk(c).find((n) => String(n.props.class ?? "").includes("tooltip"));
+      expect(tip, String(c.props["aria-label"])).toBeDefined();
+      expect(tip!.props.class).toBe("tooltip rail-tip");
+      expect(textOf(tip).length).toBeGreaterThan(0);
+    }
+    const css = readFileSync(join(import.meta.dirname, "..", "ui", "style.css"), "utf8");
+    expect(css).toMatch(/\.rail-item:hover \.rail-tip,\s*\.rail-item:focus-visible \.rail-tip\s*\{[^}]*visibility: visible/);
+  });
+
+  test("expanded or as the drawer, the names are labels, not tooltips", () => {
+    for (const p of [{ expanded: true, open: false }, { expanded: false, open: true }]) {
+      const nodes = walk(Rail({ ...railProps, ...p, items: railModel("cost") }));
+      expect(nodes.some((n) => String(n.props.class ?? "").includes("tooltip"))).toBe(false);
+      expect(nodes.filter((n) => n.props.class === "rail-label").length).toBe(10);
+    }
+  });
+
+  test("the logo slot: an <img alt=\"\"> of brand/logo.svg and a hidden Commons label", () => {
+    const nodes = walk(Rail({ ...railProps, items: railModel("cost") }));
+    const img = nodes.find((n) => n.type === "img")!;
+    expect(img.props).toMatchObject({ src: "brand/logo.svg", alt: "" });
+    expect(nodes.some((n) => n.props.class === "sr-only" && textOf(n) === "Commons")).toBe(true);
+    const svg = readFileSync(join(import.meta.dirname, "..", "ui", "brand", "logo.svg"), "utf8");
+    expect(svg).toContain("currentColor");
+    expect(svg).not.toMatch(/<script|\bon\w+=/i);
+  });
+
+  test("the rail and its transition: logical sides only, transition off under reduced motion", () => {
+    const css = readFileSync(join(import.meta.dirname, "..", "ui", "style.css"), "utf8");
+    expect(css).toMatch(/#app \{[^}]*transition: grid-template-columns/);
+    expect(css).toMatch(/prefers-reduced-motion: reduce\) \{ #app, \.rail-tip \{ transition: none; \}/);
+    expect(css).toMatch(/\.rail \{[^}]*border-inline-end/);
+  });
+});
+
+describe("signal header", () => {
+  test("dateLine shows the day in the browser's time zone and names the zone", () => {
+    const at = new Date("2026-12-17T23:30:00Z");
+    expect(dateLine(at, "Asia/Jerusalem")).toMatch(/18 December 2026 · Asia\/Jerusalem$/);
+    expect(dateLine(at, "UTC")).toMatch(/17 December 2026 · UTC$/);
+  });
+
+  test("the header's button opens the palette", () => {
+    let opened = 0;
+    const btn = walk(Header({ tz: "UTC", now: new Date(0), onPalette: () => opened++ })).find((n) => n.type === "button")!;
+    expect(textOf(btn)).toContain("Ask Commons or jump to…");
+    btn.props.onClick();
+    expect(opened).toBe(1);
   });
 });
 

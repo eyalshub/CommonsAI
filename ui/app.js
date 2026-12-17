@@ -1,13 +1,15 @@
 // @ts-check
-// The app shell: left navigation (Chat, then the Commons sections; a drawer on narrow screens), theme button, hash routes, keyboard (`/`, j/k, Ctrl/Cmd+K command palette), the browser's time zone, the memory pipeline alert banner. Pages live in ui/pages/.
+// The app shell (Signal): the icon rail (page groups, a drawer on narrow screens), the header and group tabs, theme button, hash routes, keyboard (`/`, j/k, Ctrl/Cmd+K command palette), the browser's time zone, the memory pipeline alert banner. Pages live in ui/pages/.
 import { Component, render } from "./vendor/preact.module.js";
 import { html } from "./lib/view.js";
 import { link, route } from "./lib/url.js";
 import { browserTz } from "./lib/format.js";
 import { get } from "./lib/api.js";
 import { t } from "./lib/i18n.js";
-import { sidebarModel } from "./lib/nav.js";
+import { groupTabs, railModel } from "./lib/nav.js";
 import { Palette } from "./components/palette.js";
+import { Rail } from "./components/rail.js";
+import { Header } from "./components/header.js";
 import { History } from "./components/history.js";
 import { SetupDialog } from "./components/setup-dialog.js";
 import { applyTheme, nextTheme, savedTheme } from "./lib/theme.js";
@@ -52,6 +54,8 @@ const tz = browserTz();
 applyTheme(savedTheme()); // before render; the CSP forbids an inline script in index.html
 const SKIP_KEY = "commons.setupSkipped"; // Skip (a local Ollama): not asked again in this browser
 const skipped = () => { try { return localStorage.getItem(SKIP_KEY) === "1"; } catch { return false; } };
+const RAIL_KEY = "commons.rail"; // "labels": the rail shows its labels on wide screens
+const savedLabels = () => { try { return localStorage.getItem(RAIL_KEY) === "labels"; } catch { return false; } };
 const THEME_NAMES = { system: t("theme.system"), light: t("theme.light"), dark: t("theme.dark") };
 
 /** @typedef {{ code: string, message: string }} SensorAlert */
@@ -68,11 +72,11 @@ export function alertBanner(alerts) {
   </div>`;
 }
 
-/** @extends {Component<{}, { hash: string, alerts: SensorAlert[], collapsed: boolean, open: boolean, theme: string, palette: boolean, models: string[], setup: boolean }>} */
+/** @extends {Component<{}, { hash: string, alerts: SensorAlert[], expanded: boolean, open: boolean, theme: string, palette: boolean, models: string[], setup: boolean }>} */
 class App extends Component {
   constructor() {
     super();
-    this.state = { hash: location.hash, alerts: [], collapsed: false, open: false, theme: savedTheme(), palette: false, models: [], setup: false };
+    this.state = { hash: location.hash, alerts: [], expanded: savedLabels(), open: false, theme: savedTheme(), palette: false, models: [], setup: false };
     // fetched on load and on every route change; a failed fetch keeps the last answer (the page shows its own error)
     this.loadAlerts = () => {
       get("sensors").then((b) => this.setState({ alerts: b.alerts ?? [] }), () => {});
@@ -115,11 +119,15 @@ class App extends Component {
         this.openPalette();
       }
     };
-    this.toggleCollapsed = () => this.setState({ collapsed: !this.state.collapsed });
+    this.toggleLabels = () => {
+      const expanded = !this.state.expanded;
+      try { localStorage.setItem(RAIL_KEY, expanded ? "labels" : "icons"); } catch { /* storage blocked: lasts for this page */ }
+      this.setState({ expanded });
+    };
     // the drawer takes focus when it opens; the page behind it is inert until it closes
     this.toggleOpen = () =>
       this.setState({ open: !this.state.open }, () => {
-        if (this.state.open) /** @type {HTMLElement | null} */ (document.querySelector("#nav .new-chat"))?.focus();
+        if (this.state.open) /** @type {HTMLElement | null} */ (document.querySelector("#nav .rail-item"))?.focus();
       });
     this.cycleTheme = () => {
       const theme = nextTheme(this.state.theme);
@@ -145,33 +153,22 @@ class App extends Component {
     const r = route(this.state.hash);
     const page = PAGES.find((p) => p.key === r.page);
     document.title = `${page?.title ?? t("app.notFound")} · ${t("app.brand")}`;
-    const { collapsed, open, theme } = this.state;
-    const side = sidebarModel(r.page);
-    const cur = (/** @type {boolean} */ c) => (c ? "page" : undefined);
+    const { expanded, open, theme } = this.state;
+    const tabs = groupTabs(r.page);
+    const themeLabel = t("theme.button", { theme: THEME_NAMES[/** @type {keyof typeof THEME_NAMES} */ (theme)] ?? theme });
     return html`<a class="skip" href="#main" onClick=${skip}>${t("app.skip")}</a>
       <div class="topbar">
         <button type="button" id="nav-toggle" class="btn btn-icon btn-ghost" aria-expanded=${String(open)} aria-controls="nav" aria-label=${t("nav.menu")} onClick=${this.toggleOpen}>☰</button>
         <span class="brand">${t("app.brand")}</span>
       </div>
       ${open ? html`<div class="scrim" onClick=${this.toggleOpen}></div>` : null}
-      <nav id="nav" class=${`nav${collapsed ? " collapsed" : ""}${open ? " open" : ""}`} aria-label=${t("nav.label")}>
-        <div class="nav-head">
-          <p class="brand">${t("app.brand")}</p>
-          <button type="button" class="btn btn-icon btn-ghost" aria-label=${t("nav.search")} title=${t("nav.searchTitle")} onClick=${this.openPalette}>⌕</button>
-          <button type="button" class="btn btn-icon btn-ghost nav-collapse" aria-expanded=${String(!collapsed)} aria-controls="nav-body" aria-label=${collapsed ? t("nav.expand") : t("nav.collapse")} onClick=${this.toggleCollapsed}>${collapsed ? "»" : "«"}</button>
-        </div>
-        <div id="nav-body" class="nav-body">
-          <a class="btn btn-primary new-chat" href=${link("chat", null, { new: "1" })}>${t("nav.newChat")}</a>
-          <ul class="chat-link"><li><a href=${side.chat.href} aria-current=${cur(side.chat.current)}>${t("nav.chat")}</a></li></ul>
-          <${History} current=${r.page === "chat" ? r.id : null} />
-          ${side.sections.map((s) => html`<section key=${s.id}><h2 class="nav-h">${s.label}</h2><ul>${s.items.map((i) => html`<li key=${i.key}><a href=${i.href} aria-current=${cur(i.current)}>${i.label}</a></li>`)}</ul></section>`)}
-          <p class="tz" title=${t("nav.tz")}>${tz}</p>
-          <button type="button" class="btn btn-ghost theme-btn" onClick=${this.cycleTheme}>${t("theme.button", { theme: THEME_NAMES[/** @type {keyof typeof THEME_NAMES} */ (theme)] ?? theme })}</button>
-        </div>
-      </nav>
+      <${Rail} items=${railModel(r.page)} expanded=${expanded} open=${open} themeLabel=${themeLabel} onPalette=${this.openPalette} onTheme=${this.cycleTheme} onLabels=${this.toggleLabels}>
+        <a class="btn btn-primary new-chat" href=${link("chat", null, { new: "1" })}>${t("nav.newChat")}</a>
+        <${History} current=${r.page === "chat" ? r.id : null} />
+      <//>
       <${Palette} open=${this.state.palette} onClose=${this.closePalette} models=${this.state.models} onModel=${this.onModel} />
       <${SetupDialog} open=${this.state.setup} onDone=${this.setupDone} onSkip=${this.skipSetup} onClose=${this.closeSetup} />
-      <main id="main" tabindex="-1" inert=${open || undefined}>${alertBanner(this.state.alerts)}${page ? html`<${page.view} key=${this.state.hash} id=${r.id} state=${r.state} tz=${tz} />` : html`<h1>${t("app.notFound")}</h1><p class="empty">${t("app.notFoundBody", { page: r.page })}</p>`}</main>`;
+      <main id="main" tabindex="-1" inert=${open || undefined}>${r.page === "chat" ? null : html`<${Header} tz=${tz} now=${new Date()} onPalette=${this.openPalette} />`}${alertBanner(this.state.alerts)}${tabs.items.length ? html`<nav class="tabs group-tabs" aria-label=${t("tabs.label", { group: tabs.label })}>${tabs.items.map((i) => html`<a key=${i.key} href=${i.href} aria-current=${i.current ? "page" : undefined}>${i.label}</a>`)}</nav>` : null}${page ? html`<${page.view} key=${this.state.hash} id=${r.id} state=${r.state} tz=${tz} />` : html`<h1>${t("app.notFound")}</h1><p class="empty">${t("app.notFoundBody", { page: r.page })}</p>`}</main>`;
   }
 }
 
