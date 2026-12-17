@@ -1274,6 +1274,72 @@ describe("design tokens", () => {
     expect(defined.length).toBeGreaterThan(3);
     for (const t of defined) expect(css, t).toContain(`var(${t})`);
   });
+
+  // Signal Stage 1: the contrast rules of ui/AGENTS.md, read from tokens.css for both themes
+  const tokensCss = readFileSync(join(import.meta.dirname, "..", "ui", "css", "tokens.css"), "utf8");
+  const block = (re: RegExp) => Object.fromEntries([...tokensCss.match(re)![1]!.matchAll(/(--c-[\w-]+)\s*:\s*([^;]+);/g)].map((m) => [m[1]!, m[2]!.trim()]));
+  const THEMES_CSS = {
+    daylight: block(/:root\s*\{([^}]*)\}/),
+    dusk: block(/:root\[data-theme="dark"\]\s*\{([^}]*)\}/),
+  };
+  /** [r, g, b, a] from #rrggbb or rgb(r g b / a) */
+  const rgba = (v: string): number[] => {
+    const hex = v.match(/^#([0-9a-f]{6})$/i);
+    if (hex) return [0, 2, 4].map((i) => parseInt(hex[1]!.slice(i, i + 2), 16)).concat(1);
+    const fn = v.match(/^rgb\(\s*(\d+)\s+(\d+)\s+(\d+)\s*(?:\/\s*([\d.]+))?\s*\)$/);
+    if (!fn) throw new Error(`not a colour: ${v}`);
+    return [Number(fn[1]), Number(fn[2]), Number(fn[3]), fn[4] === undefined ? 1 : Number(fn[4])];
+  };
+  /** a colour composited over an opaque surface */
+  const over = (c: number[], under: number[]) => c.slice(0, 3).map((x, i) => x * c[3]! + under[i]! * (1 - c[3]!));
+  const lum = (c: number[]) => {
+    const [r, g, b] = c.map((x) => ((x /= 255) <= 0.03928 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4));
+    return 0.2126 * r! + 0.7152 * g! + 0.0722 * b!;
+  };
+  const ratio = (a: number[], b: number[]) => {
+    const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p);
+    return (x! + 0.05) / (y! + 0.05);
+  };
+
+  for (const [theme, tk] of Object.entries(THEMES_CSS)) {
+    const c = (name: string) => rgba(tk[name] ?? (() => { throw new Error(`${theme} lacks ${name}`); })());
+    const surfaces = { bg: c("--c-bg"), panel: c("--c-panel") };
+
+    test(`${theme}: every text pair meets AA (4.5:1)`, () => {
+      const fails: string[] = [];
+      const check = (fg: number[], bg: number[], what: string) => { const r = ratio(fg, bg); if (r < 4.5) fails.push(`${what} ${r.toFixed(2)}`); };
+      for (const [sn, s] of Object.entries(surfaces)) {
+        for (const t of ["--c-fg", "--c-muted", "--c-accent-ink", "--c-good", "--c-warn", "--c-bad"]) check(c(t), s, `${t} on ${sn}`);
+        for (const k of ["good", "warn", "bad"]) check(c(`--c-${k}`), over(c(`--c-${k}-soft`), s), `--c-${k} on its soft chip over ${sn}`);
+        check(c("--c-accent-ink"), over(c("--c-accent-soft"), s), `--c-accent-ink on accent-soft over ${sn}`);
+      }
+      check(c("--c-on-accent"), c("--c-accent"), "on-accent on accent");
+      check(c("--c-on-accent"), c("--c-accent-ink"), "on-accent on accent-ink (hover)");
+      for (const k of ["good", "warn", "bad"]) check(c("--c-on-status"), c(`--c-${k}`), `on-status on ${k}`);
+      expect(fails).toEqual([]);
+    });
+
+    test(`${theme}: controls and chart marks meet 3:1`, () => {
+      const fails: string[] = [];
+      const check = (fg: number[], bg: number[], what: string) => { const r = ratio(fg, bg); if (r < 3) fails.push(`${what} ${r.toFixed(2)}`); };
+      for (const [sn, s] of Object.entries(surfaces)) check(c("--c-line-strong"), s, `line-strong on ${sn}`);
+      for (let i = 0; i <= 5; i++) check(c(`--c-s${i}`), surfaces.panel, `--c-s${i} on panel`);
+      expect(fails).toEqual([]);
+    });
+  }
+
+  test("the OS-dark block equals the Dusk block", () => {
+    const media = block(/prefers-color-scheme:\s*dark\)\s*\{\s*:root:not\(\[data-theme="light"\]\)\s*\{([^}]*)\}/);
+    expect(media).toEqual(THEMES_CSS.dusk);
+  });
+
+  test("every --c-* a ui css file uses is defined in tokens.css", () => {
+    const defined = new Set([...tokensCss.matchAll(/(--c-[\w-]+)\s*:/g)].map((m) => m[1]!));
+    const uiDir = join(import.meta.dirname, "..", "ui");
+    const css = [join(uiDir, "style.css"), ...readdirSync(join(uiDir, "css")).map((f) => join(uiDir, "css", f))].map((f) => readFileSync(f, "utf8")).join("\n");
+    const used = new Set([...css.matchAll(/var\((--c-[\w-]+)/g)].map((m) => m[1]!));
+    expect([...used].filter((n) => !defined.has(n))).toEqual([]);
+  });
 });
 
 // --- Stage 3 Task 4: tool events and citations ---

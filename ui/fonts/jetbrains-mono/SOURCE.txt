@@ -1,0 +1,6 @@
+JetBrainsMono[wght].woff2 (113,672 bytes, variable, weights 100-800), unmodified.
+Repo: https://github.com/JetBrains/JetBrainsMono
+Commit: 02bb50b082dad9ef8a0f33ac393839202b760223 ("Built fonts", 2024-08-08), after release v2.304, which has no variable woff2.
+URL: https://raw.githubusercontent.com/JetBrains/JetBrainsMono/02bb50b082dad9ef8a0f33ac393839202b760223/fonts/webfonts/JetBrainsMono%5Bwght%5D.woff2
+Licence: OFL.txt beside this file (SIL Open Font License 1.1, from tag v2.304).
+Downloaded 2026-12-17 for the Commons dashboard (ui/css/tokens.css @font-face).

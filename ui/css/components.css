@@ -33,7 +33,7 @@
 .tabs > *:hover { color: var(--c-fg); }
 .tabs > [aria-selected="true"], .tabs > [aria-current="page"] { color: var(--c-fg); font-weight: 600; border-block-end-color: var(--c-accent); }
 
-.card { background: var(--c-bg); border: 1px solid var(--c-line); border-radius: var(--r-2); padding: var(--sp-3) var(--sp-4); box-shadow: var(--shadow-1); }
+.card { background: var(--c-panel); border: 1px solid var(--c-line); border-radius: var(--r-2); padding: var(--sp-3) var(--sp-4); box-shadow: var(--shadow-1); }
 
 .badge { display: inline-block; padding: 0 var(--sp-2); border-radius: var(--r-pill); font-size: var(--fs-1); background: var(--c-panel); color: var(--c-fg); border: 1px solid var(--c-line); }
 .badge.warn { background: var(--c-warn-bg); color: var(--c-warn-fg); border-color: var(--c-warn-fg); }

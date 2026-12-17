@@ -1,6 +1,6 @@
 /* Commons dashboard pages. Tokens: css/tokens.css; components: css/components.css. Logical properties only; no inline styles (CSP style-src 'self'). */
 * { box-sizing: border-box; }
-body { margin: 0; background: var(--c-bg); color: var(--c-fg); }
+body { margin: 0; color: var(--c-fg); background-color: var(--c-bg); background-image: radial-gradient(var(--c-dot) 1px, transparent 1px); background-size: var(--dot-gap) var(--dot-gap); } /* the Signal dot grid */
 #app { display: grid; grid-template-columns: 13rem minmax(0, 1fr); min-height: 100vh; }
 a { color: var(--c-link); text-underline-offset: 0.2em; }
 :focus-visible { outline: var(--focus-ring); outline-offset: 2px; }
@@ -14,7 +14,7 @@ table, pre, code, .json, .mono { direction: ltr; unicode-bidi: isolate; } /* tec
 .skip { position: absolute; inset-inline-start: -999px; top: 0; background: var(--c-bg); padding: 0.5rem; z-index: 2; }
 .skip:focus { inset-inline-start: 0.5rem; }
 
-.nav { background: var(--c-panel); border-inline-end: 1px solid var(--c-line); padding: var(--sp-3); position: sticky; inset-block-start: 0; block-size: 100vh; overflow-y: auto; }
+.nav { background: var(--c-rail); border-inline-end: 1px solid var(--c-line); padding: var(--sp-3); position: sticky; inset-block-start: 0; block-size: 100vh; overflow-y: auto; }
 .nav-head { display: flex; align-items: center; justify-content: space-between; margin-block-end: var(--sp-3); }
 .nav .brand, .topbar .brand { font-weight: 700; margin: 0; margin-inline-start: var(--sp-2); }
 .nav ul { list-style: none; margin: 0; padding: 0; }
@@ -43,7 +43,7 @@ main { padding: 1.25rem 1.5rem 3rem; min-width: 0; }
 .row { display: flex; flex-wrap: wrap; gap: var(--sp-3); align-items: end; }
 .muted, .note { color: var(--c-muted); }
 .loading { color: var(--c-muted); }
-.error:not(.toast, .badge) { background: var(--c-err-bg); color: var(--c-err-fg); padding: 0.5rem 0.75rem; border-radius: 4px; }
+.error:not(.toast, .badge) { background: var(--c-err-bg); color: var(--c-err-fg); padding: 0.5rem 0.75rem; border-radius: var(--r-1); }
 .warn { background: var(--c-warn-bg); color: var(--c-warn-fg); }
 .bad { color: var(--c-err-fg); font-weight: 600; }
 .good { color: var(--c-ok-fg); }
@@ -55,13 +55,13 @@ table.list th, table.list td, table.chart-table th, table.chart-table td { text-
 table.list thead th { color: var(--c-muted); font-weight: 600; white-space: nowrap; }
 table.list tbody tr[class~="warn"] td { background: var(--c-warn-bg); color: var(--c-warn-fg); }
 table.list tbody tr:hover td { background: var(--c-panel); }
-table.list td.num, table.list th.num { text-align: end; font-variant-numeric: tabular-nums; white-space: nowrap; }
+table.list td.num, table.list th.num { text-align: end; font-family: var(--font-mono); font-variant-numeric: tabular-nums; white-space: nowrap; }
 table.list td.when { white-space: nowrap; }
 table.chart-table caption { text-align: start; color: var(--c-muted); padding: 0.25rem 0; }
 
 /* forms */
 label { display: flex; flex-direction: column; gap: 0.2rem; font-size: 0.85rem; color: var(--c-muted); }
-input, select, button { font: inherit; color: var(--c-fg); background: var(--c-bg); border: 1px solid var(--c-line-strong); border-radius: 4px; padding: 0.3rem 0.5rem; }
+input, select, button { font: inherit; color: var(--c-fg); background: var(--c-bg); border: 1px solid var(--c-line-strong); border-radius: var(--r-1); padding: 0.3rem 0.5rem; }
 button { cursor: pointer; background: var(--c-panel); }
 button:hover { border-color: var(--c-muted); }
 .filters { margin-bottom: 1rem; }
@@ -72,11 +72,11 @@ button:hover { border-color: var(--c-muted); }
 
 /* tiles */
 .tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(13rem, 1fr)); gap: 0.6rem; }
-.tile { border: 1px solid var(--c-line); border-radius: 6px; padding: 0.55rem 0.7rem; background: var(--c-bg); }
+.tile { border: 1px solid var(--c-line); border-radius: var(--r-2); padding: 0.55rem 0.7rem; background: var(--c-panel); }
 .tile.warn { border-color: var(--c-warn-fg); }
 .tile .name { font-size: 0.8rem; color: var(--c-muted); }
 .tile.warn .name { color: var(--c-warn-fg); }
-.tile .value { font-size: 1.15rem; font-weight: 600; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.tile .value { font-family: var(--font-mono); font-size: 1.15rem; font-weight: 600; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .tile .value.na { font-size: 0.85rem; font-weight: 400; color: var(--c-muted); }
 .tile.warn .value.na { color: var(--c-warn-fg); }
 
@@ -88,7 +88,7 @@ button:hover { border-color: var(--c-muted); }
 
 /* charts */
 .figure { margin: 0.5rem 0 1rem; }
-svg.chart { width: 100%; height: 10rem; display: block; background: var(--c-panel); border-radius: 4px; }
+svg.chart { width: 100%; height: 10rem; display: block; background: var(--c-panel); border-radius: var(--r-1); }
 .tile svg.chart { height: 1.75rem; background: none; }
 .chart .line { fill: none; stroke-width: 2; stroke-linecap: round; vector-effect: non-scaling-stroke; }
 .chart .s0 { fill: var(--c-s0); stroke: var(--c-s0); } .chart .s1 { fill: var(--c-s1); stroke: var(--c-s1); } .chart .s2 { fill: var(--c-s2); stroke: var(--c-s2); }
@@ -99,7 +99,7 @@ svg.chart { width: 100%; height: 10rem; display: block; background: var(--c-pane
 .key.s0 { background: var(--c-s0); } .key.s1 { background: var(--c-s1); } .key.s2 { background: var(--c-s2); } .key.s3 { background: var(--c-s3); }
 
 /* JSON and bodies */
-.json, .raw { background: var(--c-panel); border-radius: 4px; padding: 0.5rem 0.75rem; overflow: auto; max-height: 32rem; font-family: var(--font-mono); font-size: 0.85rem; }
+.json, .raw { background: var(--c-panel); border-radius: var(--r-1); padding: 0.5rem 0.75rem; overflow: auto; max-height: 32rem; font-family: var(--font-mono); font-size: 0.85rem; }
 .raw { white-space: pre-wrap; overflow-wrap: anywhere; margin: 0; }
 .j-list { list-style: none; margin: 0; padding-inline-start: 1.25rem; }
 .j-str { white-space: pre-wrap; overflow-wrap: anywhere; color: var(--c-ok-fg); }
@@ -111,14 +111,14 @@ svg.chart { width: 100%; height: 10rem; display: block; background: var(--c-pane
 .turn { border-inline-start: 3px solid var(--c-line); padding-inline-start: 0.75rem; margin: 1rem 0; }
 .turn > h3 { margin-top: 0; }
 .prompt { white-space: pre-wrap; overflow-wrap: anywhere; margin: 0.25rem 0 0.5rem; }
-details.request { border: 1px solid var(--c-line); border-radius: 6px; margin: 0.4rem 0; background: var(--c-bg); }
+details.request { border: 1px solid var(--c-line); border-radius: var(--r-2); margin: 0.4rem 0; background: var(--c-panel); }
 details.request > summary { padding: 0.4rem 0.6rem; cursor: pointer; display: flex; flex-wrap: wrap; gap: 0.25rem 0.9rem; }
 details.request > .inner { padding: 0 0.75rem 0.75rem; }
-.tag { display: inline-block; padding: 0 0.4rem; border-radius: 3px; font-size: 0.8rem; border: 1px solid var(--c-line); }
+.tag { display: inline-block; padding: 0 0.4rem; border-radius: var(--r-1); font-size: 0.8rem; border: 1px solid var(--c-line); }
 .tag.bad { border-color: var(--c-err-fg); }
 .tag.warn { border-color: var(--c-warn-fg); }
-.hidden-arm { background: var(--c-warn-bg); color: var(--c-warn-fg); padding: 0.4rem 0.6rem; border-radius: 4px; }
-.action { border: 1px solid var(--c-line); border-radius: 6px; padding: 0.5rem 0.75rem; margin: 0.5rem 0; background: var(--c-bg); }
+.hidden-arm { background: var(--c-warn-bg); color: var(--c-warn-fg); padding: 0.4rem 0.6rem; border-radius: var(--r-1); }
+.action { border: 1px solid var(--c-line); border-radius: var(--r-2); padding: 0.5rem 0.75rem; margin: 0.5rem 0; background: var(--c-panel); }
 .action p { max-width: 60rem; }
 .actions { margin: 0.75rem 0; }
 .act { display: contents; }
@@ -142,7 +142,7 @@ section.inbox h2 .count { color: var(--c-muted); font-weight: 400; }
 }
 
 /* memory Stage 1c: the sensor alert banner above every page (warn colours, AA in both themes) */
-.alert-banner { background: var(--c-warn-bg); color: var(--c-warn-fg); border: 1px solid var(--c-warn-fg); border-radius: 4px; padding: 0.5rem 0.75rem; margin: 0 0 1rem; }
+.alert-banner { background: var(--c-warn-bg); color: var(--c-warn-fg); border: 1px solid var(--c-warn-fg); border-radius: var(--r-1); padding: 0.5rem 0.75rem; margin: 0 0 1rem; }
 .alert-banner ul { margin: 0.25rem 0 0; padding-inline-start: 1.25rem; }
 .alert-banner a { color: var(--c-warn-fg); font-weight: 600; }
 
