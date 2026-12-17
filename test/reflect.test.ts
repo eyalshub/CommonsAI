@@ -721,7 +721,7 @@ test("no ladder decision: prompt unchanged", () => {
   const p = reflectionPrompt(t, TODAY, 5);
   expect(reflectionPrompt(t, TODAY, 5, undefined)).toEqual(p);
   // sha256 of today's system and user text, taken before Task 6 changed prompts.ts
-  expect([promptHash(p.system), promptHash(p.user)]).toEqual(["3e933a220fd748e6d79b609374a6a5097e211fc1ea74f9feab0e5f3b04551784", "0837f412b9752386ee8a25afc7f11ab6a30e286aa0ed9aa582fa818123d05f71"]);
+  expect([promptHash(p.system), promptHash(p.user)]).toEqual(["4ee5dc833a6ab8262a793349cbf0625f7a57bd73bc400f771cce616e0af84c31", "0837f412b9752386ee8a25afc7f11ab6a30e286aa0ed9aa582fa818123d05f71"]);
 });
 
 test("outcome block: appended to today's system text; a score gives 'complexity score <n> of 5', a null score the not-scored wording", () => {
