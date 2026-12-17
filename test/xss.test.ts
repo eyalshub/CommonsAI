@@ -302,6 +302,14 @@ describe("XSS through the M10.6 pages (Review Focus 4)", () => {
     const f = (label: string) => ({ label, metrics: { [PAYLOADS[2]!]: { value: 1 }, cost_per_turn_usd_p50: { value: null, reason: PAYLOADS[3] } } });
     expectTextOnly(table(compareView(f(PAYLOADS[0]!), f(PAYLOADS[1]!))), [PAYLOADS[0]!, PAYLOADS[1]!, PAYLOADS[3]!]);
   });
+
+  test("Compare: a hostile metric name that moved renders as text; hostile labels sit beside a real metric's trend chip", () => {
+    const f = (label: string, v: number) => ({ label, metrics: { [PAYLOADS[1]!]: { value: v }, error_rate: { value: v / 100 } } });
+    const tree = table(compareView(f(PAYLOADS[0]!, 1), f(PAYLOADS[3]!, 2)));
+    expectTextOnly(tree, [PAYLOADS[0]!, PAYLOADS[1]!, PAYLOADS[3]!]);
+    const chips = walk(tree).filter((n) => String(n.props.class ?? "").startsWith("trend "));
+    expect(chips.map((n) => n.props.class)).toEqual(["trend bad"]); // error_rate went up; the unknown hostile metric is n/a, no chip
+  });
 });
 
 import { view as routingView } from "../ui/pages/routing.js";

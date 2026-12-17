@@ -35,6 +35,13 @@
 
 .card { background: var(--c-panel); border: 1px solid var(--c-line); border-radius: var(--r-2); padding: var(--sp-3) var(--sp-4); box-shadow: var(--shadow-1); }
 
+/* .trend: a chip whose arrow is the move and whose colour is the meaning (ui/lib/signal.js trendTone); its words say both */
+.trend { display: inline-flex; align-items: center; gap: var(--sp-1); padding: 0 var(--sp-2); border-radius: var(--r-pill); font-family: var(--font-mono); font-size: var(--fs-1); white-space: nowrap; border: 1px solid transparent; }
+.trend.good { background: var(--c-good-soft); color: var(--c-good); }
+.trend.bad { background: var(--c-bad-soft); color: var(--c-bad); }
+.trend.warn { background: var(--c-warn-soft); color: var(--c-warn); }
+.trend.neutral { background: var(--c-panel); color: var(--c-muted); border-color: var(--c-line); }
+
 .badge { display: inline-block; padding: 0 var(--sp-2); border-radius: var(--r-pill); font-size: var(--fs-1); background: var(--c-panel); color: var(--c-fg); border: 1px solid var(--c-line); }
 .badge.warn { background: var(--c-warn-bg); color: var(--c-warn-fg); border-color: var(--c-warn-fg); }
 .badge.error { background: var(--c-err-bg); color: var(--c-err-fg); border-color: var(--c-err-fg); }

@@ -6,6 +6,7 @@ import { get } from "../lib/api.js";
 import { link } from "../lib/url.js";
 import { metricText } from "../lib/format.js";
 import { DIRECTION, VOLUME } from "../lib/direction.js";
+import { trendChip } from "../lib/signal.js";
 
 /** Days in a baseline range, both ends included; null for a file without one. @param {any} r */
 const daysOf = (r) => (r?.from && r?.to ? Math.round((Date.parse(r.to) - Date.parse(r.from)) / 86_400_000) + 1 : null);
@@ -33,7 +34,9 @@ export function compareView(a, b) {
       return {
         key: name, cls: verdict === "worse" ? "warn" : undefined,
         cells: [{ text: name.replaceAll("_", " "), cls: "mono" }, { text: metricText(name, x), cls: "num" }, { text: metricText(name, y), cls: "num" },
-          { text: change === null ? "—" : sign + metricText(name, { value: change }), cls: "num" }, verdict],
+          { text: change === null ? "—" : sign + metricText(name, { value: change }), cls: "num" },
+          // Signal: better / worse / changed as a trend chip (colour by meaning); same, n/a and not comparable stay words
+          { text: verdict, chip: ["better", "worse", "changed"].includes(verdict) ? trendChip(name, x.value, y.value) : null }],
       };
     }),
     empty: "Neither file holds a metric.",

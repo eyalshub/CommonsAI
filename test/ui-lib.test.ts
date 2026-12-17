@@ -8,7 +8,8 @@ import { EN, t } from "../ui/lib/i18n.js";
 import { GROUPS, PAGE_TITLES, groupTabs, railModel } from "../ui/lib/nav.js";
 import { Rail } from "../ui/components/rail.js";
 import { Header } from "../ui/components/header.js";
-import { dateLine } from "../ui/lib/signal.js";
+import { dateLine, trendChip, trendTone } from "../ui/lib/signal.js";
+import { table } from "../ui/lib/view.js";
 import { ICON_NAMES } from "../ui/lib/icons.js";
 import { bar, line, scale, sparkline, stackedBar } from "../ui/lib/chart.js";
 import { textOf, walk } from "./helpers/vnodes.ts";
@@ -758,7 +759,7 @@ describe("M10.6 pages", () => {
     const b = file("after", { cost_per_turn_usd_p50: 0.01, cache_read_share: 0.5, agent_input_tokens_p50: 5040, tool_def_share: 0.4, model_spend_share: 0.9, error_rate: 0.02 });
     const t = compareView(a, b);
     expect(t.columns).toEqual(["Metric", "before", "after", "Change", "Verdict"]);
-    const verdicts = Object.fromEntries(t.rows.map((r) => [r.key, r.cells[4]]));
+    const verdicts = Object.fromEntries(t.rows.map((r) => [r.key, cells(r)[4]]));
     expect(verdicts).toEqual({ cost_per_turn_usd_p50: "better", agent_input_tokens_p50: "same", model_spend_share: "changed", error_rate: "worse", cache_read_share: "worse", tool_def_share: "n/a" });
     const cost = t.rows.find((r) => r.key === "cost_per_turn_usd_p50")!;
     expect(cells(cost)).toEqual(["cost per turn usd p50", "$0.02", "$0.01", "-$0.01", "better"]);
@@ -773,7 +774,7 @@ describe("M10.6 pages", () => {
   test("compareView: a volume metric across ranges of different length is not comparable, as diffBaselines; files without a range compare as before", () => {
     const file = (label: string, from: string, to: string, m: Record<string, number>) => ({ label, range: { from, to }, metrics: Object.fromEntries(Object.entries(m).map(([k, v]) => [k, { value: v }])) });
     const t = compareView(file("a", "2026-11-10", "2026-11-16", { agent_spend_usd: 1, cost_per_turn_usd_p50: 0.01 }), file("b", "2026-11-11", "2026-12-10", { agent_spend_usd: 19, cost_per_turn_usd_p50: 0.02 }));
-    expect(Object.fromEntries(t.rows.map((r) => [r.key, r.cells[4]]))).toEqual({ cost_per_turn_usd_p50: "worse", agent_spend_usd: "not comparable" });
+    expect(Object.fromEntries(t.rows.map((r) => [r.key, cells(r)[4]]))).toEqual({ cost_per_turn_usd_p50: "worse", agent_spend_usd: "not comparable" });
     expect(t.rows.find((r) => r.key === "agent_spend_usd")!.cls).toBeUndefined();
   });
 
@@ -961,6 +962,54 @@ describe("chat history on the Chat page", () => {
     expect(inSide[newChat]!.props.href).toBe("#/chat?new=1");
     expect(hist).toBeGreaterThan(newChat);
     expect(nodes.findIndex((n) => n.props.class === "chat")).toBeGreaterThan(nodes.indexOf(side)); // the thread comes after the column
+  });
+});
+
+describe("trend chip", () => {
+  test("trendTone: the arrow shows the move, the tone whether it helps (DIRECTION)", () => {
+    expect(trendTone("cost_per_turn_usd_p50", -0.01)).toEqual({ arrow: "↓", tone: "good" }); // lower is better, went down
+    expect(trendTone("cost_per_turn_usd_p50", 0.01)).toEqual({ arrow: "↑", tone: "bad" });
+    expect(trendTone("cache_read_share", 0.1)).toEqual({ arrow: "↑", tone: "good" }); // higher is better, went up
+    expect(trendTone("cache_read_share", -0.1)).toEqual({ arrow: "↓", tone: "bad" });
+  });
+
+  test("trendTone: a metric with no better direction is neutral, whatever the move", () => {
+    expect(trendTone("model_spend_share", 0.4)).toEqual({ arrow: "↑", tone: "neutral" });
+    expect(trendTone("not_in_direction", -2)).toEqual({ arrow: "↓", tone: "neutral" });
+  });
+
+  test("trendTone: a zero or unknown delta gives no chip", () => {
+    for (const d of [0, null, undefined, NaN, Infinity]) expect(trendTone("error_rate", d as any)).toBeNull();
+  });
+
+  test("trendChip: words carry the meaning (percent, direction, verdict); no base means no percent", () => {
+    expect(trendChip("cost_per_turn_usd_p50", 0.02, 0.0164)).toEqual({ arrow: "↓", tone: "good", text: "18.0% lower, better" });
+    expect(trendChip("error_rate", 0.01, 0.02)).toEqual({ arrow: "↑", tone: "bad", text: "100.0% higher, worse" });
+    expect(trendChip("model_spend_share", 0.5, 0.9)).toEqual({ arrow: "↑", tone: "neutral", text: "80.0% higher, changed" });
+    expect(trendChip("error_rate", 0, 0.02)).toEqual({ arrow: "↑", tone: "bad", text: "higher, worse" });
+    expect(trendChip("error_rate", 0.02, 0.02)).toBeNull();
+    expect(trendChip("error_rate", null, 0.02)).toBeNull();
+  });
+
+  test("Compare: better, worse and changed rows carry a chip in the Verdict column; same, n/a and not comparable do not", () => {
+    const file = (label: string, m: Record<string, number | null>) => ({ label, metrics: Object.fromEntries(Object.entries(m).map(([k, v]) => [k, { value: v }])) });
+    const t = compareView(file("a", { cost_per_turn_usd_p50: 0.02, error_rate: 0.01, model_spend_share: 0.5, agent_input_tokens_p50: 5000 }), file("b", { cost_per_turn_usd_p50: 0.01, error_rate: 0.02, model_spend_share: 0.9, agent_input_tokens_p50: 5040 }));
+    const chip = (k: string) => (t.rows.find((r) => r.key === k)!.cells[4] as any).chip ?? null;
+    expect(chip("cost_per_turn_usd_p50")).toEqual({ arrow: "↓", tone: "good", text: "50.0% lower, better" });
+    expect(chip("error_rate")).toMatchObject({ tone: "bad" });
+    expect(chip("model_spend_share")).toMatchObject({ tone: "neutral" });
+    expect(chip("agent_input_tokens_p50")).toBeNull(); // "same" (under 1%): no chip
+    const td = walk(table(t)).filter((n) => n.type === "td");
+    const chips = td.flatMap((n) => walk(n)).filter((n) => String(n.props.class ?? "").startsWith("trend "));
+    expect(chips.map((n) => n.props.class).sort()).toEqual(["trend bad", "trend good", "trend neutral"]);
+    expect(chips.length).toBe(3);
+    for (const c of chips) {
+      const arrow = walk(c).find((n) => n.props["aria-hidden"] === "true")!;
+      expect(["↑", "↓"]).toContain(textOf(arrow));
+      expect(textOf(c)).toMatch(/(lower|higher), (better|worse|changed)$/);
+    }
+    const css = readFileSync(join(import.meta.dirname, "..", "ui", "css", "components.css"), "utf8");
+    for (const tone of ["good", "bad", "warn", "neutral"]) expect(css, tone).toMatch(new RegExp(`\\.trend\\.${tone} \\{`));
   });
 });
 

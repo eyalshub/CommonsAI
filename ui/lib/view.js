@@ -8,7 +8,7 @@ import { when } from "./format.js";
 /** @type {(strings: TemplateStringsArray, ...values: any[]) => any} */
 export const html = htm.bind(h);
 
-/** @typedef {string | number | null | undefined | { text: string | number, href?: string, cls?: string, title?: string }} Cell */
+/** @typedef {string | number | null | undefined | { text: string | number, href?: string, cls?: string, title?: string, chip?: { arrow: string, tone: string, text: string } | null }} Cell */
 /** @typedef {{ key: string, href?: string, cls?: string, cells: Cell[] }} Row */
 /** @typedef {{ columns: string[], rows: Row[], empty?: string }} TableModel */
 
@@ -17,7 +17,9 @@ function cell(c, rowHref, first) {
   const o = c !== null && typeof c === "object" ? c : { text: c ?? "—" };
   const href = o.href ?? (first ? rowHref : undefined);
   // the first cell of a row with a detail holds its link, the j/k target (data-row)
-  const body = href ? html`<a href=${href} data-row=${first && rowHref ? "" : undefined}>${String(o.text)}</a>` : String(o.text);
+  // a trend chip (lib/signal.js trendChip) replaces the text: its words say the same and more, the arrow is aria-hidden
+  const shown = o.chip ? html`<span class=${`trend ${o.chip.tone}`}><span aria-hidden="true">${o.chip.arrow}</span> ${o.chip.text}</span>` : String(o.text);
+  const body = href ? html`<a href=${href} data-row=${first && rowHref ? "" : undefined}>${shown}</a>` : shown;
   return html`<td dir="auto" class=${o.cls} title=${o.title}>${body}</td>`;
 }
 
