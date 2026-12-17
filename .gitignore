@@ -32,3 +32,6 @@ src/tools/openwebui/tel_aviv_weather/
 
 # The coding agent's local plan workspace
 .superpowers/
+evals/datasets/*_results.json
+# Eval outputs: local paths, raw answers, and a copy of the run config
+evals/results/
