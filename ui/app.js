@@ -6,7 +6,7 @@ import { link, route } from "./lib/url.js";
 import { browserTz } from "./lib/format.js";
 import { get } from "./lib/api.js";
 import { t } from "./lib/i18n.js";
-import { groupTabs, railModel } from "./lib/nav.js";
+import { badgeMap, groupTabs, railModel } from "./lib/nav.js";
 import { Palette } from "./components/palette.js";
 import { Rail } from "./components/rail.js";
 import { Header } from "./components/header.js";
@@ -71,14 +71,16 @@ export function alertBanner(alerts) {
   </div>`;
 }
 
-/** @extends {Component<{}, { hash: string, alerts: SensorAlert[], expanded: boolean, open: boolean, theme: string, palette: boolean, models: string[], setup: boolean }>} */
+/** @extends {Component<{}, { hash: string, alerts: SensorAlert[], badges: { inbox: number, errors_7d: number } | null, expanded: boolean, open: boolean, theme: string, palette: boolean, models: string[], setup: boolean }>} */
 class App extends Component {
   constructor() {
     super();
-    this.state = { hash: location.hash, alerts: [], expanded: savedLabels(), open: false, theme: savedTheme(), palette: false, models: [], setup: false };
+    this.state = { hash: location.hash, alerts: [], badges: null, expanded: savedLabels(), open: false, theme: savedTheme(), palette: false, models: [], setup: false };
     // fetched on load and on every route change; a failed fetch keeps the last answer (the page shows its own error)
     this.loadAlerts = () => {
       get("sensors").then((b) => this.setState({ alerts: b.alerts ?? [] }), () => {});
+      // the rail's badges (Signal 3b), with the alerts; a failed fetch shows no badge, never an error in the rail
+      get("badges").then((b) => this.setState({ badges: b }), () => this.setState({ badges: null }));
     };
     this.onHash = () => {
       this.setState({ hash: location.hash, open: false });
@@ -161,7 +163,7 @@ class App extends Component {
         <span class="brand">${t("app.brand")}</span>
       </div>
       ${open ? html`<div class="scrim" onClick=${this.toggleOpen}></div>` : null}
-      <${Rail} items=${railModel(r.page)} expanded=${expanded} open=${open} themeLabel=${themeLabel} onPalette=${this.openPalette} onTheme=${this.cycleTheme} onLabels=${this.toggleLabels} />
+      <${Rail} items=${railModel(r.page, badgeMap(this.state.badges, this.state.alerts.length))} expanded=${expanded} open=${open} themeLabel=${themeLabel} onPalette=${this.openPalette} onTheme=${this.cycleTheme} onLabels=${this.toggleLabels} />
       <${Palette} open=${this.state.palette} onClose=${this.closePalette} models=${this.state.models} onModel=${this.onModel} />
       <${SetupDialog} open=${this.state.setup} onDone=${this.setupDone} onSkip=${this.skipSetup} onClose=${this.closeSetup} />
       <main id="main" tabindex="-1" inert=${open || undefined}>${r.page === "chat" ? null : html`<${Header} tz=${tz} now=${new Date()} onPalette=${this.openPalette} />`}${alertBanner(this.state.alerts)}${tabs.items.length ? html`<nav class="tabs group-tabs" aria-label=${t("tabs.label", { group: tabs.label })}>${tabs.items.map((i) => html`<a key=${i.key} href=${i.href} aria-current=${i.current ? "page" : undefined}>${i.label}</a>`)}</nav>` : null}${page ? html`<${page.view} key=${this.state.hash} id=${r.id} state=${r.state} tz=${tz} />` : html`<h1>${t("app.notFound")}</h1><p class="empty">${t("app.notFoundBody", { page: r.page })}</p>`}</main>`;

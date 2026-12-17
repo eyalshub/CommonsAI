@@ -5,13 +5,13 @@ import { html } from "../lib/view.js";
 import { t } from "../lib/i18n.js";
 import { icon } from "../lib/icons.js";
 
-/** The name beside an icon: the full name as a tooltip when collapsed, the short label when expanded (the full name is always the aria-label). @param {string} full @param {string} short @param {boolean} expanded */
+/** The name beside an icon: the full name (with a badge's meaning, "Quality, 3 errors") as a tooltip when collapsed, the short label when expanded (the full name is always the aria-label). @param {string} full @param {string} short @param {boolean} expanded */
 const name = (full, short, expanded) => html`<span class=${expanded ? "rail-label" : "tooltip rail-tip"} aria-hidden="true">${expanded ? short : full}</span>`;
 
 /** @param {import("../lib/nav.js").RailItem} i @param {boolean} expanded */
 const item = (i, expanded) => html`<li key=${i.id}>
   <a class="rail-item" href=${i.href} aria-label=${i.aria} aria-current=${i.current ? "page" : undefined}>
-    ${icon(i.icon)}${name(i.label, i.short, expanded)}${i.badge ? html`<span class=${`rail-badge ${i.badge.tone}`} aria-hidden="true">${i.badge.count}</span>` : null}
+    ${icon(i.icon)}${name(i.aria, i.short, expanded)}${i.badge ? html`<span class=${`rail-badge ${i.badge.tone}`} aria-hidden="true">${i.badge.count}</span>` : null}
   </a>
 </li>`;
 

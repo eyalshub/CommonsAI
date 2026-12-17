@@ -299,6 +299,12 @@ function inboxCount(db: DatabaseSync): number {
 /** The event kinds the Errors page and the inbox's new codes list (M7 review: fallback, hook, reflection were written but never shown). */
 const SHOWN_KINDS = "('error', 'refusal', 'auth', 'fallback', 'hook', 'reflection', 'guardrail')";
 
+/** Signal Stage 3b: the rail's badge counts, numbers only: the Inbox's open items (as Overview's inbox_count) and the events the Errors page shows in the window (events_kind_at). */
+export function badges(db: DatabaseSync, w: Window): { inbox: number; errors_7d: number } {
+  const errors = db.prepare(`select count(*) as n from events where kind in ${SHOWN_KINDS} and at >= ? and at < ?`).get(w.fromIso, w.toIso) as { n: number };
+  return { inbox: inboxCount(db), errors_7d: errors.n };
+}
+
 export function inbox(db: DatabaseSync, now = new Date()) {
   const week = isoWeek(now);
   return {

@@ -96,6 +96,8 @@ export function readRoutes(deps: DashboardDeps): Route[] {
     }),
     // memory Stage 1 §5: today's pipeline counters and the open alerts (the shell's banner)
     get("/sensors", () => ({ today: sensorCounters(db(), todayIn(deps.config.timezone), deps.config.timezone), alerts: sensorAlerts(db(), new Date()) })),
+    // Signal Stage 3b: the rail's badges (Inbox items to review, the last 7 local days' shown events); counts only, cheap enough for every route change
+    get("/badges", () => q.badges(db(), q.rangeWindow("7d", deps.config.timezone))),
     get("/inbox", () => {
       const w = q.rangeWindow("7d", deps.config.timezone);
       const r = { from: w.from, to: w.to, tz: w.tz };

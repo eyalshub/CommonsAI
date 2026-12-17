@@ -43,6 +43,22 @@ export function railModel(current, badges = {}) {
 }
 
 /**
+ * The rail's badges from `GET badges` and the open sensor alerts: Inbox items to review (accent, on Overview, whose group holds the Inbox), the last 7 days'
+ * shown events (bad, on Quality), memory pipeline alerts (warn, on Memory). A zero is no badge; a failed fetch (`counts` null) gives no count badge, never an error.
+ * There is no "better than last week" dot: no route serves a previous week yet.
+ * @param {{ inbox: number, errors_7d: number } | null} counts @param {number} alerts
+ * @returns {Record<string, Badge>}
+ */
+export function badgeMap(counts, alerts) {
+  /** @type {Record<string, Badge>} */
+  const out = {};
+  if (counts && counts.inbox > 0) out.overview = { count: counts.inbox, tone: "accent", kind: "review" };
+  if (counts && counts.errors_7d > 0) out.quality = { count: counts.errors_7d, tone: "bad", kind: "errors" };
+  if (alerts > 0) out.memory = { count: alerts, tone: "warn", kind: "alerts" };
+  return out;
+}
+
+/**
  * The tabs above a page: its group's pages, when the group has more than one; none otherwise.
  * @param {string} current
  * @returns {{ label: string, items: { key: string, label: string, href: string, current: boolean }[] }}

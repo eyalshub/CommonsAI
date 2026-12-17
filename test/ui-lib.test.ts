@@ -5,7 +5,7 @@ import { dayBuckets, dayRange, localDay, localMidnight, metricText, money, when 
 import { readState, route, writeState } from "../ui/lib/url.js";
 import { nextTheme, THEMES } from "../ui/lib/theme.js";
 import { EN, t } from "../ui/lib/i18n.js";
-import { GROUPS, PAGE_TITLES, groupTabs, railModel } from "../ui/lib/nav.js";
+import { GROUPS, PAGE_TITLES, badgeMap, groupTabs, railModel } from "../ui/lib/nav.js";
 import { Rail } from "../ui/components/rail.js";
 import { Header } from "../ui/components/header.js";
 import { dateLine, trendChip, trendTone } from "../ui/lib/signal.js";
@@ -870,6 +870,24 @@ describe("rail", () => {
     expect(groupTabs("cost").items).toEqual([]);
     expect(groupTabs("chat").items).toEqual([]);
     expect(groupTabs("nope").items).toEqual([]);
+  });
+
+  test("badgeMap: inbox items are accent on Overview, errors bad on Quality, sensor alerts warn on Memory; zero or a failed fetch shows none", () => {
+    expect(badgeMap({ inbox: 4, errors_7d: 3 }, 1)).toEqual({
+      overview: { count: 4, tone: "accent", kind: "review" }, quality: { count: 3, tone: "bad", kind: "errors" }, memory: { count: 1, tone: "warn", kind: "alerts" },
+    });
+    expect(badgeMap({ inbox: 0, errors_7d: 0 }, 0)).toEqual({});
+    expect(badgeMap(null, 0)).toEqual({}); // GET badges failed: no badge, no error
+    expect(badgeMap(null, 2)).toEqual({ memory: { count: 2, tone: "warn", kind: "alerts" } });
+  });
+
+  test("a badge's meaning is in the collapsed tooltip as well as the aria-label", () => {
+    const nodes = walk(Rail({ ...railProps, items: railModel("cost", badgeMap({ inbox: 0, errors_7d: 3 }, 0)) }));
+    const quality = nodes.find((n) => n.props.href === "#/errors")!;
+    expect(quality.props["aria-label"]).toBe("Quality, 3 errors");
+    expect(textOf(walk(quality).find((n) => n.props.class === "tooltip rail-tip"))).toBe("Quality, 3 errors");
+    expect(walk(quality).find((n) => n.props.class === "rail-badge bad")).toBeDefined();
+    expect(nodes.filter((n) => String(n.props.class ?? "").startsWith("rail-badge")).length).toBe(1);
   });
 
   test("a badge is said in the item's name; a zero count shows nothing", () => {

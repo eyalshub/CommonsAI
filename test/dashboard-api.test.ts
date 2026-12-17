@@ -58,7 +58,7 @@ const ROUTES = [
   "/overview", "/overview?range=1d&tz=Asia/Jerusalem", "/overview?range=30d", "/inbox", "/conversations", "/conversations/cv_seed_1", "/requests/rq_seed_5",
   "/requests/rq_seed_5?full=1", "/requests/rq_seed_5/forwarded", "/memories", "/memories/mem_seed_1", "/reflection/runs", "/reflection/runs/ref_seed_0", "/cost", "/cost?group=model&range=30d",
   "/models", "/compare/groups/cg_seed_0", "/errors", "/annotations", "/annotations/export.jsonl", "/eval/runs", "/eval/runs/ev_run_seed", "/settings", "/reflection/status",
-  "/metrics", "/metrics?names=error_rate,cache_breaks&group=profile&range=30d&tz=Asia/Jerusalem",
+  "/metrics", "/metrics?names=error_rate,cache_breaks&group=profile&range=30d&tz=Asia/Jerusalem", "/badges",
 ];
 
 test("GET metrics?group=config returns the groups", async () => {
@@ -614,6 +614,22 @@ test("GET /routing has jev null without judgments and the summary with them; no 
   const leaves = JSON.stringify(jev).match(/"[^"]*"/g)!.map((s) => s.slice(1, -1));
   const known = new Set([...Object.keys(jev), "deep", "family", "rung", "n", "bind", "2", JEV_PROMPT_VERSION]);
   expect(leaves.filter((s) => !known.has(s))).toEqual([]);
+});
+
+test("GET /badges counts open inbox items and the last 7 days' shown events, numbers only", async () => {
+  const c = await start({ seeded: false });
+  expect((await c.api("/badges")).body).toEqual({ inbox: 0, errors_7d: 0 });
+  const now = new Date().toISOString(), old = new Date(Date.now() - 30 * 86_400_000).toISOString();
+  c.db.prepare("insert into annotations(id, target_kind, target_id, label, created_at) values ('an_b1', 'request', 'rq_x', 'bad_answer', ?)").run(now);
+  c.db.prepare("insert into annotations(id, target_kind, target_id, label, created_at) values ('an_b2', 'request', 'rq_x', 'benchmark', ?)").run(now); // benchmark marks are not inbox items
+  const ev = c.db.prepare("insert into events(id, at, run_id, kind, code) values (?, ?, ?, ?, ?)");
+  ev.run("ev_b1", now, c.run.id, "error", "upstream.500");
+  ev.run("ev_b2", now, c.run.id, "refusal", "spend.cap");
+  ev.run("ev_b3", old, c.run.id, "error", "upstream.500"); // older than the window
+  ev.run("ev_b4", now, c.run.id, "dashboard.slow_query", "x"); // not a kind the Errors page shows
+  const r = await c.api("/badges");
+  expect(r.status).toBe(200);
+  expect(r.body).toEqual({ inbox: 1, errors_7d: 2 });
 });
 
 test("GET /sensors returns today and alerts", async () => {
