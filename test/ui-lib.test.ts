@@ -933,6 +933,23 @@ describe("rail", () => {
 });
 
 describe("chat history on the Chat page", () => {
+  test("sideOpenAfter: crossing into 64rem or wider opens the column; going narrow keeps the reader's toggle", () => {
+    expect(sideOpenAfter(true, false)).toBe(true);
+    expect(sideOpenAfter(true, true)).toBe(true);
+    expect(sideOpenAfter(false, true)).toBe(true);
+    expect(sideOpenAfter(false, false)).toBe(false);
+  });
+
+  test("the narrow summary is a 44px control in the normal text size and colour, labelled Chats", () => {
+    const nodes = walk(html`<${Chat} id=${null} state=${{}} tz="UTC" />`);
+    expect(textOf(nodes.find((n) => n.props.class === "chat-side-sum"))).toBe("Chats");
+    const css = readFileSync(join(import.meta.dirname, "..", "ui", "style.css"), "utf8");
+    const rule = css.match(/\.chat-side-sum \{([^}]*)\}/)![1]!;
+    expect(rule).toMatch(/min-block-size: 44px/);
+    expect(rule).toMatch(/font-size: var\(--fs-4\)/);
+    expect(rule).toMatch(/color: var\(--c-fg\)/);
+  });
+
   test("the Chat page holds New chat above the chat history, in a side column", () => {
     const nodes = walk(html`<${Chat} id=${null} state=${{}} tz="UTC" />`);
     const side = nodes.find((n) => String(n.props.class ?? "").split(" ").includes("chat-side"))!;
@@ -1186,7 +1203,7 @@ import { appWarning, displayPath, footerModel, httpHref, newChatId, runView, sea
 import { leafFrom, pathTo, siblings } from "../ui/lib/chat/tree.js";
 import { dayGroups } from "../ui/lib/chat/history.js";
 import { IMAGE_MAX_BYTES, readImage, safeImage } from "../ui/lib/chat/image.js";
-import { Chat, threadView } from "../ui/pages/chat.js";
+import { Chat, sideOpenAfter, threadView } from "../ui/pages/chat.js";
 import { APP_SNIPPET, appProfileFacts } from "../ui/pages/settings.js";
 
 describe("chat view", () => {

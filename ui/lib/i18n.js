@@ -82,6 +82,7 @@ export const EN = {
   "chat.openRecord": "Open record",
   "chat.untitled": "New chat",
   "chat.history": "Chat history",
+  "chat.sideTitle": "Chats",
   "chat.searchChats": "Search chats",
   "chat.noChats": "No chats yet.",
   "chat.noMatch": "No chat matches.",

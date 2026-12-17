@@ -44,7 +44,8 @@ table, pre, code, .json, .mono { direction: ltr; unicode-bidi: isolate; } /* tec
 /* the Chat page's history column (Signal 2b): beside the thread from 64rem, a collapsible block above it below */
 .chat-layout { display: grid; grid-template-columns: 15rem minmax(0, 1fr); gap: var(--sp-5); align-items: start; }
 .chat-side { position: sticky; inset-block-start: 0; max-block-size: 100vh; overflow-y: auto; padding-block-end: var(--sp-3); }
-.chat-side-sum { cursor: pointer; font-size: var(--fs-1); font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; color: var(--c-muted); padding-block: var(--sp-2); }
+.chat-side-sum { cursor: pointer; display: flex; align-items: center; gap: var(--sp-2); min-block-size: 44px; padding-inline: var(--sp-2); border-radius: var(--r-2); font-size: var(--fs-4); font-weight: 600; color: var(--c-fg); }
+.chat-side-sum:hover { background: var(--c-panel); }
 .chat-side .new-chat { inline-size: 100%; margin-block: var(--sp-2); }
 @media (max-width: 64rem) { .chat-layout { grid-template-columns: 1fr; } .chat-side { position: static; max-block-size: none; } }
 .row-menu { position: relative; }

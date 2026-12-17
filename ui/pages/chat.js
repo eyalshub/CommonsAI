@@ -341,6 +341,9 @@ function editor(m) {
   </article>`;
 }
 
+/** The history column's open state after the viewport crosses 64rem: crossing into wide opens it; going narrow keeps the reader's toggle. @param {boolean} wide @param {boolean} open */
+export const sideOpenAfter = (wide, open) => wide || open;
+
 /** The thread: user messages as text, replies from their parts (exported for the XSS test). @param {Msg[]} msgs */
 export function threadView(msgs) {
   return msgs.map((m) => {
@@ -381,6 +384,11 @@ export class Chat extends Component {
     this.pinned = true; // follow the stream until the user scrolls up
     // the history column starts open on wide screens, closed under 64rem; set once, so the reader's toggle survives re-renders
     this.sideOpen = typeof matchMedia !== "function" || matchMedia("(min-width: 64rem)").matches;
+    /** @type {HTMLDetailsElement | null} */
+    this.side = null;
+    this.onSideRef = (/** @type {HTMLDetailsElement | null} */ el) => { this.side = el; };
+    this.wideQuery = typeof matchMedia === "function" ? matchMedia("(min-width: 64rem)") : null;
+    this.onWide = (/** @type {MediaQueryListEvent} */ e) => { if (this.side) this.side.open = sideOpenAfter(e.matches, this.side.open); };
     this.onRef = (/** @type {HTMLTextAreaElement | null} */ el) => { this.input = el; };
     this.onChange = (/** @type {string | undefined} */ end) => {
       if (end !== undefined) {
@@ -469,6 +477,7 @@ export class Chat extends Component {
   }
 
   componentDidMount() {
+    this.wideQuery?.addEventListener("change", this.onWide);
     listener = this.onChange;
     addEventListener("scroll", this.onScroll, { passive: true });
     this.applyRoute();
@@ -495,6 +504,7 @@ export class Chat extends Component {
   }
 
   componentWillUnmount() {
+    this.wideQuery?.removeEventListener("change", this.onWide);
     if (listener === this.onChange) listener = null;
     removeEventListener("scroll", this.onScroll);
     if (this.frame && typeof cancelAnimationFrame === "function") cancelAnimationFrame(this.frame);
@@ -511,8 +521,8 @@ export class Chat extends Component {
     const choices = this.state.models.includes(model) ? this.state.models : [model, ...this.state.models];
     // Signal Stage 2b: New chat and the chat history are a side column of this page (they left the rail); under 64rem a collapsible block above the thread
     return html`<div class="chat-layout">
-      <details class="chat-side" open=${this.sideOpen}>
-        <summary class="chat-side-sum">${t("chat.history")}</summary>
+      <details class="chat-side" open=${this.sideOpen} ref=${this.onSideRef}>
+        <summary class="chat-side-sum">${t("chat.sideTitle")}</summary>
         <a class="btn btn-primary new-chat" href=${link("chat", null, { new: "1" })}>${t("nav.newChat")}</a>
         <${History} current=${this.props.id ?? null} />
       </details>
