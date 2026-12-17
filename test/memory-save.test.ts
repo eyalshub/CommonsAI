@@ -5,6 +5,7 @@ import { complete, type OwnCallDeps } from "../src/llm.ts";
 import { judgePrompt, readRelationship } from "../src/memory/prompts.ts";
 import { todayIn } from "../src/time.ts";
 import { correctMemory, idempotencyKey, makeJudge, saveMemory, writeDecision, type DecisionRecord, type Judge, type Relationship, type SaveDecision, type SaveDeps } from "../src/memory/save.ts";
+import { askReflection } from "../src/memory/reflect.ts";
 import { searchMemories } from "../src/memory/search.ts";
 import { MemoryConflictError, MemoryStore, type MemoryInput, type MemoryRow } from "../src/memory/store.ts";
 import { redactSecrets } from "../src/redact.ts";
@@ -202,11 +203,34 @@ test("makeJudge: calls complete with maxTokens 1024 and purpose judge; a thrown 
   expect(await judge(mem("Deploy", "deploy at nine"), existing, deadline)).toBe("conflict");
   expect(complete).toHaveBeenCalledTimes(1);
   expect(vi.mocked(complete).mock.calls[0]![0]).toBe(own);
-  expect(vi.mocked(complete).mock.calls[0]![1]).toMatchObject({ model: "claude-haiku-4-5", maxTokens: 1024, purpose: "judge", signal: deadline, system: expect.stringMatching(/ignore/i), user: expect.stringContaining("<new") });
+  expect(vi.mocked(complete).mock.calls[0]![1]).toMatchObject({ model: "claude-haiku-4-5", maxTokens: 1024, purpose: "judge", reasoning: "off", signal: deadline, system: expect.stringMatching(/ignore/i), user: expect.stringContaining("<new") });
   vi.mocked(complete).mockRejectedValueOnce(Object.assign(new Error("timed out"), { code: "upstream.timeout", owner: "provider", retry: "backoff" }));
   expect(await judge(mem("Deploy", "deploy at nine"), existing, deadline)).toBeNull();
   vi.mocked(complete).mockResolvedValueOnce({ text: "I cannot tell.", usage: { input: 1, output: 1, cache_read: 0, cache_write: 0 }, model: "claude-haiku-4-5", ms: 1, costUsd: null, servedProvider: "anthropic" });
   expect(await judge(mem("Deploy", "deploy at nine"), existing, deadline)).toBeNull();
+});
+
+test("askReflection and makeJudge: reasoning off; a 400 (reasoning mandatory) → asked once more without it; another error is not retried", async () => {
+  const own = { conversationId: "cv_commons" } as OwnCallDeps;
+  const ok = { text: "{}", usage: { input: 1, output: 1, cache_read: 0, cache_write: 0 }, model: "m", ms: 1, costUsd: null, servedProvider: "openrouter" };
+  const http400 = Object.assign(new Error("reasoning is mandatory"), { code: "upstream.http_400", owner: "provider", retry: "never" });
+  vi.mocked(complete).mockClear();
+  vi.mocked(complete).mockRejectedValueOnce(http400).mockResolvedValueOnce(ok);
+  expect(await askReflection(own, "deepseek/deepseek-v4-flash", "sys", "usr")).toBe(ok);
+  expect(vi.mocked(complete).mock.calls.map((c) => c[1])).toEqual([
+    { model: "deepseek/deepseek-v4-flash", system: "sys", user: "usr", maxTokens: 2048, purpose: "reflection", timeoutMs: 60_000, reasoning: "off" },
+    { model: "deepseek/deepseek-v4-flash", system: "sys", user: "usr", maxTokens: 2048, purpose: "reflection", timeoutMs: 60_000 },
+  ]);
+  vi.mocked(complete).mockClear();
+  vi.mocked(complete).mockRejectedValueOnce(Object.assign(new Error("timed out"), { code: "upstream.timeout" }));
+  await expect(askReflection(own, "m", "s", "u")).rejects.toThrow("timed out");
+  expect(complete).toHaveBeenCalledTimes(1);
+  const { store } = setup();
+  const existing = store.insert(mem("Deploy", "deploy at noon"), null);
+  vi.mocked(complete).mockClear();
+  vi.mocked(complete).mockRejectedValueOnce(http400).mockResolvedValueOnce({ ...ok, text: '{"relationship":"same"}' });
+  expect(await makeJudge(own, "m", () => "2026-10-21")(mem("Deploy", "deploy at noon"), existing, AbortSignal.timeout(1000))).toBe("same");
+  expect(vi.mocked(complete).mock.calls.map((c) => c[1].reasoning)).toEqual(["off", undefined]);
 });
 
 test("makeJudge: the prompt's today is the configured zone's date (Asia/Jerusalem just after local midnight)", async () => {

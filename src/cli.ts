@@ -24,8 +24,8 @@ import { runJudge } from "./judge.ts";
 import { type PriceOverride, priceRequests, renderCostTable } from "./cost.ts";
 import { openDb } from "./db.ts";
 import { eventSink, type EventSink } from "./events.ts";
-import { COMMONS_CONVERSATION, complete, embed, type OwnCallDeps } from "./llm.ts";
-import type { ReflectionRun } from "./memory/reflect.ts";
+import { COMMONS_CONVERSATION, embed, type OwnCallDeps } from "./llm.ts";
+import { askReflection, type ReflectionRun } from "./memory/reflect.ts";
 import { makeJudge, saveMemory, writeDecision, type DecisionRecord, type Judge } from "./memory/save.ts";
 import { searchMemories } from "./memory/search.ts";
 import { type MemoryKind, type MemoryRow, type MemoryState, MemoryStore, UNASSIGNED } from "./memory/store.ts";
@@ -346,7 +346,7 @@ function workerDeps(config: Config, records: RecordStore, sink: EventSink, runId
     reflect: {
       db,
       ask: (conversationId, system, user, runId) =>
-        complete(ownCalls(config, records, sink, conversationId, runId, purposePrefix).own, { model: config.memory.reflection_model, system, user, maxTokens: 2048, purpose: "reflection", timeoutMs: 60_000 }),
+        askReflection(ownCalls(config, records, sink, conversationId, runId, purposePrefix).own, config.memory.reflection_model, system, user),
       saveDeps: (conversationId, runId) => ({ store, ...save(conversationId, runId), source: "reflection", reflectionRunId: runId }),
       model: config.memory.reflection_model,
       maxMemories: config.memory.max_memories_per_pass,

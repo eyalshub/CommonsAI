@@ -211,7 +211,9 @@ export function makeJudge(own: OwnCallDeps, judgeModel: string, today: () => str
   return async (incoming, existing, deadline) => {
     try {
       const prompt = judgePrompt(incoming, existing, today());
-      const out = await complete(own, { model: judgeModel, ...prompt, maxTokens: 1024, purpose: "judge", timeoutMs: JUDGE_CALL_TIMEOUT_MS, signal: deadline });
+      const req = { model: judgeModel, ...prompt, maxTokens: 1024, purpose: "judge" as const, timeoutMs: JUDGE_CALL_TIMEOUT_MS, signal: deadline };
+      // reasoning off, as reflection and the classifier; a model where reasoning is mandatory answers 400 to that, so ask once more as before.
+      const out = await complete(own, { ...req, reasoning: "off" }).catch((e) => (e?.code === "upstream.http_400" ? complete(own, req) : Promise.reject(e)));
       return readRelationship(out.text);
     } catch {
       return null;

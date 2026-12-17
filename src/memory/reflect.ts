@@ -4,7 +4,7 @@ import { basename, join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { z } from "zod";
 import type { EventInput } from "../events.ts";
-import type { Completion } from "../llm.ts";
+import { complete, type Completion, type OwnCallDeps } from "../llm.ts";
 import type { TypedError } from "../record.ts";
 import { latestDecision } from "../router.ts";
 import { JSON_ONLY_NUDGE, reflectionPrompt } from "./prompts.ts";
@@ -178,6 +178,12 @@ export type ReflectionRun = {
   parse_ok: boolean; attempts: number; failure: "parse" | "save" | "call" | null;
   model: string; usage_input: number | null; usage_output: number | null; ms: number;
 };
+/** One reflection call. Reasoning off, as the classifier: on 2026-12-16 a reasoning model spent the 2,048-token cap thinking and answered nothing (56 of 208 calls). A model where reasoning is mandatory answers 400 to that; ask it once more as before. */
+export function askReflection(own: OwnCallDeps, model: string, system: string, user: string): Promise<Completion> {
+  const req = { model, system, user, maxTokens: 2048, purpose: "reflection" as const, timeoutMs: 60_000 };
+  return complete(own, { ...req, reasoning: "off" }).catch((e) => (e?.code === "upstream.http_400" ? complete(own, req) : Promise.reject(e)));
+}
+
 export type ReflectDeps = {
   db: DatabaseSync;
   /** complete() with memory.reflection_model, purpose "reflection", maxTokens 2048, timeoutMs 60_000, bound to that conversation; its row carries the run id. */
