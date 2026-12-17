@@ -63,6 +63,8 @@ export function prepareBody(req: UpstreamRequest, dropped?: string[]): Record<st
   if (kind === "openai" && req.resolved.model.startsWith("gpt-6")) {
     if (out.max_tokens !== undefined && out.max_completion_tokens === undefined) { out.max_completion_tokens = out.max_tokens; delete out.max_tokens; }
     if (Array.isArray(out.tools) && out.tools.length && out.reasoning_effort === undefined) out.reasoning_effort = "none";
+    // it also rejects any temperature but the default 1 (7 commons-auto 400s, 2026-12-16): drop it and say so.
+    if (out.temperature !== undefined && out.temperature !== 1) { delete out.temperature; dropped?.push("temperature"); }
   }
   return out;
 }

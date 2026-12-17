@@ -202,6 +202,16 @@ test("prepareBody: gpt-6 on openai gets max_completion_tokens, and reasoning_eff
   expect(gpt6({ messages: [] })).toEqual({ model: "gpt-6-sol", messages: [] });
 });
 
+test("prepareBody: gpt-6 on openai drops a non-default temperature into dropped; temperature 1 and other models keep it", () => {
+  const dropped: string[] = [];
+  const gpt6 = (body: Record<string, unknown>, model = "gpt-6-luna") => prepareBody({ ...req({ kind: "openai", body }), resolved: { ...resolved("openai"), model } }, dropped);
+  expect(gpt6({ messages: [], temperature: 0 })).toEqual({ model: "gpt-6-luna", messages: [] });
+  expect(dropped).toEqual(["temperature"]);
+  expect(gpt6({ messages: [], temperature: 1 }).temperature).toBe(1);
+  expect(gpt6({ messages: [], temperature: 0 }, "gpt-5-mini").temperature).toBe(0);
+  expect(dropped).toEqual(["temperature"]);
+});
+
 test("prepareBody: other openai models keep max_tokens and get no reasoning_effort", () => {
   const out = prepareBody(req({ kind: "openai", body: { model: "x", messages: [], max_tokens: 9, tools: [{ type: "function" }] } }));
   expect(out).toEqual({ model: "served-model", messages: [], max_tokens: 9, tools: [{ type: "function" }] });
