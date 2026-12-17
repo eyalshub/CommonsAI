@@ -388,7 +388,7 @@ const DEFS: Record<string, Def> = {
   error_rate: {
     rows: (db, w, read) => [
       ...read(requestRows, w).filter((r) => r.origin === "client"), // the request rows as they are: an event row has src "event"
-      ...(db.prepare(`select 'event' as src, ev.kind, ev.code, ev.owner, ev.request_id, e.version, e.config_hash as config, coalesce(cm.profile, 'agent') as profile, c.project
+      ...(db.prepare(`select 'event' as src, ev.kind, ev.code, ev.owner, ev.request_id, ev.message, e.version, e.config_hash as config, coalesce(cm.profile, 'agent') as profile, c.project
           from events ev left join engine_runs e on e.id = ev.run_id left join conversation_meta cm on cm.conversation_id = ev.conversation_id left join conversations c on c.id = ev.conversation_id
           where ev.at >= ? and ev.at < ? and (ev.kind in ('refusal', 'auth') or (ev.kind = 'error' and ev.owner = 'commons' and ev.code in (select value from json_each(?))) or (ev.kind = 'error' and ev.request_id is not null))`)
         .all(w.fromIso, w.toIso, JSON.stringify(REQUEST_PATH_CODES)) as Row[]),
@@ -399,13 +399,15 @@ const DEFS: Record<string, Def> = {
       const failed = new Map(requests.filter((r) => r.ok === 0).map((r) => [r.id, "unknown"]));
       // a failed row's owner is its error event's; that event is not counted again
       for (const e of events) if (e.kind === "error" && failed.has(e.request_id)) failed.set(e.request_id, e.owner);
-      const refusals = events.filter((e) => e.kind !== "error");
+      // a 404 for a path Commons does not serve (probes like /api/tags, /favicon.ico) is not a failed request: counted apart, not in the rate
+      const unknownRoute = (e: Row) => e.kind === "refusal" && e.code === "not_found" && String(e.message ?? "").startsWith("no route for ");
+      const refusals = events.filter((e) => e.kind !== "error" && !unknownRoute(e));
       const own = events.filter((e) => e.kind === "error" && !failed.has(e.request_id) && e.owner === "commons" && REQUEST_PATH_CODES.includes(e.code));
       const denominator = requests.length + refusals.length;
       if (!denominator) return na("no client requests or refusals in range");
       const owners = [...failed.values(), ...refusals.map((e) => e.owner ?? "client"), ...own.map(() => "commons")];
       const groups = Object.fromEntries(["client", "provider", "commons", "unknown"].map((o) => [o, count(owners, (x) => x === o) / denominator]));
-      return { value: owners.length / denominator, groups, check: groups.commons };
+      return { value: owners.length / denominator, groups: { ...groups, unknown_routes: count(events, unknownRoute) }, check: groups.commons };
     },
   },
   context_status_split: {

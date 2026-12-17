@@ -276,7 +276,11 @@ test("error_rate by owner counts refusal events in numerator and denominator", (
   // client rows: a1–a5, lc1, lc2, ow1 = 8; refusals: invalid_json, auth = 2 → denominator 10
   // errors: a5 (owner provider, from its event), 2 refusals (client), context.failed and record.context_items_failed on a1 (commons) = 5
   // memory.promote_failed is the worker's, maintenance.failed is not an error: neither counts
-  expect(m(db, "error_rate")).toEqual({ value: 0.5, groups: { client: 0.2, provider: 0.1, commons: 0.2, unknown: 0 }, warn: true });
+  // a 404 for an unknown route (a probe) is counted apart in unknown_routes, never in the rate; a not_found for an unknown provider stays a client refusal
+  const ev = db.prepare("insert into events(id, at, run_id, kind, code, owner, message) values (?, '2026-10-01T14:03:00Z', 'run_b', 'refusal', 'not_found', 'client', ?)");
+  ev.run("p1", "no route for GET /api/tags");
+  ev.run("p2", "no route for POST /api/reflection/run");
+  expect(m(db, "error_rate")).toEqual({ value: 0.5, groups: { client: 0.2, provider: 0.1, commons: 0.2, unknown: 0, unknown_routes: 2 }, warn: true });
 });
 
 test("turns, context items and flags", () => {
@@ -496,6 +500,8 @@ test("every metric equals its stage 3a value on the seeded metrics db (no defini
   // the one change: stale_open_turns reads open turns only (stage 3c), so a group key with no open turn is absent where it showed 0
   for (const r of Object.values(golden) as Record<string, Record<string, { groups?: Record<string, number> }>>[])
     for (const v of Object.values(r.stale_open_turns!)) if (v.groups) v.groups = Object.fromEntries(Object.entries(v.groups).filter(([, n]) => n !== 0));
+  // and error_rate's own split gains unknown_routes (2026-12-17), a count of 404s for unknown routes, kept out of the rate; this db has none
+  for (const r of Object.values(golden) as Record<string, Record<string, { groups?: Record<string, number> }>>[]) if (r.error_rate!.none!.groups) r.error_rate!.none!.groups.unknown_routes = 0;
   expect(now).toEqual(golden);
 }, 20_000);
 
