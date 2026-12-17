@@ -12,6 +12,8 @@ import { PRICED_COLUMNS, PRICED_JOINS, SNAPSHOT_ONLY } from "./spend.ts";
 type Win = { fromIso: string; toIso: string; tz: string };
 type Decider = "model" | "rules" | "cap" | "upgrade" | "signal";
 const TIERS: RouteTier[] = ["fast", "balanced", "code", "deep"];
+/** Test traffic (eval runs, model trials) leaves the Routing page and the learned pick; real agents (openclaw, hermes) stay. Not memory.skip_projects: that list serves memory and holds real agents. */
+const REAL = "conversation_id not in (select id from conversations where project like 'eval-%' or project = 'model-trial')";
 export const REGRET_MIN = 5; // fewer conversations than this in a group: regret n/a
 
 /** The model savings are measured against: `routing.baseline`, else what commons-auto's pick resolves to (today's behaviour). */
@@ -42,7 +44,7 @@ export function snapshotRoutingPrices(db: DatabaseSync, runId: string, config: C
  */
 export function routeSavings(db: DatabaseSync, w: Win, baseline: string | undefined, excludeLadder = false) {
   const decisions = db
-    .prepare("select conversation_id, at, tier, model, decided_by, reason, rung from route_decisions where at < ? order by at, rowid")
+    .prepare(`select conversation_id, at, tier, model, decided_by, reason, rung from route_decisions where at < ? and ${REAL} order by at, rowid`)
     .all(w.toIso) as { conversation_id: string; at: string; tier: RouteTier; model: string; decided_by: Decider; reason: string; rung: number | null }[];
   const firstOf = new Map<string, { at: string; tier: RouteTier; model: string; by: Decider; explored: boolean; later: boolean; ladder: boolean }>();
   for (const d of decisions) {
@@ -54,7 +56,7 @@ export function routeSavings(db: DatabaseSync, w: Win, baseline: string | undefi
   const m11 = (conversationId: string) => !excludeLadder || !firstOf.get(conversationId)!.ladder;
   const signalled = new Set((db.prepare("select distinct conversation_id from events where code = 'route.signal' and at < ?").all(w.toIso) as { conversation_id: string }[]).map((r) => r.conversation_id));
 
-  const rows = (db.prepare(`select ${PRICED_COLUMNS} from requests r ${PRICED_JOINS} where r.at >= ? and r.at < ? and r.conversation_id in (select conversation_id from route_decisions)`).all(w.fromIso, w.toIso) as PricedRow[])
+  const rows = (db.prepare(`select ${PRICED_COLUMNS} from requests r ${PRICED_JOINS} where r.at >= ? and r.at < ? and r.conversation_id in (select conversation_id from route_decisions where ${REAL})`).all(w.fromIso, w.toIso) as PricedRow[])
     .filter((r) => r.at >= firstOf.get(r.conversation_id)!.at);
   const client = rows.filter((r) => r.origin === "client");
   const overheadRows = rows.filter((r) => r.origin === "commons" && r.purpose === "route");
@@ -126,7 +128,7 @@ type LadderFirst = {
 /** Each conversation's first decision when it has a rung and falls in the window; escalated = a later upgrade or signal decision. */
 function ladderFirsts(db: DatabaseSync, w: Win): LadderFirst[] {
   const rows = db
-    .prepare("select conversation_id, at, model, decided_by, reason, family, rung, classifier_model, classifier_prompt from route_decisions where at < ? order by at, rowid")
+    .prepare(`select conversation_id, at, model, decided_by, reason, family, rung, classifier_model, classifier_prompt from route_decisions where at < ? and ${REAL} order by at, rowid`)
     .all(w.toIso) as { conversation_id: string; at: string; model: string; decided_by: Decider; reason: string; family: Family | null; rung: Rung | null; classifier_model: string | null; classifier_prompt: string | null }[];
   const first = new Map<string, LadderFirst & { ladder: boolean }>();
   for (const d of rows) {
@@ -225,7 +227,7 @@ export function graderAgreement(db: DatabaseSync, w: Win): { conversations: numb
 export function recentDecisions(db: DatabaseSync, limit = 50) {
   const task = db.prepare("select task from route_outcomes where conversation_id = ? order by at desc, rowid desc limit 1");
   const rows = db
-    .prepare("select at, conversation_id, family, score, rung, pool, model, pick, decided_by from route_decisions where rung is not null order by at desc, rowid desc limit ?")
+    .prepare(`select at, conversation_id, family, score, rung, pool, model, pick, decided_by from route_decisions where rung is not null and ${REAL} order by at desc, rowid desc limit ?`)
     .all(limit) as { at: string; conversation_id: string; family: Family; score: number | null; rung: Rung; pool: string | null; model: string; pick: string | null; decided_by: Decider }[];
   return rows.map((r) => ({
     at: r.at, conversationId: r.conversation_id, family: r.family, score: r.score, rung: r.rung, poolSize: r.pool ? (JSON.parse(r.pool) as unknown[]).length : 0,
@@ -245,7 +247,7 @@ export type JevSummary = {
 
 /** Null when the window has no judgment. No message text: route_judgments has none. */
 export function jevSummary(db: DatabaseSync, w: Win): JevSummary | null {
-  const rows = db.prepare("select ok, ms, cost_usd, family, rung, acted, new_task, prompt from route_judgments where at >= ? and at < ?").all(w.fromIso, w.toIso) as
+  const rows = db.prepare(`select ok, ms, cost_usd, family, rung, acted, new_task, prompt from route_judgments where at >= ? and at < ? and ${REAL}`).all(w.fromIso, w.toIso) as
     { ok: number; ms: number; cost_usd: number | null; family: string | null; rung: number | null; acted: string; new_task: number | null; prompt: string }[];
   if (!rows.length) return null;
   const ok = rows.filter((r) => r.ok === 1);

@@ -190,3 +190,16 @@ test("jevSummary: exact counts over seeded judgments (ok and failed rows, two pr
   const s = routeSavings(db, W, "B");
   expect([s.actual_usd, s.overhead_usd].map((x) => Math.round(x * 1e6) / 1e6)).toEqual([0.6, 1.25]);
 });
+
+test("test traffic: eval-* and model-trial chats leave every Routing table; openclaw and hermes stay", () => {
+  const { db } = seed();
+  const projects: Record<string, string> = { cvE: "eval-longmem-x-1", cvT: "model-trial", cvO: "openclaw", cvH: "hermes" };
+  for (const [id, project] of Object.entries(projects)) {
+    db.prepare("insert into conversations(id, conversation_key, client, project, first_at, last_at) values (?, ?, 'openwebui', ?, '2026-11-17T00:00:00Z', '2026-11-17T00:00:00Z')").run(id, id, project);
+    ladder(db, id, "2026-11-17T10:00:00Z", `m-${id}`);
+  }
+  const kept = ["m-cvH", "m-cvO"];
+  expect(ladderTable(db, W, 10).map((r) => r.model).sort()).toEqual(kept);
+  expect(recentDecisions(db).map((r) => r.model).sort()).toEqual(kept);
+  expect(routeSavings(db, W, "B").models.map((m) => m.model).sort()).toEqual(kept);
+});
