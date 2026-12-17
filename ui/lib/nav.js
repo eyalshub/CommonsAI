@@ -3,15 +3,15 @@
 import { link } from "./url.js";
 import { t } from "./i18n.js";
 
-/** Rail order, Settings last (it sits at the rail's foot). `icon` names an icon in ui/lib/icons.js. @type {{ id: string, label: string, icon: string, pages: string[] }[]} */
+/** Rail order, Settings last (it sits at the rail's foot). `label` is the full name (aria-label, tooltip), `short` the visible label when the rail is expanded; `icon` names an icon in ui/lib/icons.js. @type {{ id: string, label: string, short: string, icon: string, pages: string[] }[]} */
 export const GROUPS = [
-  { id: "ask", label: "group.ask", icon: "ask", pages: ["chat"] },
-  { id: "overview", label: "group.overview", icon: "overview", pages: ["overview", "inbox"] },
-  { id: "memory", label: "group.memory", icon: "memory", pages: ["memories", "reflection"] },
-  { id: "traffic", label: "group.traffic", icon: "traffic", pages: ["conversations", "routing", "models", "tools"] },
-  { id: "cost", label: "group.cost", icon: "cost", pages: ["cost"] },
-  { id: "quality", label: "group.quality", icon: "quality", pages: ["errors", "annotations", "compare"] },
-  { id: "settings", label: "group.settings", icon: "settings", pages: ["settings"] },
+  { id: "ask", label: "group.ask", short: "group.ask", icon: "ask", pages: ["chat"] },
+  { id: "overview", label: "group.overview", short: "group.overview", icon: "overview", pages: ["overview", "inbox"] },
+  { id: "memory", label: "group.memory", short: "group.memory", icon: "memory", pages: ["memories", "reflection"] },
+  { id: "traffic", label: "group.traffic", short: "group.short.traffic", icon: "traffic", pages: ["conversations", "routing", "models", "tools"] },
+  { id: "cost", label: "group.cost", short: "group.cost", icon: "cost", pages: ["cost"] },
+  { id: "quality", label: "group.quality", short: "group.quality", icon: "quality", pages: ["errors", "annotations", "compare"] },
+  { id: "settings", label: "group.settings", short: "group.settings", icon: "settings", pages: ["settings"] },
 ];
 
 /** Page key → string-table key. @type {Record<string, string>} */
@@ -21,7 +21,7 @@ export const PAGE_TITLES = Object.fromEntries(["chat", "overview", "inbox", "con
 
 /** Badge kind → its words, e.g. "{n} errors". */
 const BADGE_TEXT = { errors: "badge.errors", review: "badge.review", alerts: "badge.alerts" };
-/** @typedef {{ id: string, label: string, icon: string, href: string, current: boolean, badge: Badge | null, aria: string }} RailItem */
+/** @typedef {{ id: string, label: string, short: string, icon: string, href: string, current: boolean, badge: Badge | null, aria: string }} RailItem */
 
 /**
  * The rail: one item per group, linking to the group's first page; the group of the current page is current.
@@ -36,7 +36,7 @@ export function railModel(current, badges = {}) {
     const b = badges[g.id];
     const badge = b && b.count > 0 ? b : null;
     return {
-      id: g.id, label, icon: g.icon, href: link(/** @type {string} */ (g.pages[0])), current: g.pages.includes(current), badge,
+      id: g.id, label, short: t(g.short), icon: g.icon, href: link(/** @type {string} */ (g.pages[0])), current: g.pages.includes(current), badge,
       aria: badge ? t("rail.withBadge", { label, badge: t(BADGE_TEXT[badge.kind], { n: String(badge.count) }) }) : label,
     };
   });

@@ -1,5 +1,5 @@
 // @ts-check
-// The sidebar's chat history (Stage 2): a title search, the chats grouped by day, each a link to `#/chat/<id>`, with Rename and Delete in a row menu.
+// The chat history (Stage 2; Signal 2b: a side column of the Chat page): a title search, the chats grouped by day, each a link to `#/chat/<id>`, with Rename and Delete in a row menu.
 import { Component } from "../vendor/preact.module.js";
 import { html } from "../lib/view.js";
 import { get, post } from "../lib/api.js";

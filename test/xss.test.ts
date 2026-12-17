@@ -469,7 +469,7 @@ import { Header } from "../ui/components/header.js";
 describe("XSS through the rail and header", () => {
   test("a hostile label, badge kind and time zone render as text children only", () => {
     const evil = '<img src=x onerror="alert(1)">';
-    const items = [{ id: "x", label: evil, icon: "ask", href: "#/chat", current: true, badge: { count: 2, tone: "bad" as const, kind: "errors" as const }, aria: evil }];
+    const items = [{ id: "x", label: evil, short: evil, icon: "ask", href: "#/chat", current: true, badge: { count: 2, tone: "bad" as const, kind: "errors" as const }, aria: evil }];
     const noop = () => {};
     const tree = Rail({ items, expanded: false, open: false, themeLabel: evil, onPalette: noop, onTheme: noop, onLabels: noop });
     const imgs = walk(tree).filter((n) => n.type === "img");

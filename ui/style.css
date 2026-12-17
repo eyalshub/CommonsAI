@@ -32,13 +32,21 @@ table, pre, code, .json, .mono { direction: ltr; unicode-bidi: isolate; } /* tec
 .rail-badge.accent { background: var(--c-accent); color: var(--c-on-accent); }
 .rail-badge.warn { background: var(--c-warn); }
 .rail.expanded .rail-badge, .rail.open .rail-badge { position: static; margin-inline-start: auto; }
-.rail-extra { margin-block: var(--sp-2); }
 .rail-foot { margin-block-start: auto; display: flex; flex-direction: column; gap: var(--sp-1); }
-.rail .new-chat { inline-size: 100%; margin-block-end: var(--sp-2); }
 .history { margin-block: var(--sp-2); }
 .history .input { inline-size: 100%; }
 .hist-row { display: flex; align-items: center; }
-.hist-row a { flex: 1; min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hist-row a { flex: 1; min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: block; padding: 0.35rem 0.5rem; border-radius: var(--r-1); text-decoration: none; color: var(--c-fg); }
+.hist-row a:hover { background: var(--c-panel); }
+.hist-row a[aria-current="page"] { background: var(--c-accent-soft); color: var(--c-accent-ink); font-weight: 600; }
+.history ul { list-style: none; margin: 0; padding: 0; }
+.history .nav-h { font-size: var(--fs-1); font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; color: var(--c-muted); margin: var(--sp-4) 0 var(--sp-1); margin-inline-start: var(--sp-2); }
+/* the Chat page's history column (Signal 2b): beside the thread from 64rem, a collapsible block above it below */
+.chat-layout { display: grid; grid-template-columns: 15rem minmax(0, 1fr); gap: var(--sp-5); align-items: start; }
+.chat-side { position: sticky; inset-block-start: 0; max-block-size: 100vh; overflow-y: auto; padding-block-end: var(--sp-3); }
+.chat-side-sum { cursor: pointer; font-size: var(--fs-1); font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; color: var(--c-muted); padding-block: var(--sp-2); }
+.chat-side .new-chat { inline-size: 100%; margin-block: var(--sp-2); }
+@media (max-width: 64rem) { .chat-layout { grid-template-columns: 1fr; } .chat-side { position: static; max-block-size: none; } }
 .row-menu { position: relative; }
 .row-menu summary { cursor: pointer; padding-inline: var(--sp-2); list-style: none; }
 .row-menu[open] { background: var(--c-bg); }

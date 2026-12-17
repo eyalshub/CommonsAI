@@ -7,6 +7,7 @@ import { Component } from "../vendor/preact.module.js";
 import { html } from "../lib/view.js";
 import { get, post, postStream } from "../lib/api.js";
 import { Dialog } from "../components/dialog.js";
+import { History } from "../components/history.js";
 import { t } from "../lib/i18n.js";
 import { link, route } from "../lib/url.js";
 import { readEvents } from "../lib/chat/sse.js";
@@ -378,6 +379,8 @@ export class Chat extends Component {
     this.input = null;
     this.frame = 0;
     this.pinned = true; // follow the stream until the user scrolls up
+    // the history column starts open on wide screens, closed under 64rem; set once, so the reader's toggle survives re-renders
+    this.sideOpen = typeof matchMedia !== "function" || matchMedia("(min-width: 64rem)").matches;
     this.onRef = (/** @type {HTMLTextAreaElement | null} */ el) => { this.input = el; };
     this.onChange = (/** @type {string | undefined} */ end) => {
       if (end !== undefined) {
@@ -506,7 +509,14 @@ export class Chat extends Component {
     const picker = thread.toolList?.tools.filter((x) => x.group === "tools") ?? [];
     const searchWarn = searchWarning(thread.search && hasSearch, thread.toolList?.web);
     const choices = this.state.models.includes(model) ? this.state.models : [model, ...this.state.models];
-    return html`<div class="chat" onKeyDown=${this.onRootKey}>
+    // Signal Stage 2b: New chat and the chat history are a side column of this page (they left the rail); under 64rem a collapsible block above the thread
+    return html`<div class="chat-layout">
+      <details class="chat-side" open=${this.sideOpen}>
+        <summary class="chat-side-sum">${t("chat.history")}</summary>
+        <a class="btn btn-primary new-chat" href=${link("chat", null, { new: "1" })}>${t("nav.newChat")}</a>
+        <${History} current=${this.props.id ?? null} />
+      </details>
+      <div class="chat" onKeyDown=${this.onRootKey}>
       <h1 class="sr-only">${t("page.chat")}</h1>
       ${warning ? html`<p class="warn chat-warn">${warning} <a href=${link("settings")}>${t("chat.app_fix")}</a></p>` : null}
       <div class="chat-thread">
@@ -546,6 +556,7 @@ export class Chat extends Component {
             : html`<button type="submit" class="btn btn-primary" disabled=${!draft.trim() && !thread.images.length}>${t("chat.send")}</button>`}
         </div>
       </form>
+      </div>
     </div>`;
   }
 }

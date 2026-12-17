@@ -10,7 +10,6 @@ import { groupTabs, railModel } from "./lib/nav.js";
 import { Palette } from "./components/palette.js";
 import { Rail } from "./components/rail.js";
 import { Header } from "./components/header.js";
-import { History } from "./components/history.js";
 import { SetupDialog } from "./components/setup-dialog.js";
 import { applyTheme, nextTheme, savedTheme } from "./lib/theme.js";
 import { Chat } from "./pages/chat.js";
@@ -162,10 +161,7 @@ class App extends Component {
         <span class="brand">${t("app.brand")}</span>
       </div>
       ${open ? html`<div class="scrim" onClick=${this.toggleOpen}></div>` : null}
-      <${Rail} items=${railModel(r.page)} expanded=${expanded} open=${open} themeLabel=${themeLabel} onPalette=${this.openPalette} onTheme=${this.cycleTheme} onLabels=${this.toggleLabels}>
-        <a class="btn btn-primary new-chat" href=${link("chat", null, { new: "1" })}>${t("nav.newChat")}</a>
-        <${History} current=${r.page === "chat" ? r.id : null} />
-      <//>
+      <${Rail} items=${railModel(r.page)} expanded=${expanded} open=${open} themeLabel=${themeLabel} onPalette=${this.openPalette} onTheme=${this.cycleTheme} onLabels=${this.toggleLabels} />
       <${Palette} open=${this.state.palette} onClose=${this.closePalette} models=${this.state.models} onModel=${this.onModel} />
       <${SetupDialog} open=${this.state.setup} onDone=${this.setupDone} onSkip=${this.skipSetup} onClose=${this.closeSetup} />
       <main id="main" tabindex="-1" inert=${open || undefined}>${r.page === "chat" ? null : html`<${Header} tz=${tz} now=${new Date()} onPalette=${this.openPalette} />`}${alertBanner(this.state.alerts)}${tabs.items.length ? html`<nav class="tabs group-tabs" aria-label=${t("tabs.label", { group: tabs.label })}>${tabs.items.map((i) => html`<a key=${i.key} href=${i.href} aria-current=${i.current ? "page" : undefined}>${i.label}</a>`)}</nav>` : null}${page ? html`<${page.view} key=${this.state.hash} id=${r.id} state=${r.state} tz=${tz} />` : html`<h1>${t("app.notFound")}</h1><p class="empty">${t("app.notFoundBody", { page: r.page })}</p>`}</main>`;

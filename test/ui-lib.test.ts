@@ -891,11 +891,26 @@ describe("rail", () => {
     expect(css).toMatch(/\.rail-item:hover \.rail-tip,\s*\.rail-item:focus-visible \.rail-tip\s*\{[^}]*visibility: visible/);
   });
 
-  test("expanded or as the drawer, the names are labels, not tooltips", () => {
+  test("expanded or as the drawer, the names are short labels; the full name stays in aria-label and the tooltip", () => {
     for (const p of [{ expanded: true, open: false }, { expanded: false, open: true }]) {
       const nodes = walk(Rail({ ...railProps, ...p, items: railModel("cost") }));
       expect(nodes.some((n) => String(n.props.class ?? "").includes("tooltip"))).toBe(false);
-      expect(nodes.filter((n) => n.props.class === "rail-label").length).toBe(10);
+      const labels = nodes.filter((n) => n.props.class === "rail-label").map((n) => textOf(n));
+      expect(labels).toEqual(["Ask", "Overview", "Memory", "Traffic", "Cost", "Quality", "Search", "Theme", p.expanded ? "Hide labels" : "Show labels", "Settings"]);
+      const traffic = nodes.find((n) => n.props.href === "#/conversations")!;
+      expect(traffic.props["aria-label"]).toBe("Traffic & routing");
+      expect(nodes.find((n) => n.props["aria-label"] === "Theme: System")).toBeDefined();
+    }
+    const tips = walk(Rail({ ...railProps, items: railModel("cost") })).filter((n) => n.props.class === "tooltip rail-tip").map((n) => textOf(n));
+    expect(tips).toContain("Traffic & routing");
+    expect(tips).toContain("Theme: System");
+  });
+
+  test("the rail holds no chat history, New chat or alert (they live on the Chat page)", () => {
+    for (const p of [{ expanded: true, open: false }, { expanded: false, open: true }, { expanded: false, open: false }]) {
+      const nodes = walk(Rail({ ...railProps, ...p, items: railModel("chat") }));
+      expect(nodes.some((n) => ["history", "new-chat"].some((c) => String(n.props.class ?? "").split(" ").includes(c)))).toBe(false);
+      expect(nodes.some((n) => n.props.role === "alert" || String(n.props.class ?? "").split(" ").includes("error"))).toBe(false);
     }
   });
 
@@ -914,6 +929,21 @@ describe("rail", () => {
     expect(css).toMatch(/#app \{[^}]*transition: grid-template-columns/);
     expect(css).toMatch(/prefers-reduced-motion: reduce\) \{ #app, \.rail-tip \{ transition: none; \}/);
     expect(css).toMatch(/\.rail \{[^}]*border-inline-end/);
+  });
+});
+
+describe("chat history on the Chat page", () => {
+  test("the Chat page holds New chat above the chat history, in a side column", () => {
+    const nodes = walk(html`<${Chat} id=${null} state=${{}} tz="UTC" />`);
+    const side = nodes.find((n) => String(n.props.class ?? "").split(" ").includes("chat-side"))!;
+    expect(side).toBeDefined();
+    const inSide = walk(side);
+    const newChat = inSide.findIndex((n) => String(n.props.class ?? "").split(" ").includes("new-chat"));
+    const hist = inSide.findIndex((n) => n.props.class === "history");
+    expect(newChat).toBeGreaterThanOrEqual(0);
+    expect(inSide[newChat]!.props.href).toBe("#/chat?new=1");
+    expect(hist).toBeGreaterThan(newChat);
+    expect(nodes.findIndex((n) => n.props.class === "chat")).toBeGreaterThan(nodes.indexOf(side)); // the thread comes after the column
   });
 });
 
@@ -1156,7 +1186,7 @@ import { appWarning, displayPath, footerModel, httpHref, newChatId, runView, sea
 import { leafFrom, pathTo, siblings } from "../ui/lib/chat/tree.js";
 import { dayGroups } from "../ui/lib/chat/history.js";
 import { IMAGE_MAX_BYTES, readImage, safeImage } from "../ui/lib/chat/image.js";
-import { threadView } from "../ui/pages/chat.js";
+import { Chat, threadView } from "../ui/pages/chat.js";
 import { APP_SNIPPET, appProfileFacts } from "../ui/pages/settings.js";
 
 describe("chat view", () => {
