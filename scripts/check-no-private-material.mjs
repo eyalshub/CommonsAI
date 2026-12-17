@@ -19,12 +19,15 @@ const self = fileURLToPath(import.meta.url);
 // .commons/ is the gateway's runtime data (gitignored): recorded traffic may quote anything, and it is never committed.
 // __pycache__: Python bytecode of the tool tests; .superpowers: the coding agent's local plan workspace (never committed)
 const skip = new Set(["node_modules", ".git", ".commons", "__pycache__", ".superpowers"]);
+// evals/results/ (this path from the root only): gitignored eval output, never committed; promptfoo writes absolute paths into it.
+const skipPaths = new Set([join("evals", "results")]);
 const hits = [];
 
 function walk(dir) {
   for (const name of readdirSync(dir)) {
     if (skip.has(name)) continue;
     const path = join(dir, name);
+    if (skipPaths.has(relative(root, path))) continue;
     if (statSync(path).isDirectory()) { walk(path); continue; }
     if (path === self || name.endsWith(".pyc")) continue;
     const lines = readFileSync(path, "utf8").split("\n");

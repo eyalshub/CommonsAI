@@ -17,3 +17,14 @@ test("a planted marker fails with the file name", () => {
   writeFileSync(join(dir, "src/x.ts"), `// see ${marker} for history`);
   expect(() => execFileSync("node", [script, dir])).toThrow(/src[\\/]x\.ts/);
 });
+
+test("evals/results/ at the root is skipped; a folder named results elsewhere is still scanned", () => {
+  const dir = mkdtempSync(join(tmpdir(), "cm-"));
+  const marker = Buffer.from("RVJBLQ==", "base64").toString() + "1234";   // built at runtime so this file never contains it
+  mkdirSync(join(dir, "evals", "results"), { recursive: true });
+  writeFileSync(join(dir, "evals", "results", "run.json"), `{"basePath": "/home/${marker}/x"}`);
+  expect(() => execFileSync("node", [script, dir])).not.toThrow();
+  mkdirSync(join(dir, "src", "results"), { recursive: true });
+  writeFileSync(join(dir, "src", "results", "y.json"), `"${marker}"`);
+  expect(() => execFileSync("node", [script, dir])).toThrow(/src[\\/]results[\\/]y\.json/);
+});
