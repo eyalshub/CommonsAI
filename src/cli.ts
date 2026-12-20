@@ -14,6 +14,7 @@ import { baselineModel, snapshotRoutingPrices } from "./dashboard/routing.ts";
 import { type CompareSource, renderCompareTable, runCompare } from "./compare.ts";
 import { type Config, defaultConfigText, loadConfig, loadDotEnv, setupNeeded } from "./config.ts";
 import { requestEmbedOf, type ContextDeps } from "./context.ts";
+import { keepWarm } from "./keepwarm.ts";
 import { createDashboard } from "./dashboard/http.ts";
 import { startReader, warmUp } from "./dashboard/reader.ts";
 import type { Range } from "./dashboard/metrics.ts";
@@ -191,9 +192,13 @@ function serve(): void {
   // each request-path embedding is recorded in the conversation it served (context passes the id); cv_commons only without one
   const own = { catalog, store, conversationId: COMMONS_CONVERSATION, log };
   const embedding = config.memory.embedding;
+  // K1: a free GET /models every 45 s for 30 minutes after each request-path embedding and at start, so the first message after a pause finds the connection warm
+  const embedProvider = embedding && config.memory.enabled ? catalog.provider(embedding.provider) : undefined;
+  const warm = embedProvider?.key ? keepWarm(embedProvider.url ?? "https://api.openai.com/v1", embedProvider.key) : undefined;
+  const requestEmbed = embedding ? requestEmbedOf(own, embedding) : null;
   const context = {
     db, store: new MemoryStore(db, (t: string) => store.mask(t), undefined, today(config)), limit: config.memory.inject_limit, budgetBytes: config.memory.inject_budget_bytes, timeoutMs: 1800, log,
-    embedOf: embedding ? requestEmbedOf(own, embedding) : null,
+    embedOf: warm && requestEmbed ? (text: string, conversationId?: string) => (warm.touch(), requestEmbed(text, conversationId)) : requestEmbed,
     today: today(config), timezone: config.timezone,
   };
   const worker = config.memory.enabled ? workerDeps(config, store, sink, runId) : undefined;
@@ -214,6 +219,7 @@ function serve(): void {
   // dashboard GETs read on a worker thread with their own connection: a slow one never holds a model call (§4)
   const reader = startReader(dbPath, { config, catalog });
   server.on("close", () => {
+    warm?.stop();
     discovery.stop();
     void reader.close();
   });
@@ -229,6 +235,7 @@ function serve(): void {
   server.listen(config.port, "127.0.0.1", () => { // loopback only: the provider keys sit behind this port
     if (worker && !setup) handle = startWorker(worker); // keyless: paused until the dashboard saves a key (reload)
     discovery.start();
+    warm?.touch();
     // M10.5 §4.2: today's backup at start, then an hourly check (a no-op once today's copy exists); a failure never stops serve
     const { dir: backupDir, keep } = config.backup ?? { dir: null, keep: 7 };
     if (backupDir) {
