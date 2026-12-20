@@ -6,6 +6,7 @@ import type { EventInput } from "../events.ts";
 import { matchProfile } from "../profiles.ts";
 import type { Cookbook } from "./cookbook/cookbook.ts";
 import { handleMcp, MCP_PATH } from "./mcp.ts";
+import { createMounts, upstreamPaths, type MountedTool, type Mounts } from "./mcp-client/mount.ts";
 import { COOKBOOK_DESCRIPTION, COOKBOOK_SCHEMAS, COOKBOOK_TOOLS, cookbookCall, cookbookPaths, cookbookProbe, type CookbookTool } from "./cookbook/schema.ts";
 import { createScrape, SCRAPE_DESCRIPTION, SCRAPE_SCHEMAS, SCRAPE_TOOLS, scrapePaths, type Lookup, type ScrapeTool } from "./scrape/scrape.ts";
 import { createReach, execFileRunner, serviceRunner, REACH_DESCRIPTION, REACH_SCHEMAS, reachPaths, type ReachTool, type Runner } from "./reach/reach.ts";
@@ -17,7 +18,7 @@ import { createReach, execFileRunner, serviceRunner, REACH_DESCRIPTION, REACH_SC
 export const TOOLS_PREFIX = "/tools";
 /** `cookbook`: the opened corpus, or the Error from opening it (enabled but missing: 503 per call, NOT found on the probe). */
 /** `scrape`: the test seams of the scrape family (a fake fetch to the sidecar, a fake DNS lookup). */
-export type ToolsDeps = { config: Config; event?: (e: EventInput) => void; run?: Runner; cookbook?: Cookbook | Error; scrape?: { fetch?: typeof fetch; lookup?: Lookup } };
+export type ToolsDeps = { config: Config; event?: (e: EventInput) => void; run?: Runner; cookbook?: Cookbook | Error; scrape?: { fetch?: typeof fetch; lookup?: Lookup }; upstream?: { env?: NodeJS.ProcessEnv; fetch?: typeof fetch } };
 export type Tool = ReachTool | CookbookTool | ScrapeTool;
 export type CallResult = { status: number; body: unknown };
 export type Mounted = { reach: boolean; cookbook: boolean; scrape: boolean; reachSearch?: boolean }; // reachSearch false: reach is served by the :8890 service, which cannot search
@@ -25,8 +26,10 @@ export type Tools = {
   handle(req: IncomingMessage, res: ServerResponse): Promise<boolean>;
   probe(): Promise<string>;
   /** Runs one already-validated call and records its events; `via` says which route it came in by. */
-  callTool(tool: Tool, input: Record<string, unknown>, client: string, via: "mcp" | "openapi" | "chat"): Promise<CallResult>;
+  callTool(tool: Tool | MountedTool, input: Record<string, unknown>, client: string, via: "mcp" | "openapi" | "chat"): Promise<CallResult>;
   mounted: Mounted;
+  /** The outside MCP servers (tools.mcp_upstream): their tools are per profile, so they are not in `mounted`. */
+  upstream: Mounts;
 };
 
 const BODY_LIMIT = 64 * 1024;
@@ -38,12 +41,12 @@ const isScrapeTool = (t: string): t is ScrapeTool => (SCRAPE_TOOLS as readonly s
 export const isMounted = (tool: string, mounted: Mounted): tool is Tool => Object.hasOwn(SCHEMAS, tool) && (isCookbookTool(tool) ? mounted.cookbook : isScrapeTool(tool) ? mounted.scrape : mounted.reach && (tool !== "reach_search" || mounted.reachSearch !== false));
 
 /** The OpenAPI 3.1 document the UIs load; the operationId is the tool name they record (§5, §6). Lists only the mounted tools. */
-export function openapiDocument(serverUrl: string, mounted: Mounted = { reach: true, cookbook: false, scrape: false }): Record<string, unknown> {
+export function openapiDocument(serverUrl: string, mounted: Mounted = { reach: true, cookbook: false, scrape: false }, upstream: MountedTool[] = []): Record<string, unknown> {
   return {
     openapi: "3.1.0",
     info: { title: "Commons tools", version: "1", description: [mounted.reach && REACH_DESCRIPTION, mounted.cookbook && COOKBOOK_DESCRIPTION, mounted.scrape && SCRAPE_DESCRIPTION].filter(Boolean).join(" ") },
     servers: [{ url: serverUrl }],
-    paths: { ...(mounted.reach ? reachPaths(mounted.reachSearch !== false) : {}), ...(mounted.cookbook ? cookbookPaths() : {}), ...(mounted.scrape ? scrapePaths() : {}) },
+    paths: { ...(mounted.reach ? reachPaths(mounted.reachSearch !== false) : {}), ...(mounted.cookbook ? cookbookPaths() : {}), ...(mounted.scrape ? scrapePaths() : {}), ...upstreamPaths(upstream) },
   };
 }
 
@@ -53,6 +56,8 @@ export function createTools(deps: ToolsDeps): Tools {
   const event = deps.event ?? (() => {});
   const scrapeCfg = deps.config.tools.scrape;
   const scraper = scrapeCfg?.enabled ? createScrape(scrapeCfg, deps.scrape) : undefined;
+  const upstream = createMounts(deps.config.tools.mcp_upstream ?? { enabled: false, servers: {} }, deps.upstream?.env, deps.upstream?.fetch);
+  const upstreamOn = deps.config.tools.mcp_upstream?.enabled === true;
   const mounted: Mounted = { reach: reach.enabled, cookbook: deps.cookbook !== undefined, scrape: scraper !== undefined, reachSearch: reach.url === undefined };
 
   const json = (res: ServerResponse, status: number, body: unknown) => {
@@ -61,8 +66,24 @@ export function createTools(deps: ToolsDeps): Tools {
     return true;
   };
 
-  async function callTool(tool: Tool, input: Record<string, unknown>, client: string, via: "mcp" | "openapi" | "chat"): Promise<CallResult> {
+  async function callTool(tool: Tool | MountedTool, input: Record<string, unknown>, client: string, via: "mcp" | "openapi" | "chat"): Promise<CallResult> {
     const start = performance.now();
+    if (typeof tool === "object") {
+      // an outside MCP server's tool: the result text is untrusted and already cut to the server's max_chars
+      let out: CallResult;
+      let kept = 0;
+      let total = 0;
+      try {
+        const r = await upstream.call(tool, input);
+        ({ kept, total } = r);
+        out = { status: 200, body: { ok: r.ok, text: r.text, chars_kept: r.kept, chars_total: r.total } };
+      } catch (e) {
+        out = { status: 502, body: { ok: false, error: (e as Error).message } };
+      }
+      event({ kind: "tool", code: "tools.mcp-upstream", json: { server: tool.server, tool: tool.name, ms: Math.round(performance.now() - start), ok: out.status === 200 && (out.body as { ok: boolean }).ok, chars_kept: kept, chars_total: total, client, via } });
+      if (out.status !== 200) event({ kind: "error", code: "tools.failed", owner: "commons", retry: "unknown", message: `${tool.name}: ${(out.body as { error: string }).error}` });
+      return out;
+    }
     if (isCookbookTool(tool)) {
       const out = cookbookCall(deps.cookbook!, tool, input);
       const found = out.status === 200 && (out.body as { found?: unknown }).found === true;
@@ -85,6 +106,7 @@ export function createTools(deps: ToolsDeps): Tools {
   return {
     callTool,
     mounted,
+    upstream,
     async handle(req, res) {
       const path = (req.url ?? "").split("?")[0]!;
       if (path !== TOOLS_PREFIX && !path.startsWith(`${TOOLS_PREFIX}/`)) return false;
@@ -93,26 +115,34 @@ export function createTools(deps: ToolsDeps): Tools {
         event({ kind: "auth", code: "tools.auth", owner: "client", message: `no client profile matches the token of ${req.method} ${path}` });
         return json(res, 401, { error: "a client profile token is required" });
       }
-      if (path === MCP_PATH && deps.config.tools.mcp?.enabled) return handleMcp(req, res, { client: matched.name, tools: { callTool, mounted }, event });
-      if (req.method === "GET" && path === `${TOOLS_PREFIX}/openapi.json`) return json(res, 200, openapiDocument(`http://${req.headers.host}${TOOLS_PREFIX}`, mounted));
+      if (path === MCP_PATH && deps.config.tools.mcp?.enabled) return handleMcp(req, res, { client: matched.name, tools: { callTool, mounted, upstream }, event });
+      if (req.method === "GET" && path === `${TOOLS_PREFIX}/openapi.json`) return json(res, 200, openapiDocument(`http://${req.headers.host}${TOOLS_PREFIX}`, mounted, await upstream.visible(matched.name)));
       const tool = path.slice(TOOLS_PREFIX.length + 1);
-      if (req.method !== "POST" || !isMounted(tool, mounted)) return json(res, 404, { error: `no tool at ${req.method} ${path}` });
+      const outside = upstream.find(tool, matched.name); // only for a profile in the server's `clients`
+      if (req.method !== "POST" || (!outside && !isMounted(tool, mounted))) return json(res, 404, { error: `no tool at ${req.method} ${path}` });
       let input: Record<string, unknown>;
       try {
-        input = parse(SCHEMAS[tool], await readJson(req, BODY_LIMIT));
+        if (outside) {
+          const raw = (await readJson(req, BODY_LIMIT)) ?? {};
+          if (typeof raw !== "object" || raw === null || Array.isArray(raw)) throw new ApiError(400, "the body must be a JSON object");
+          const out = await callTool(outside, raw as Record<string, unknown>, matched.name, "openapi");
+          return json(res, out.status, out.body);
+        }
+        input = parse(SCHEMAS[tool as Tool], await readJson(req, BODY_LIMIT));
       } catch (e) {
         if (e instanceof ApiError) return json(res, e.status, { error: e.message });
         throw e;
       }
-      const out = await callTool(tool, input, matched.name, "openapi");
+      const out = await callTool(tool as Tool, input, matched.name, "openapi");
       return json(res, out.status, out.body);
     },
     async probe() {
       const lines: string[] = [];
-      if (reach.enabled || (!deps.cookbook && !scraper)) lines.push(await reacher.probe()); // with nothing else mounted, reach is what is mounted
+      if (reach.enabled || (!deps.cookbook && !scraper && !upstreamOn)) lines.push(await reacher.probe()); // with nothing else mounted, reach is what is mounted
       if (scraper) lines.push(await scraper.probe());
       const cb = cookbookProbe(deps.cookbook);
       if (cb) lines.push(cb);
+      lines.push(...(await upstream.probe()));
       return lines.join("\n");
     },
   };

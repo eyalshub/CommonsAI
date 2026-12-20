@@ -40,7 +40,7 @@ type Seen = { auth?: string; session?: string; methods: string[] };
 const body = (req: IncomingMessage) => new Promise<any>((res) => { let b = ""; req.on("data", (c) => (b += c)); req.on("end", () => res(b ? JSON.parse(b) : {})); });
 
 /** A fake server: `sse` answers tools/call as an event stream; `long` returns 50 chars of text. */
-async function fake(opts: { sse?: boolean; token?: string; pages?: boolean } = {}) {
+async function fake(opts: { sse?: boolean; token?: string; pages?: boolean; names?: string[]; len?: number } = {}) {
   const seen: Seen = { methods: [] };
   const s = createServer(async (req, res) => {
     const m = await body(req);
@@ -55,9 +55,9 @@ async function fake(opts: { sse?: boolean; token?: string; pages?: boolean } = {
       else res.writeHead(200, { "content-type": "application/json", ...(m.method === "initialize" ? { "mcp-session-id": "S1" } : {}) }).end(msg);
     };
     if (m.method === "initialize") return send({ protocolVersion: "2025-06-18", capabilities: {}, serverInfo: { name: "fake", version: "1" } });
-    if (m.method === "tools/list") return send(opts.pages && !m.params?.cursor ? { tools: [{ name: "a", description: "A" }], nextCursor: "p2" } : { tools: [{ name: opts.pages ? "b" : "echo", description: "Echo", inputSchema: { type: "object", properties: { x: { type: "string" } } } }] });
+    if (m.method === "tools/list") return send(opts.pages && !m.params?.cursor ? { tools: [{ name: "a", description: "A" }], nextCursor: "p2" } : { tools: (opts.pages ? ["b"] : (opts.names ?? ["echo"])).map((name) => ({ name, description: `Tool ${name}`, inputSchema: { type: "object", properties: { x: { type: "string" } } } })) });
     if (m.method === "tools/call" && m.params.name === "rpcerr") return void res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ jsonrpc: "2.0", id: m.id, error: { code: -32000, message: "boom" } }));
-    if (m.method === "tools/call") return send({ content: [{ type: "text", text: "x".repeat(50) }, { type: "image" }], isError: m.params.name === "bad" });
+    if (m.method === "tools/call") return send({ content: [{ type: "text", text: "x".repeat(opts.len ?? 50) }, { type: "image" }], isError: m.params.name === "bad" });
     res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ jsonrpc: "2.0", id: m.id, error: { code: -32601, message: "nope" } }));
   });
   await new Promise<void>((r) => s.listen(0, "127.0.0.1", r));
@@ -104,4 +104,70 @@ test("client: a server that is down rejects; a JSON-RPC error carries its messag
   const up = createUpstream("fake", cfg(f.url));
   await up.connect();
   await expect(up.call("rpcerr", {})).rejects.toThrow(/tools\/call failed: boom/);
+});
+
+// ---- mounted on /tools and /tools/mcp ----
+import { createTools } from "../src/tools/server.ts";
+import type { EventInput } from "../src/events.ts";
+
+const TOK = { a: "a".repeat(16), b: "b".repeat(16) };
+const AUTH = (who: "a" | "b") => ({ authorization: `Bearer ${TOK[who]}`, "content-type": "application/json" });
+
+/** createTools over real http with two profiles (a, b) and the given upstream servers; `clients` decides who sees each server. */
+async function mount(servers: Record<string, unknown>, env: NodeJS.ProcessEnv = {}) {
+  const file = join(dir, `m${n++}.yaml`);
+  writeFileSync(file, `${base}clients: { a: { token: "${TOK.a}", mode: chat }, b: { token: "${TOK.b}", mode: chat } }\ntools: { mcp: { enabled: true }, mcp_upstream: { enabled: true, servers: ${JSON.stringify(servers)} } }\n`);
+  const events: EventInput[] = [];
+  const tools = createTools({ config: loadConfig(file, { A: "k" }), event: (e) => events.push(e), upstream: { env } });
+  const probe = await tools.probe();
+  const http = createServer((req, res) => void tools.handle(req, res).then((done) => done || res.writeHead(404).end()));
+  await new Promise<void>((r) => http.listen(0, "127.0.0.1", r));
+  servers_.push(http);
+  const url = `http://127.0.0.1:${(http.address() as AddressInfo).port}/tools`;
+  const rpc = async (who: "a" | "b", method: string, params?: unknown) => ((await (await fetch(`${url}/mcp`, { method: "POST", headers: AUTH(who), body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }) })).json()) as any);
+  return { url, probe, events, rpc };
+}
+const servers_: Server[] = [];
+afterAll(() => Promise.all(servers_.map((s) => new Promise((r) => s.close(r)))));
+const names = async (m: Awaited<ReturnType<typeof mount>>, who: "a" | "b") => Object.keys(((await (await fetch(`${m.url}/openapi.json`, { headers: AUTH(who) })).json()) as any).paths);
+
+test("mounted: only allowed tools, only for profiles in clients; the same list on /tools/openapi.json and /tools/mcp", async () => {
+  const f = await fake({ names: ["echo", "secret"] });
+  const m = await mount({ rea: { url: f.url, allow: ["echo", "missing"], clients: ["a"] } });
+  expect(m.probe).toContain("tools: mcp-upstream rea 1 tools");
+  expect(await names(m, "a")).toEqual(["/rea__echo"]); // `secret` is not in allow, `missing` is not listed
+  expect(await names(m, "b")).toEqual([]);
+  expect((await m.rpc("a", "tools/list")).result.tools.map((t: any) => t.name)).toEqual(["rea__echo"]);
+  expect((await m.rpc("b", "tools/list")).result.tools).toEqual([]);
+});
+
+test("mounted: a call is recorded with chars kept and total; a tool outside allow or a profile outside clients is 404 / unknown tool", async () => {
+  const f = await fake({ names: ["echo", "secret"] });
+  const m = await mount({ rea: { url: f.url, allow: ["echo"], clients: ["a"], max_chars: 100 } });
+  const post = (who: "a" | "b", tool: string) => fetch(`${m.url}/${tool}`, { method: "POST", headers: AUTH(who), body: JSON.stringify({ x: "1" }) });
+  const ok = await post("a", "rea__echo");
+  expect(ok.status).toBe(200);
+  expect(await ok.json()).toMatchObject({ ok: true, chars_kept: 66, chars_total: 66 });
+  expect(m.events.find((e) => e.code === "tools.mcp-upstream")?.json).toMatchObject({ server: "rea", tool: "rea__echo", ok: true, client: "a", via: "openapi", chars_kept: 66, chars_total: 66 });
+  expect((await post("a", "rea__secret")).status).toBe(404);
+  expect((await post("b", "rea__echo")).status).toBe(404);
+  const viaMcp = await m.rpc("a", "tools/call", { name: "rea__echo", arguments: {} });
+  expect(viaMcp.result).toMatchObject({ isError: false });
+  expect((await m.rpc("b", "tools/call", { name: "rea__echo", arguments: {} })).error.message).toMatch(/unknown tool/);
+});
+
+test("mounted: the result is cut to max_chars in the answer and the record; one server down does not stop the other, a bad token_env is NOT found", async () => {
+  const f = await fake({ names: ["echo"], len: 300 });
+  const m = await mount({
+    good: { url: f.url, allow: ["echo"], clients: ["a"], max_chars: 100 },
+    gone: { url: "http://127.0.0.1:1/mcp", allow: ["echo"], clients: ["a"], timeout_ms: 1000 },
+    noenv: { url: f.url, allow: ["echo"], clients: ["a"], token_env: "UNSET_VAR" },
+  });
+  expect(m.probe).toContain("tools: mcp-upstream good 1 tools");
+  expect(m.probe).toMatch(/mcp-upstream gone NOT found/);
+  expect(m.probe).toMatch(/mcp-upstream noenv NOT found \(noenv: environment variable UNSET_VAR is not set\)/);
+  expect(await names(m, "a")).toEqual(["/good__echo"]);
+  const r = await (await fetch(`${m.url}/good__echo`, { method: "POST", headers: AUTH("a"), body: "{}" })).json();
+  expect(r).toMatchObject({ chars_kept: 100, chars_total: 316 });
+  expect((r as { text: string }).text).toHaveLength(100);
 });

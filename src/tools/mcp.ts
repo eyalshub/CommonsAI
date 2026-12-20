@@ -7,6 +7,7 @@ import { COOKBOOK_DESCRIPTION, cookbookPaths } from "./cookbook/schema.ts";
 import { REACH_DESCRIPTION, reachPaths } from "./reach/reach.ts";
 import { SCRAPE_DESCRIPTION, scrapePaths } from "./scrape/scrape.ts";
 import { isMounted, SCHEMAS, type CallResult, type Mounted, type Tool } from "./server.ts";
+import type { MountedTool, Mounts } from "./mcp-client/mount.ts";
 
 /**
  * MCP over Streamable HTTP on the tool server: one stateless endpoint, JSON answers only, no sessions, no stream (GET → 405). This file is
@@ -15,7 +16,7 @@ import { isMounted, SCHEMAS, type CallResult, type Mounted, type Tool } from "./
 export const MCP_PATH = "/tools/mcp";
 export const LEGACY_VERSIONS = ["2025-03-26", "2025-06-18", "2025-11-25"] as const;
 export const MODERN_VERSIONS = ["2026-07-28"] as const;
-type Ctx = { client: string; tools: { callTool(tool: Tool, input: Record<string, unknown>, client: string, via: "mcp"): Promise<CallResult>; mounted: Mounted }; event: (e: EventInput) => void };
+type Ctx = { client: string; tools: { callTool(tool: Tool | MountedTool, input: Record<string, unknown>, client: string, via: "mcp"): Promise<CallResult>; mounted: Mounted; upstream: Mounts }; event: (e: EventInput) => void };
 type Msg = { id?: unknown; method: string; params?: Record<string, unknown> };
 
 const BODY_LIMIT = 64 * 1024;
@@ -27,13 +28,15 @@ const TTL_MS = 3_600_000;
 const INSTRUCTIONS = (m: Mounted) => [m.reach && REACH_DESCRIPTION, m.cookbook && COOKBOOK_DESCRIPTION, m.scrape && SCRAPE_DESCRIPTION].filter(Boolean).join(" ");
 
 /** The mounted tools in a fixed order: reach, cookbook, then scrape, each in its paths object's order. */
-export function toolList(mounted: Mounted) {
-  return Object.values(PATHS(mounted)).map(({ post }) => ({
+export function toolList(mounted: Mounted, upstream: MountedTool[] = []) {
+  const own = Object.values(PATHS(mounted)).map(({ post }) => ({
     name: post.operationId,
     description: post.description,
     inputSchema: post.requestBody.content["application/json"].schema,
     annotations: { readOnlyHint: true as const },
   }));
+  // an outside server's tool gets no readOnlyHint: Commons does not know that it is read-only
+  return [...own, ...upstream.map((t) => ({ name: t.name, description: t.description, inputSchema: t.inputSchema }))];
 }
 
 const PV = "io.modelcontextprotocol/protocolVersion";
@@ -123,9 +126,17 @@ export async function handleMcp(req: IncomingMessage, res: ServerResponse, ctx: 
     case "ping":
       return ok({});
     case "tools/list":
-      return ok({ tools: toolList(mounted), ...(era === "modern" ? { ttlMs: TTL_MS, cacheScope: "public" } : {}) });
+      return ok({ tools: toolList(mounted, await ctx.tools.upstream.visible(ctx.client)), ...(era === "modern" ? { ttlMs: TTL_MS, cacheScope: "public" } : {}) });
     case "tools/call": {
       const name = params.name;
+      const outside = typeof name === "string" ? ctx.tools.upstream.find(name, ctx.client) : undefined;
+      if (outside) {
+        const args = params.arguments ?? {};
+        if (typeof args !== "object" || args === null || Array.isArray(args)) return ok({ content: [{ type: "text", text: "arguments must be an object" }], isError: true });
+        const out = await ctx.tools.callTool(outside, args as Record<string, unknown>, ctx.client, "mcp");
+        const text = (out.body as { text?: string; error?: string }).text ?? (out.body as { error?: string }).error ?? "";
+        return ok({ content: [{ type: "text", text }], isError: out.status !== 200 || (out.body as { ok?: unknown }).ok === false });
+      }
       if (typeof name !== "string" || !isMounted(name, mounted)) return send(res, 200, { jsonrpc: "2.0", id, error: { code: -32602, message: `unknown tool: ${String(name)}` } });
       const parsed = SCHEMAS[name].safeParse(params.arguments ?? {});
       if (!parsed.success) {
