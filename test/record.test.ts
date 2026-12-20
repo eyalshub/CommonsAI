@@ -506,3 +506,25 @@ test("schema 14: a schema-13 db keeps its memories (ids, rowids, FTS hits) and a
   db.exec("insert into memory_audit(id, memory_id, action, at) values ('a4', 'm_r', 'insert', 't'); insert into memory_audit_meta(audit_id, source) values ('a4', 'direct')");
   expect(columns(db, "reflection_runs")).toContain("rejected");
 });
+
+test("migrateTo leaves foreign_keys on: after a migration, a migration that throws, and a begin that fails on a locked file", () => {
+  const fk = (db: DatabaseSync) => (db.prepare("pragma foreign_keys").get() as { foreign_keys: number }).foreign_keys;
+  const dir = mkdtempSync(join(tmpdir(), "commons-fk-"));
+  const ok = new DatabaseSync(join(dir, "ok.db"));
+  migrateTo(ok, 14);
+  expect(fk(ok)).toBe(1);
+  const bad = new DatabaseSync(join(dir, "bad.db"));
+  migrateTo(bad, 13);
+  bad.exec("alter table reflection_runs add column rejected integer"); // migration 14 adds it again and throws at its last statement
+  expect(() => migrateTo(bad, 14)).toThrow(/duplicate column/);
+  expect(fk(bad)).toBe(1);
+  expect(bad.prepare("select max(version) as v from schema_version").get()).toEqual({ v: 13 }); // rolled back whole
+  const path = join(dir, "busy.db");
+  const first = new DatabaseSync(path);
+  migrateTo(first, 13);
+  first.exec("begin immediate"); // holds the write lock
+  const second = new DatabaseSync(path);
+  expect(() => migrateTo(second, 14)).toThrow(/locked|busy/i);
+  expect(fk(second)).toBe(1);
+  first.exec("rollback");
+});

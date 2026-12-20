@@ -372,15 +372,15 @@ export function migrateTo(db: DatabaseSync, version: number): void {
   const current = () => (db.prepare("select coalesce(max(version), 0) as v from schema_version").get() as { v: number }).v;
   if (current() >= version) return;
   db.exec("pragma foreign_keys = off"); // a table rebuild (MIGRATION_ADMISSION) drops a parent; the pragma is a no-op inside a transaction
-  db.exec("begin immediate");
   try {
+    db.exec("begin immediate");
     for (let v = current() + 1; v <= version; v++) {
       db.exec(MIGRATIONS[v - 1]!);
       db.prepare("insert into schema_version(version, applied_at) values (?, ?)").run(v, new Date().toISOString());
     }
     db.exec("commit");
   } catch (e) {
-    db.exec("rollback");
+    if (db.isTransaction) db.exec("rollback"); // not when begin itself failed (a busy file)
     throw e;
   } finally {
     db.exec("pragma foreign_keys = on");
