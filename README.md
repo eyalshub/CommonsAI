@@ -1,8 +1,8 @@
 <h1 align="center">Commons</h1>
 
 <p align="center">
-  <b>A local LLM gateway on your own keys.</b><br>
-  It records every call, remembers across conversations, routes between models and shows what it all costs.
+  <b>Cache-aware memory for LLM apps, in a local gateway on your own keys.</b><br>
+  It remembers across conversations without breaking your provider's prompt cache, records every call, routes between models and shows what it all costs.
 </p>
 
 <p align="center">
@@ -22,6 +22,10 @@
 </p>
 
 Commons runs on your machine, between your chat UIs and agents and the model providers you pay. Every request passes through one place, so Commons can record it, price it, add what it remembers, pick the model and fall back when a provider fails. Your keys and data stay on your machine; only the calls to your providers leave it.
+
+## Why Commons
+
+A common way to add memory is to rewrite the system prompt, which changes the start of every request and throws away the provider's prompt cache. Commons adds what it remembers to the **newest user message** instead, so the cached prefix stays byte-identical: a replayed conversation keeps the same cache-read share (`test/replay.test.ts`). When a fact changes, the old memory is **superseded, never overwritten**, and a judge model decides whether two notes are the same, distinct or in conflict. Details are [below](#memory-in-detail).
 
 <p align="center"><img alt="The Commons dashboard: spend and clients side by side" src="assets/screenshots/overview.png" width="80%"></p>
 <p align="center"><sub>Demo data.</sub></p>
@@ -92,6 +96,15 @@ flowchart LR
 ```
 
 Every step is bounded and fails open: Commons never makes a request slower without limit or pricier than a plain passthrough.
+
+## Memory in detail
+
+- **Example.** You say "I moved from Haifa to Tel Aviv". The reflection worker saves the new fact, the judge sees the old "lives in Haifa" note as a conflict, and the old row becomes *superseded*: kept in the history, out of the prompt. `npx commons memory restore <id>` undoes a wrong supersede.
+- **Where it goes.** Into the newest user message that has person text (even when tool results follow it), never into `system`, as a short note that says the user's message wins on conflict. A conversation's memory has a byte budget.
+- **When the judge fails.** It has a deadline (5 s by default). If it is silent or its answer cannot be read, Commons falls back to distance rules and never decides `conflict` by guess; a failed reflection counts as a failure, never as "nothing to remember".
+- **What is stored, and how to see it.** Memories are masked before they are written, scoped to a project (plus global preferences), and live in the SQLite file in `data_dir` (`~/.commons`). Inspect and edit them in the dashboard's Memory page or with `npx commons memory list | show | search | add | delete | restore`.
+- **Untrusted input.** Results of web tools are withheld from reflection, so a fetched page cannot write itself into memory. Commons is single-user and loopback-only: it is not built to keep several people's memories apart ([SECURITY.md](SECURITY.md)).
+- **What is not proven yet.** The cache guarantee is a test, not a published benchmark, and memory quality (conflict handling, retrieval) has no public numbers yet; see the [roadmap](ROADMAP.md).
 
 ## Clients
 
@@ -165,6 +178,7 @@ All three run in CI on Linux and Windows. No test calls the network or a paid AP
 
 ## Limits
 
+- No Docker image for Commons itself yet (Docker is only for the optional helpers); install is Node and `npm install`.
 - No claude.ai subscription login: Commons replaces the client's credential with a configured API key.
 - No OpenAI Responses API (`/v1/responses`).
 - Translation runs one way: an Anthropic-format client can use an OpenAI-format model, not the reverse.
