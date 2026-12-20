@@ -446,3 +446,19 @@ test("setEmbedding does not overwrite a vector written meanwhile", () => {
   const fresh2 = s.insert(fact("Other"), null);
   expect(s.setEmbedding(fresh2.id, vec(0, 1))).toBe(true);
 });
+
+test("space projects see global preferences only, never global facts or other projects", () => {
+  const s = fresh();
+  const gf = s.insert(fact("zebra global fact", null), null);
+  const gp = s.insert(fact("zebra global pref", null, { kind: "preference" }), null);
+  const a = s.insert(fact("zebra in a", "space:a"), null);
+  s.insert(fact("zebra in b", "space:b"), null);
+  const p = s.insert(fact("zebra in personal", "personal"), null);
+  const ids = (rows: { id: string }[]) => rows.map((r) => r.id).sort();
+  const want = ids([gp, a]);
+  expect(ids(s.candidates("space:a"))).toEqual(want);
+  expect(ids(s.visible("space:a"))).toEqual(want);
+  expect(s.keyword("zebra", "space:a", 10).map((r) => r.id).sort()).toEqual(want);
+  expect(ids(s.visible("personal"))).toEqual(ids([gf, gp, p]));
+  expect(ids(s.visible(null))).toEqual(ids([gf, gp]));
+});

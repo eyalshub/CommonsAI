@@ -1,5 +1,6 @@
 import { randomBytes } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
+import { isSpaceProject } from "../spaces.ts";
 
 export type MemoryKind = "fact" | "preference" | "procedure" | "contact";
 export type MemoryState = "active" | "scheduled" | "superseded";
@@ -59,9 +60,13 @@ const toBlob = (v: Float32Array | null) => (v ? Buffer.from(v.buffer, v.byteOffs
 const fromDb = (r: DbRow): MemoryRow => ({ ...r, embedding: r.embedding ? new Float32Array(r.embedding.buffer.slice(r.embedding.byteOffset, r.embedding.byteOffset + r.embedding.byteLength)) : null });
 // Audit JSON holds the whole row; the vector as a plain array so it can be read back.
 const auditJson = (r: MemoryRow | undefined) => (r ? JSON.stringify({ ...r, embedding: r.embedding ? Array.from(r.embedding) : null }) : null);
-/** `project is null` for a global scope; P plus global otherwise. `_unassigned` is scoped as global only. */
-const scope = (project: string | null, col = "project") =>
-  project === null || project === UNASSIGNED ? { sql: `${col} is null`, args: [] as string[] } : { sql: `(${col} is null or ${col} = ?)`, args: [project] };
+/** `project is null` for a global scope; P plus global otherwise. `_unassigned` is scoped as global only. A space project (`space:<id>`) sees its own rows plus global rows of kind `preference` only. */
+const scope = (project: string | null, col = "project", kindCol = "kind") =>
+  project === null || project === UNASSIGNED
+    ? { sql: `${col} is null`, args: [] as string[] }
+    : isSpaceProject(project)
+      ? { sql: `(${col} = ? or (${col} is null and ${kindCol} = 'preference'))`, args: [project] }
+      : { sql: `(${col} is null or ${col} = ?)`, args: [project] };
 
 export function normalizeText(s: string): string {
   return s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
@@ -216,7 +221,7 @@ export class MemoryStore {
   keyword(query: string, project: string | null, limit: number): { id: string; rank: number }[] {
     const words = normalizeText(query).split(" ").filter(Boolean);
     if (words.length === 0) return [];
-    const s = scope(project, "m.project");
+    const s = scope(project, "m.project", "m.kind");
     return this.db
       .prepare(
         `select m.id, bm25(memories_fts) as rank from memories_fts f join memories m on m.rowid = f.rowid
