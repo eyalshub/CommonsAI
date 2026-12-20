@@ -303,7 +303,7 @@ function toolCards(calls) {
   return html`<div class="tool-cards">
     <p class="muted tool-sum">${toolSummary(calls)}</p>
     ${calls.map((c) => html`<details key=${c.id} class=${`tool-card${c.status === "error" ? " tool-error" : ""}`}>
-      <summary dir="ltr">${c.status === "running" ? t("chat.tool.running", { name: c.name }) : c.status === "error" ? t("chat.tool.failed", { name: c.name }) : c.name}${c.summary && c.status !== "running" ? html` · <span dir="auto">${c.summary}</span>` : null}</summary>
+      <summary dir="ltr">${c.status === "running" ? t("chat.tool.running", { name: c.name }) : c.status === "error" ? t("chat.tool.failed", { name: c.name }) : c.name === "load_skill" ? t("chat.tool.skill", { name: String(c.summary ?? "").replace(/^skill /, "") }) : c.name}${c.summary && c.status !== "running" && c.name !== "load_skill" ? html` · <span dir="auto">${c.summary}</span>` : null}</summary>
       ${c.args ? html`<p class="muted">${t("chat.tool.args")}</p><pre dir="ltr"><code>${c.args}</code></pre>` : null}
       ${c.sources?.length ? html`<p class="muted">${t("chat.tool.sources")}</p><ol class="tool-sources">${c.sources.map((s) => html`<li key=${s.n} value=${s.n}>${httpHref(s.url) ? html`<a href=${httpHref(s.url)} target="_blank" rel="noopener noreferrer" dir="auto">${s.title}</a>` : html`<span dir="auto">${s.title}</span>`}</li>`)}</ol>` : null}
     </details>`)}

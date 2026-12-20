@@ -2,7 +2,7 @@ import { afterEach, expect, test, vi } from "vitest";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { chatSystem, CITE_SYSTEM } from "../src/dashboard/chat-loop.ts";
-import { chatTools, toolDefinitions, type ToolCtx } from "../src/chat-tools.ts";
+import { chatTools, loadSkillTool, toolDefinitions, type ToolCtx } from "../src/chat-tools.ts";
 import type { Config } from "../src/config.ts";
 import { openapiDocument, type Tools } from "../src/tools/server.ts";
 import { checkUrl } from "../src/tools/web/web.ts";
@@ -237,4 +237,22 @@ test("AskRegistry: a question id carries a whole UUID", () => {
   expect(id).toMatch(/^ask_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/);
   reg.answer("c1", id, "done"); // settles it: no timer left
   return answer;
+});
+
+test("loadSkillTool: body, reference, unknown name is a tool error (no throw), long text is cut", async () => {
+  const read = (name: string, ref?: string) => {
+    if (name === "big") return "x".repeat(30_000);
+    if (name === "cook" && ref === undefined) return "BODY";
+    if (name === "cook" && ref === "tips") return "TIPS";
+    throw new Error("skill not found");
+  };
+  const tool = loadSkillTool(read, ["cook", "big"]);
+  expect(tool).toMatchObject({ name: "load_skill", group: "tools", parameters: { properties: { name: { enum: ["cook", "big"] } } } });
+  expect(await tool.run({ name: "cook" }, ctx())).toMatchObject({ ok: true, text: "BODY", summary: "skill cook" });
+  expect(await tool.run({ name: "cook", file: "tips" }, ctx())).toMatchObject({ ok: true, text: "TIPS", summary: "skill cook / tips" });
+  expect(await tool.run({ name: "nope" }, ctx())).toMatchObject({ ok: false, text: expect.stringContaining("skill not found") });
+  expect(await tool.run({ name: "cook", file: "none" }, ctx())).toMatchObject({ ok: false });
+  const big = await tool.run({ name: "big" }, ctx());
+  expect(big.text.length).toBeLessThan(20_200);
+  expect(big.text).toContain("cut");
 });

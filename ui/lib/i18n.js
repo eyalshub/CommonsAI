@@ -152,6 +152,7 @@ export const EN = {
   "chat.ask.sent": "You answered:",
   "chat.tool.failed": "{name} failed",
   "chat.tool.args": "Arguments",
+  "chat.tool.skill": "Skill: {name}",
   "chat.tool.sources": "Sources",
   "chat.agentWorking": "Agent working… (started {ago})",
   "chat.agentJust": "just now",

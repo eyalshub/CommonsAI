@@ -1,7 +1,7 @@
 import { IncomingMessage, ServerResponse } from "node:http";
 import { Writable } from "node:stream";
 import { z } from "zod";
-import { chatTools } from "../chat-tools.ts";
+import { chatTools, loadSkillTool } from "../chat-tools.ts";
 import { ChatStore, type ChatMessage, type Part } from "../chats.ts";
 import { conversationIdOf } from "../identity.ts";
 import { complete, type OwnCallDeps } from "../llm.ts";
@@ -10,7 +10,7 @@ import type { AppCall, DoneFact } from "../server.ts";
 import { AUTO_ALIAS, readAgentAsked } from "../router.ts";
 import { ApiError, parse } from "./api.ts";
 import { asks, ASK_TIMEOUT_MS, withPing } from "./ask.ts";
-import { effectiveTools, loadSpace, SPACE_ID, SpaceGrants, spacesRoot, spaceProject, type AgentFile, type Space, type SpaceDef } from "../spaces.ts";
+import { effectiveTools, listSkills, loadSpace, readSkill, SPACE_ID, SpaceGrants, spacesRoot, spaceProject, type AgentFile, type Space, type SpaceDef } from "../spaces.ts";
 import { chatSystem, runRounds, ToolFrameFilter, type Refusal, type RoundResult } from "./chat-loop.ts";
 import { SECURITY, type DashboardDeps } from "./http.ts";
 import { logOf } from "./own.ts";
@@ -44,7 +44,14 @@ export const ChatBody = z
   .refine((b) => (b.parts ?? []).reduce((n, p) => n + (p.type === "text" ? p.text.length : 0), 0) <= TEXT_MAX, { message: "a message is at most 200,000 characters of text", path: ["parts"] });
 
 /** A space chat's system message: the app's own (date, citation rule), then the lead agent's prompt, then the line that makes the space win on a conflict. */
-export const spaceSystem = (lead: AgentFile, base: string) => `${base}\n\n${lead.prompt}\nInstructions of this space override general preferences.`;
+export const spaceSystem = (lead: AgentFile, base: string, blocks: string[] = []) =>
+  `${base}\n\n${lead.prompt}${blocks.filter(Boolean).map((b) => `\n\n${b}`).join("")}\nInstructions of this space override general preferences.`;
+
+/** The skill list a space chat sees; the model loads a body with `load_skill` only when one fits. */
+export const skillsBlock = (skills: { name: string; description: string }[]) =>
+  skills.length
+    ? `Skills you can load with load_skill (name: when to use it):\n${skills.map((s) => `- ${s.name}: ${s.description}`).join("\n")}\nIf no skill fits the request, do not load one; answer directly.`
+    : "";
 
 const textOf = (parts: Part[]) => parts.flatMap((p) => (p.type === "text" ? [p.text] : [])).join("\n\n");
 /** The most messages sent upstream. */
@@ -187,7 +194,8 @@ export async function chatRoute(deps: DashboardDeps, req: IncomingMessage, res: 
   // an @read message goes to the agent (the router's own test), which has its own tools and a run record (§10a)
   const readAgent = deps.config.routing.read_agent;
   const agentRun = !space && b.model === AUTO_ALIAS && !!readAgent && deps.catalog.has(readAgent) && readAgentAsked({ messages });
-  const tools = agentRun ? [] : registry.filter((t) => b.tools.includes(t.name));
+  const skills = space ? listSkills(spacesRoot(deps.config), space.id).skills : [];
+  const tools = agentRun ? [] : [...registry.filter((t) => b.tools.includes(t.name)), ...(skills.length ? [loadSkillTool((n, ref) => readSkill(spacesRoot(deps.config), space!.id, n, ref), skills.map((k) => k.name))] : [])];
   const sentAt = new Date().toISOString();
   const app = appProfile(deps.config);
   const matched = space ? { ...app, profile: { ...app.profile, project: spaceProject(space.id) } } : app; // memory and traffic of a space are grouped by its project
@@ -291,7 +299,7 @@ export async function chatRoute(deps: DashboardDeps, req: IncomingMessage, res: 
 
   try {
     const result = await runRounds({
-      messages: [{ role: "system", content: space ? spaceSystem(space.lead, chatSystem({ search: tools.some((x) => x.group === "search"), now: new Date() })) : chatSystem({ search: tools.some((x) => x.group === "search"), now: new Date() }) }, ...messages],
+      messages: [{ role: "system", content: space ? spaceSystem(space.lead, chatSystem({ search: tools.some((x) => x.group === "search"), now: new Date() }), [skillsBlock(skills)]) : chatSystem({ search: tools.some((x) => x.group === "search"), now: new Date() }) }, ...messages],
       tools,
       maxRounds: deps.config.routing.max_tool_rounds ?? 6,
       client: matched.name,

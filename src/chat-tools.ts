@@ -47,6 +47,34 @@ const VIEW_CHARS = 8000;
 const cut = (s: string, n: number) => (s.length > n ? `${s.slice(0, n)}…` : s);
 const failure = (message: string): ToolOutcome => ({ ok: false, text: `Error: ${message}`, summary: cut(message, SUMMARY_MAX) });
 
+/** The most characters of one skill text load_skill returns. */
+const SKILL_CHARS = 20_000;
+const LOAD_SKILL_ARGS = z.object({ name: z.string().min(1).max(40), file: z.string().min(1).max(40).optional() }).strict();
+
+/** Agent Spaces skills: built in for a space with skills, never in the picker (it is not in `chatTools`). A read error is a tool result, never a throw. */
+export function loadSkillTool(read: (name: string, ref?: string) => string, names: string[]): ChatTool {
+  return {
+    name: "load_skill",
+    description: "Load the full instructions of one skill by name, or one of its reference files. Use it only when the skill fits the request.",
+    parameters: { type: "object", properties: { name: { type: "string", enum: names, description: "The skill to load." }, file: { type: "string", maxLength: 40, description: "A reference file of the skill, without .md." } }, required: ["name"], additionalProperties: false },
+    group: "tools",
+    async run(args) {
+      let a;
+      try {
+        a = parse(LOAD_SKILL_ARGS, args);
+      } catch (e) {
+        return failure((e as Error).message);
+      }
+      try {
+        const text = read(a.name, a.file);
+        return { ok: true, text: text.length > SKILL_CHARS ? `${text.slice(0, SKILL_CHARS)}\n[cut: the skill text is longer than ${SKILL_CHARS} characters]` : text, summary: a.file ? `skill ${a.name} / ${a.file}` : `skill ${a.name}` };
+      } catch (e) {
+        return failure((e as Error).message);
+      }
+    },
+  };
+}
+
 /** Everything the user could turn on right now, in a stable order: search first, then the mounted families. */
 export function chatTools(deps: ChatToolDeps): ChatTool[] {
   const out: ChatTool[] = [];

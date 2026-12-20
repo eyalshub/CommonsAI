@@ -1,6 +1,6 @@
 import { test, expect, beforeEach, afterEach, vi } from "vitest";
 import { createHash } from "node:crypto";
-import { mkdtempSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { connect } from "node:net";
 import { join } from "node:path";
@@ -19,7 +19,7 @@ import { Cooldowns } from "../src/fallback.ts";
 import { conversationIdOf } from "../src/identity.ts";
 import { sseEvents } from "../src/sse.ts";
 import { CLASSIFIER_SYSTEM } from "../src/classify.ts";
-import { spaceSystem, TITLE_SYSTEM } from "../src/dashboard/chat.ts";
+import { skillsBlock, spaceSystem, TITLE_SYSTEM } from "../src/dashboard/chat.ts";
 import { CITE_SYSTEM } from "../src/dashboard/chat-loop.ts";
 import { createSpace, loadSpace, spacesRoot, SpaceGrants } from "../src/spaces.ts";
 import { ChatStore } from "../src/chats.ts";
@@ -2226,4 +2226,63 @@ test("space chat: an @read message never starts an agent run in a space", async 
 
 test("spaceSystem: the base, a blank line, the lead's prompt, the override line", () => {
   expect(spaceSystem({ name: "l", description: "", model: "cheap", tools: [], skills: [], max_turns: null, prompt: "Be brief." }, "BASE")).toBe("BASE\n\nBe brief.\nInstructions of this space override general preferences.");
+});
+
+// --- Agent Spaces Stage 2: skills ----------------------------------------------------------------------
+const addSkill = (id: string, name: string, text: string) => {
+  mkdirSync(join(spacesRoot(c.config), id, "skills", name), { recursive: true });
+  writeFileSync(join(spacesRoot(c.config), id, "skills", name, "SKILL.md"), text);
+};
+const skillText = (name: string, desc: string, body = "Convert to grams.\n") => `---\nname: ${name}\ndescription: ${desc}\n---\n${body}`;
+const toolNames = (i: number) => (((c.mock.calls[i]!.body as Obj).tools ?? []) as Obj[]).map((t) => t.function.name as string);
+
+test("space chat: skills go in the prompt and load_skill needs no grant; a broken skill is never offered; load_skill returns the body", async () => {
+  const chat = await startApp({ web: {}, reply: loopReply(asksFor(callOf("s1", "load_skill", { name: "metric" })), answers("done")) });
+  mkSpace();
+  addSkill("cook", "metric", skillText("metric", "Use when a recipe gives cups"));
+  addSkill("cook", "pasta", skillText("pasta", "Use when cooking pasta"));
+  addSkill("cook", "bad", skillText("other", "x"));
+  const evs = await appEvents(await chat({ ...APP_BODY, space_id: "cook" }));
+  const sys = upstreamSystemAt(0);
+  expect(sys).toContain("Skills you can load with load_skill (name: when to use it):\n- metric: Use when a recipe gives cups\n- pasta: Use when cooking pasta\nIf no skill fits the request, do not load one; answer directly.");
+  expect(sys).not.toContain("- bad:");
+  expect(sys.indexOf("Skills you can load")).toBeLessThan(sys.indexOf("Instructions of this space override"));
+  expect(toolNames(0)).toEqual(["load_skill"]);
+  expect(((c.mock.calls[0]!.body as Obj).tools as Obj[])[0]!.function.parameters.properties.name.enum).toEqual(["metric", "pasta"]);
+  expect(toolMsgs(1)).toHaveLength(1);
+  expect(toolMsgs(1)[0]).toContain("Convert to grams.");
+  expect(named(evs, "commons.tool")).toBeTruthy();
+});
+
+test("space chat: a model asking load_skill for an unknown skill or file gets a tool error and the loop goes on", async () => {
+  const chat = await startApp({ web: {}, reply: loopReply(asksFor(callOf("s1", "load_skill", { name: "metric", file: "nope" })), answers("done")) });
+  mkSpace();
+  addSkill("cook", "metric", skillText("metric", "d"));
+  const evs = await appEvents(await chat({ ...APP_BODY, space_id: "cook" }));
+  expect(toolMsgs(1)[0]).toContain("skill.not_found");
+  expect(named(evs, "commons.done")).toBeTruthy();
+});
+
+test("space chat: no skills means no load_skill and no block; a General chat never has load_skill", async () => {
+  const chat = await startApp({ web: {} });
+  mkSpace();
+  await appEvents(await chat({ ...APP_BODY, space_id: "cook" }));
+  expect(upstreamSystemAt(0)).not.toContain("Skills you can load");
+  expect(toolNames(0)).toEqual([]);
+  await c.close();
+  const chat2 = await startApp({ web: {} });
+  mkSpace();
+  addSkill("cook", "metric", skillText("metric", "d"));
+  await appEvents(await chat2(APP_BODY));
+  expect(toolNames(0)).toEqual([]);
+});
+
+test("skillsBlock: empty for none, else the header, one line per skill, the no-fit line", () => {
+  expect(skillsBlock([])).toBe("");
+  expect(skillsBlock([{ name: "a", description: "d" }])).toBe("Skills you can load with load_skill (name: when to use it):\n- a: d\nIf no skill fits the request, do not load one; answer directly.");
+});
+
+test("spaceSystem: blocks go after the lead's prompt and before the override line", () => {
+  const lead = { name: "l", description: "", model: "cheap" as const, tools: [], skills: [], max_turns: null, prompt: "Be brief." };
+  expect(spaceSystem(lead, "BASE", ["K", "", "S"])).toBe("BASE\n\nBe brief.\n\nK\n\nS\nInstructions of this space override general preferences.");
 });
