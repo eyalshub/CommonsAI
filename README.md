@@ -208,7 +208,7 @@ flowchart LR
 | Client | API | Setup |
 |---|---|---|
 | **Open WebUI** | OpenAI | The daily chat UI. A ready Docker setup with SearXNG web search, page extraction, and voice (local Whisper speech-to-text, edge-tts text-to-speech with Hebrew voices): [`deploy/chat-uis/`](deploy/chat-uis/README.md) |
-| **LibreChat** | OpenAI | The first chat UI. Its config is kept in the same folder and works side by side with Open WebUI |
+| **LibreChat** | OpenAI | Parked: the first chat UI. Its config and compose services are kept in the same folder, stopped |
 | **Claude Code** | Anthropic | `ANTHROPIC_BASE_URL=http://localhost:4000`. Needs an API key login, not a claude.ai subscription |
 | **Any other client** | Anthropic or OpenAI | `http://localhost:4000` or `http://localhost:4000/v1` |
 
