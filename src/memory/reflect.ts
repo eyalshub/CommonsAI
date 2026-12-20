@@ -104,14 +104,17 @@ export function promptHash(system: string): string {
   return createHash("sha256").update(system).digest("hex");
 }
 
-export type ReflectedMemory = { kind: MemoryKind; title: string; content: string; valid_from?: string };
+export type ReflectedMemory = { kind: MemoryKind; title: string; content: string; about: "user" | "other_person" | "world" | "task"; quote: string; once: boolean; valid_from?: string };
 /** `invalidItems` is non-enumerable, so M3's `toEqual` on the whole result still holds; `invalid` is its length. */
 export type Parsed = { ok: true; memories: ReflectedMemory[]; invalid: number; invalidItems: { item: unknown; reason: string }[] } | { ok: false };
 
 const realDate = (s: string) => !Number.isNaN(Date.parse(s)) && new Date(s).toISOString().slice(0, 10) === s;
 const oneLine = z.string().transform((s) => s.trim().replace(/\s*[\r\n]+\s*/g, " "));
 const Item = z.object({
-  kind: z.enum(["fact", "preference", "procedure", "contact"]),
+  kind: z.enum(["fact", "preference", "procedure", "contact", "identity", "project", "constraint"]),
+  about: z.enum(["user", "other_person", "world", "task"]),
+  quote: z.string().min(1).max(300), // kept as written: the quote check (admit.ts) normalizes, parsing does not touch the user's words
+  once: z.boolean().default(false),
   title: oneLine.pipe(z.string().min(1).max(200)),
   content: oneLine.pipe(z.string().min(1).max(1000)),
   valid_from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine(realDate).nullish(),
@@ -161,10 +164,12 @@ export function parseReflection(text: string, max: number): Parsed {
   const memories: ReflectedMemory[] = [];
   const invalidItems: { item: unknown; reason: string }[] = [];
   for (const item of items) {
+    const noQuote = typeof item !== "object" || item === null || typeof (item as { quote?: unknown }).quote !== "string" || (item as { quote: string }).quote === "";
     const r = Item.safeParse(item);
-    if (!r.success) invalidItems.push({ item, reason: r.error.issues.map((i) => (i.path.length ? `${i.path.join(".")}: ${i.message}` : i.message)).join("; ") });
+    if (noQuote) invalidItems.push({ item, reason: "quote_missing" });
+    else if (!r.success) invalidItems.push({ item, reason: r.error.issues.map((i) => (i.path.length ? `${i.path.join(".")}: ${i.message}` : i.message)).join("; ") });
     else if (memories.length < max) {
-      const m: ReflectedMemory = { kind: r.data.kind, title: r.data.title, content: r.data.content };
+      const m: ReflectedMemory = { kind: r.data.kind, title: r.data.title, content: r.data.content, about: r.data.about, quote: r.data.quote, once: r.data.once };
       if (r.data.valid_from) m.valid_from = r.data.valid_from;
       memories.push(m);
     }

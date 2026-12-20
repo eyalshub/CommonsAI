@@ -21,7 +21,7 @@ type Obj = Record<string, any>;
 
 const fixture: FixtureLine[] = readFileSync("fixtures/claude-code-loop.jsonl", "utf8").trim().split("\n").map((l) => JSON.parse(l));
 const TODAY = "2026-10-22";
-const REFLECTED = '{"memories":[{"kind":"fact","title":"Deploy tool","content":"deploys go through rsync"}]}';
+const REFLECTED = '{"memories":[{"kind":"fact","about":"user","quote":"deploys go through rsync","title":"Deploy tool","content":"deploys go through rsync"}]}';
 
 const open: { close(): Promise<void> }[] = [];
 afterEach(async () => {
@@ -128,7 +128,7 @@ test("reflection/run while the worker holds the claim → 409; dry-run saves not
     insert into turns(id, conversation_id, idx, started_seq, ended_seq, prompt_text, status) values ('tn1', 'cv_r', 1, 1, 1, 'I deploy with rsync', 'completed'), ('tn2', 'cv_r', 2, 2, 2, 'and test first', 'completed');`);
   const dry = await c.post("/reflection/dry-run", { conversation_id: "cv_r", from_turn: 2, to_turn: 2 });
   expect(dry.status).toBe(200);
-  expect(dry.body).toEqual({ conversation_id: "cv_r", from_turn: 2, to_turn: 2, turns: 1, parse_ok: true, items: [{ kind: "fact", title: "Deploy tool", content: "deploys go through rsync" }], invalid: [] });
+  expect(dry.body).toEqual({ conversation_id: "cv_r", from_turn: 2, to_turn: 2, turns: 1, parse_ok: true, items: [{ kind: "fact", about: "user", quote: "deploys go through rsync", once: false, title: "Deploy tool", content: "deploys go through rsync" }], invalid: [] });
   expect(c.db.prepare("select (select count(*) from memories) + (select count(*) from reflection_runs) + (select count(*) from save_decisions) as n").get()).toEqual({ n: 0 });
   expect((await c.post("/reflection/dry-run", { conversation_id: "cv_none" })).status).toBe(404);
 

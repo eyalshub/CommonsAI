@@ -439,7 +439,7 @@ const runAsync = (cwd: string, ...args: string[]) =>
     child.on("close", (status) => resolve({ status: status ?? -1, stdout, stderr }));
   });
 
-const MEMORY_REPLY = JSON.stringify({ memories: [{ kind: "fact", title: "Deploy host", content: "Deploys run on host alpha" }] });
+const MEMORY_REPLY = JSON.stringify({ memories: [{ kind: "fact", about: "user", quote: "deploys run on host alpha", title: "Deploy host", content: "Deploys run on host alpha" }] });
 const QUIET = "2026-01-01T10:00:00.000Z";
 
 test("cli: reflect --now <id> saves the mocked memories, prints the run line, and the rows have source_conversation_id", async () => {

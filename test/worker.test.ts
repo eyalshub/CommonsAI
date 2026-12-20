@@ -33,7 +33,7 @@ function seed(db: DatabaseSync, id: string, s: Seed = {}) {
 }
 
 const silentSave = (log: (l: unknown) => void = () => {}): Omit<SaveDeps, "store"> => ({ embedOf: null, judge: async () => null, today: () => TODAY, log });
-const reply = (title: string) => JSON.stringify({ memories: [{ kind: "fact", title, content: `${title} value` }] });
+const reply = (title: string) => JSON.stringify({ memories: [{ kind: "fact", about: "user", quote: `${title} value`, title, content: `${title} value` }] });
 
 /** WorkerDeps over `db` with a scripted `ask` (a function of the conversation id) and the real saveMemory. */
 function worker(db: DatabaseSync, ask: (id: string) => Promise<string> = async (id) => reply(`About ${id}`), now: () => string = () => NOW) {

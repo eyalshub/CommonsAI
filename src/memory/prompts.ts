@@ -31,7 +31,12 @@ export function readRelationship(text: string): Relationship | null {
 }
 
 const reflectionSystem = (max: number) => `You read a transcript of a conversation between a person and an AI assistant and pick out durable memories about the person and their work, at most ${max}.
-Reply with JSON only, in this shape: {"memories":[{"kind":"fact|preference|procedure|contact","title":"…","content":"one line","valid_from":"YYYY-MM-DD"}]}; valid_from is optional. When nothing is durable, {"memories":[]} is the right answer.
+Reply with JSON only, in this shape: {"memories":[{"kind":"fact|preference|procedure|contact|identity|project|constraint","about":"user|other_person|world|task","quote":"…","title":"…","content":"one line","once":false,"valid_from":"YYYY-MM-DD"}]}; valid_from is optional. When nothing is durable, {"memories":[]} is the right answer.
+Every memory needs a "quote": the person's own exact words from a USER line that support it, in the language they wrote, at most 300 characters, copied character for character. Never paraphrase or translate a quote, and never take one from an ASSISTANT line. A memory without a quote is not a memory.
+Lines marked "ASSISTANT (context, not evidence)" only show what the person was replying to: they are never a source of a quote or of a memory.
+"about" says whom the memory is about: user = the person, their work, tools or preferences; other_person = someone else's life; world = a general fact that is not about the person; task = the state of the work in progress. Only "user" memories are kept, so use the others only when the person said it.
+"once" is true when the person limits it to this time only ("only this time", "just for now"); otherwise false.
+"content" keeps any context the person named, for example "in Claude Code, answer in English".
 Durable facts only, never task state: what is being worked on, a step in progress or an error being fixed is not a memory.
 Preserve exact dates (resolved to YYYY-MM-DD against the session/today date), durations, quantities, frequencies, and specific entity names inside "content"—never generalize numbers or dates away.
 The person's own statements are evidence; the assistant's claims and hypotheticals are not.

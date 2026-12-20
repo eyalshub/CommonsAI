@@ -208,7 +208,7 @@ test("buildTranscript: OpenAI response bodies give choices[0].message.content", 
   expect(buildTranscript(db, CV, 1)[0]!.text).toBe("USER: thanks\nASSISTANT: From OpenAI.");
 });
 
-const mem = { kind: "preference", title: "Package manager", content: "Uses pnpm" };
+const mem = { kind: "preference", about: "user", quote: "I always use pnpm", once: false, title: "Package manager", content: "Uses pnpm" };
 
 test("parseReflection: plain JSON; JSON in prose; JSON in a ```json fence; trailing commas", () => {
   const want = { ok: true, memories: [mem], invalid: 0 };
@@ -216,7 +216,7 @@ test("parseReflection: plain JSON; JSON in prose; JSON in a ```json fence; trail
   expect(parseReflection(json, 5)).toEqual(want);
   expect(parseReflection(`Here you go: ${json} Hope that helps!`, 5)).toEqual(want);
   expect(parseReflection("```json\n" + json + "\n```", 5)).toEqual(want);
-  expect(parseReflection(`{"memories":[{"kind":"preference","title":"Package manager","content":"Uses pnpm",},],}`, 5)).toEqual(want);
+  expect(parseReflection(`{"memories":[{"kind":"preference","about":"user","quote":"I always use pnpm","title":"Package manager","content":"Uses pnpm",},],}`, 5)).toEqual(want);
   expect(parseReflection(`{"memories": []}`, 5)).toEqual({ ok: true, memories: [], invalid: 0 });
   // other braces in the prose, before or after the memories object
   expect(parseReflection(`First: {"note":1} then ${json}`, 5)).toEqual(want);
@@ -225,15 +225,15 @@ test("parseReflection: plain JSON; JSON in prose; JSON in a ```json fence; trail
   // an earlier "memories" (in prose, or with a non-array value) does not hide the real object
   expect(parseReflection(`Use {x} for "memories": ${json}`, 5)).toEqual(want);
   expect(parseReflection(`{"memories":"none"} actually ${json}`, 5)).toEqual(want);
-  expect(parseReflection(`Note {x} then {"memories":[{"kind":"fact","title":"a } b","content":"c { d"},]} end }`, 5)).toEqual({
-    ok: true, memories: [{ kind: "fact", title: "a } b", content: "c { d" }], invalid: 0,
+  expect(parseReflection(`Note {x} then {"memories":[{"kind":"fact","about":"user","quote":"I always use pnpm","title":"a } b","content":"c { d"},]} end }`, 5)).toEqual({
+    ok: true, memories: [{ kind: "fact", about: "user", quote: "I always use pnpm", once: false, title: "a } b", content: "c { d" }], invalid: 0,
   });
 });
 
 test("parseReflection: trailing-comma removal never touches string values", () => {
-  const reply = `{"memories":[{"kind":"fact","title":"Lists","content":"lists like [a, ] stay, set {x, } ok, quote \\", ] too",},]}`;
+  const reply = `{"memories":[{"kind":"fact","about":"user","quote":"I always use pnpm","title":"Lists","content":"lists like [a, ] stay, set {x, } ok, quote \\", ] too",},]}`;
   expect(parseReflection(reply, 5)).toEqual({
-    ok: true, memories: [{ kind: "fact", title: "Lists", content: `lists like [a, ] stay, set {x, } ok, quote ", ] too` }], invalid: 0,
+    ok: true, memories: [{ kind: "fact", about: "user", quote: "I always use pnpm", once: false, title: "Lists", content: `lists like [a, ] stay, set {x, } ok, quote ", ] too` }], invalid: 0,
   });
 });
 
@@ -255,9 +255,27 @@ test("parseReflection: invalid kind, empty title, 2,000-char content, valid_from
   ];
   expect(parseReflection(JSON.stringify({ memories: items }), 10)).toEqual({
     ok: true,
-    memories: [{ kind: "preference", title: "Code freeze", content: "Code freeze on Fridays from March", valid_from: "2026-03-01" }],
+    memories: [{ kind: "preference", about: "user", quote: "I always use pnpm", once: false, title: "Code freeze", content: "Code freeze on Fridays from March", valid_from: "2026-03-01" }],
     invalid: 6,
   });
+});
+
+test("parseReflection: the new shape carries about, quote and once; a Hebrew quote survives byte for byte; `once` defaults to false; a stray domain field is ignored", () => {
+  const quote = "אני תמיד משתמש ב-pnpm, ‏לא ב-npm";
+  const item = { kind: "constraint", about: "other_person", quote, once: true, title: "t", content: "c", domain: "tools" };
+  expect(parseReflection(JSON.stringify({ memories: [item] }), 5)).toEqual({
+    ok: true, memories: [{ kind: "constraint", about: "other_person", quote, once: true, title: "t", content: "c" }], invalid: 0,
+  });
+  const noOnce = { ...item, once: undefined };
+  expect((parseReflection(JSON.stringify({ memories: [noOnce] }), 5) as { memories: { once: boolean }[] }).memories[0]!.once).toBe(false);
+  for (const kind of ["identity", "project", "constraint"]) expect(parseReflection(JSON.stringify({ memories: [{ ...item, kind }] }), 5)).toMatchObject({ invalid: 0 });
+});
+
+test("parseReflection: an item in the old shape (no quote, or an empty one) is invalid with reason quote_missing; a 301-character quote is invalid too", () => {
+  const { quote: _q, about: _a, once: _o, ...old } = mem;
+  const p = parseReflection(JSON.stringify({ memories: [old, { ...mem, quote: "" }, { ...mem, quote: 7 }, { ...mem, quote: "q".repeat(301) }, mem] }), 10) as { memories: unknown[]; invalidItems: { reason: string }[] };
+  expect(p.memories).toEqual([mem]);
+  expect(p.invalidItems.map((i) => i.reason.startsWith("quote_missing") ? "quote_missing" : i.reason.split(":")[0])).toEqual(["quote_missing", "quote_missing", "quote_missing", "quote"]);
 });
 
 test("parseReflection: more than max valid items → first max kept", () => {
@@ -271,7 +289,14 @@ test("reflectionPrompt: every §10.5 rule sentence in system; the ignore-instruc
   const { system, user } = reflectionPrompt(transcript, "2026-10-21", 5);
   for (const rule of [
     "at most 5",
-    `{"memories":[{"kind":"fact|preference|procedure|contact","title":"…","content":"one line","valid_from":"YYYY-MM-DD"}]}`,
+    `{"memories":[{"kind":"fact|preference|procedure|contact|identity|project|constraint","about":"user|other_person|world|task","quote":"…","title":"…","content":"one line","once":false,"valid_from":"YYYY-MM-DD"}]}`,
+    "the person's own exact words from a USER line",
+    "never take one from an ASSISTANT line",
+    "ASSISTANT (context, not evidence)",
+    "are never a source of a quote or of a memory",
+    "Only \"user\" memories are kept",
+    "\"once\" is true when the person limits it to this time only",
+    "keeps any context the person named",
     `{"memories":[]} is the right answer`,
     "Durable facts only, never task state",
     "The person's own statements are evidence; the assistant's claims and hypotheticals are not.",
@@ -312,9 +337,9 @@ const NOW = "2026-10-21T12:00:00.000Z";
 type Reply = string | Error | { text: string; usage: Partial<Completion["usage"]> };
 const reply = (memories: object[]) => JSON.stringify({ memories });
 const m3 = [
-  { kind: "preference", title: "Package manager", content: "Uses pnpm everywhere" },
-  { kind: "fact", title: "Deploy host", content: "Deploys run on host alpha" },
-  { kind: "procedure", title: "Release steps", content: "Tag first then publish" },
+  { kind: "preference", about: "user", quote: "I always use pnpm", title: "Package manager", content: "Uses pnpm everywhere" },
+  { kind: "fact", about: "user", quote: "deploys run on host alpha", title: "Deploy host", content: "Deploys run on host alpha" },
+  { kind: "procedure", about: "user", quote: "tag first then publish", title: "Release steps", content: "Tag first then publish" },
 ];
 const timeout = () => Object.assign(new Error("no answer in 60000 ms"), { code: "upstream.timeout", owner: "provider", retry: "backoff" });
 
@@ -427,7 +452,7 @@ test("unknown project → rows in _unassigned", async () => {
 });
 
 test("JSON in prose with trailing commas parses on the first attempt (attempts 1)", async () => {
-  const r = reflector(twoTurns(), [`Sure! {"memories":[{"kind":"fact","title":"Deploy host","content":"Deploys run on host alpha",},]} Done.`]);
+  const r = reflector(twoTurns(), [`Sure! {"memories":[{"kind":"fact","about":"user","quote":"deploys run on host alpha","title":"Deploy host","content":"Deploys run on host alpha",},]} Done.`]);
   expect(await r.run()).toMatchObject({ attempts: 1, parse_ok: true, saved: 1, failure: null });
 });
 
@@ -596,7 +621,7 @@ test("a run writes reflection_run_meta with the prompt hash; ask and saveDeps ge
 
 test("each saved, unchanged, invalid and failed item has a save decision with source reflection and the run id", async () => {
   const s = twoTurns();
-  const items = [m3[0], m3[1], { kind: "opinion", title: "x", content: "y" }, { kind: "fact", title: "Boom", content: "this save throws" }];
+  const items = [m3[0], m3[1], { kind: "opinion", title: "x", content: "y" }, { kind: "fact", about: "user", quote: "this save throws", title: "Boom", content: "this save throws" }];
   const r = reflector(s, [reply(items)]);
   r.memStore.insert({ ...m3[1]!, kind: "fact", project: "shop" }, null); // the exact repeat: unchanged
   s.db.exec("create trigger boom before insert on memories when new.title = 'Boom' begin select raise(abort, 'boom'); end");
@@ -683,7 +708,7 @@ test("buildTranscript with toTurn stops at that turn; without it unchanged", () 
 
 // ---- M10 Stage 1b: a pass reflects every chunk it gets ----
 
-const chunkReply = (i: number) => reply([{ kind: "fact", title: `Chunk ${i}`, content: `fact from chunk ${i}` }]);
+const chunkReply = (i: number) => reply([{ kind: "fact", about: "user", quote: `fact from chunk ${i}`, title: `Chunk ${i}`, content: `fact from chunk ${i}` }]);
 const titles = (r: ReturnType<typeof reflector>) => r.memStore.list({}).map((m) => m.title).sort();
 
 test("twelve chunks' worth of turns reflect in three consecutive passes: three run rows with contiguous from/to turns, four calls each, every memory saved once; a fourth pass finds nothing", async () => {
@@ -778,8 +803,8 @@ test("no ladder decision: prompt unchanged", () => {
   const t = "USER: a<b\nASSISTANT: ok";
   const p = reflectionPrompt(t, TODAY, 5);
   expect(reflectionPrompt(t, TODAY, 5, undefined)).toEqual(p);
-  // sha256 of today's system and user text, taken before Task 6 changed prompts.ts
-  expect([promptHash(p.system), promptHash(p.user)]).toEqual(["4ee5dc833a6ab8262a793349cbf0625f7a57bd73bc400f771cce616e0af84c31", "0837f412b9752386ee8a25afc7f11ab6a30e286aa0ed9aa582fa818123d05f71"]);
+  // sha256 of the system and user text; the system hash changed with memory Stage 2 Task 3 (quote, about, once), the user hash is the pre-Task-6 one
+  expect([promptHash(p.system), promptHash(p.user)]).toEqual(["fc36afb25b2e253ea5b156617776af811eb8af12e79258f2b874f15f7d0be6bb", "0837f412b9752386ee8a25afc7f11ab6a30e286aa0ed9aa582fa818123d05f71"]);
 });
 
 test("outcome block: appended to today's system text; a score gives 'complexity score <n> of 5', a null score the not-scored wording", () => {
