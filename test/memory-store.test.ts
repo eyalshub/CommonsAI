@@ -462,3 +462,38 @@ test("space projects see global preferences only, never global facts or other pr
   expect(ids(s.visible("personal"))).toEqual(ids([gf, gp, p]));
   expect(ids(s.visible(null))).toEqual(ids([gf, gp]));
 });
+
+test("reject: a rejected row with its reason and quote, audited; never a candidate, visible or keyword hit, also for a space project", () => {
+  const s = fresh();
+  const kept = s.insert(fact("zebra kept", "space:a"), null);
+  const row = s.reject(fact("zebra refused", "space:a", { quote: "my words here" }), "world_fact", "reflection");
+  expect(row).toMatchObject({ state: "rejected", reject_reason: "world_fact", quote: "my words here", embedding: null });
+  expect(s.audit(row.id)).toMatchObject([{ action: "rejected", reason: "world_fact" }]);
+  expect(s.db.prepare("select source from memory_audit_meta m join memory_audit a on a.id = m.audit_id where a.memory_id = ?").get(row.id)).toEqual({ source: "reflection" });
+  expect(s.candidates("space:a").map((r) => r.id)).toEqual([kept.id]);
+  expect(s.visible("space:a").map((r) => r.id)).toEqual([kept.id]);
+  expect(s.keyword("zebra", "space:a", 10).map((r) => r.id)).toEqual([kept.id]);
+  expect(s.visible("p1")).toEqual([]);
+  expect(s.insert(fact("plain"), null).quote).toBeNull();
+});
+
+test("expireSuperseded also deletes rejected rows older than 30 days (audit kept); superseded rows keep their 90", () => {
+  const s = fresh();
+  clock = "2026-09-19T10:00:00.000Z"; // 31 days before 2026-10-20
+  const oldRej = s.reject(fact("old rejected"), "too_vague");
+  clock = "2026-09-21T10:00:00.000Z"; // 29 days
+  const newRej = s.reject(fact("new rejected"), "too_vague");
+  clock = "2026-07-01T10:00:00.000Z"; // 111 days
+  const a = s.insert(fact("a"), null);
+  const oldSup = s.supersede(a.id, fact("a", "p1", { content: "a2" }), null, "conflict").superseded;
+  clock = "2026-09-19T10:00:00.000Z"; // 31 days: a superseded row stays
+  const b = s.insert(fact("b"), null);
+  const newSup = s.supersede(b.id, fact("b", "p1", { content: "b2" }), null, "conflict").superseded;
+  expect(s.expireSuperseded("2026-10-20")).toBe(2);
+  expect(s.get(oldRej.id)).toBeUndefined();
+  expect(s.get(oldSup.id)).toBeUndefined();
+  expect(s.get(newRej.id)).toBeDefined();
+  expect(s.get(newSup.id)).toBeDefined();
+  expect(s.audit(oldRej.id).at(-1)).toMatchObject({ action: "expire", after: null });
+  clock = "2026-10-20T10:00:00.000Z";
+});

@@ -296,7 +296,7 @@ test("schema 12: a schema-11 db gains request_meta.switch_reason (old rows NULL)
     insert into request_meta(request_id, run_id, ok, provider_kind) values ('r1', 'legacy', 1, 'anthropic');`);
   v11.close();
   const db = openDb(path);
-  expect(db.prepare("select max(version) as v from schema_version").get()).toEqual({ v: 13 });
+  expect(db.prepare("select max(version) as v from schema_version").get()).toEqual({ v: 14 });
   expect(columns(db, "request_meta")).toContain("switch_reason");
   expect(db.prepare("select switch_reason from request_meta where request_id = 'r1'").get()).toEqual({ switch_reason: null });
   expect(db.prepare("select request_id, gap_ms, cache_read from request_gaps order by seq").all()).toEqual([
@@ -351,10 +351,10 @@ test("schema 4: fresh database has the new columns (schema_version now 13); reop
   const db = openDb(path);
   expect(columns(db, "request_meta")).toEqual(expect.arrayContaining(["tools_offered", "tools_bytes", "system_bytes", "tools_names"]));
   expect(columns(db, "tool_calls")).toEqual(expect.arrayContaining(["result_chars", "result_error"]));
-  expect(db.prepare("select max(version) as v from schema_version").get()).toEqual({ v: 13 });
+  expect(db.prepare("select max(version) as v from schema_version").get()).toEqual({ v: 14 });
   db.close();
   const again = openDb(path);
-  expect(again.prepare("select count(*) as n from schema_version").get()).toEqual({ n: 13 });
+  expect(again.prepare("select count(*) as n from schema_version").get()).toEqual({ n: 14 });
   again.close();
 });
 
@@ -365,7 +365,7 @@ test("schema 5: a database at schema 4 gains route_decisions, rows kept; a fresh
   v4.exec("insert into conversations(id, conversation_key, client, first_at, last_at) values ('cv1', 'k', 'other', '2026-11-01T00:00:00Z', '2026-11-01T00:00:00Z')");
   v4.close();
   const db = openDb(path);
-  expect(db.prepare("select max(version) as v from schema_version").get()).toEqual({ v: 13 });
+  expect(db.prepare("select max(version) as v from schema_version").get()).toEqual({ v: 14 });
   expect(columns(db, "route_decisions")).toEqual(["id", "conversation_id", "at", "tier", "model", "decided_by", "reason", "confidence", "classifier_request_id", "family", "score", "rung", "pool", "pick", "classifier_model", "classifier_prompt", "judgment_id", "provisional", "weighting", "borrowed"]); // + routing ladder schema 6, + Jev router schema 8
   expect(db.prepare("select count(*) as n from conversations").get()).toEqual({ n: 1 });
   db.close();
@@ -454,7 +454,7 @@ test("migration 7 adds turn_key and user_index", () => {
   v6.exec("insert into turns(id, conversation_id, idx, started_seq, prompt_text, status) values ('tn1', 'cv1', 1, 1, 'hi', 'open')");
   v6.close();
   const db = openDb(path);
-  expect(db.prepare("select max(version) as v from schema_version").get()).toEqual({ v: 13 });
+  expect(db.prepare("select max(version) as v from schema_version").get()).toEqual({ v: 14 });
   expect(columns(db, "turns")).toEqual(expect.arrayContaining(["turn_key", "user_index"]));
   expect(db.prepare("select id, turn_key, user_index from turns").all()).toEqual([{ id: "tn1", turn_key: null, user_index: null }]);
   db.close();
@@ -470,4 +470,39 @@ test("a failed JSONL append after the commit keeps the row and reports on stderr
   expect(db.prepare("select 1 from requests where id = ?").get(requestId)).toBeTruthy();
   expect(String(err.mock.calls[0]?.[0])).toContain("record.jsonl_failed");
   err.mockRestore();
+});
+
+test("schema 14: a schema-13 db keeps its memories (ids, rowids, FTS hits) and audit sources, and gains rejected, quote, reject_reason, reflection_runs.rejected", () => {
+  const path = join(mkdtempSync(join(tmpdir(), "commons-v14-")), "commons.db");
+  const v13 = new DatabaseSync(path);
+  migrateTo(v13, 13);
+  const ins = v13.prepare("insert into memories(id, kind, project, title, content, state, valid_from, superseded_by, confidence, created_at, updated_at) values (?, ?, ?, ?, ?, ?, '2026-12-01', ?, 55, 't', 't')");
+  ins.run("m_a", "preference", null, "Tea", "likes green tea", "active", null);
+  ins.run("m_b", "fact", "shop", "Window", "release on thursday", "active", null);
+  ins.run("m_c", "fact", "shop", "Window", "release on friday", "superseded", "m_b"); // a self-reference the rebuild must keep
+  v13.prepare("delete from memories where id = 'm_a'").run(); // a gap in the rowids: they must be copied, not renumbered
+  ins.run("m_d", "fact", null, "Gap", "after the gap", "active", null);
+  const rowids = v13.prepare("select id, rowid from memories order by id").all();
+  v13.exec("insert into memory_audit(id, memory_id, action, at) values ('a1', 'm_b', 'insert', 't'), ('a2', 'm_c', 'supersede', 't'), ('a3', 'm_d', 'insert', 't')");
+  v13.exec("insert into memory_audit_meta(audit_id, source) values ('a1', 'cli'), ('a2', 'reflection'), ('a3', 'dashboard')");
+  v13.close();
+  const db = openDb(path);
+  expect(db.prepare("select max(version) as v from schema_version").get()).toEqual({ v: 14 });
+  expect(db.prepare("select id, rowid from memories order by id").all()).toEqual(rowids);
+  expect(db.prepare("select id, superseded_by, quote, reject_reason from memories order by id").all()).toEqual([
+    { id: "m_b", superseded_by: null, quote: null, reject_reason: null }, { id: "m_c", superseded_by: "m_b", quote: null, reject_reason: null }, { id: "m_d", superseded_by: null, quote: null, reject_reason: null },
+  ]);
+  const hits = (q: string) => db.prepare("select m.id from memories_fts f join memories m on m.rowid = f.rowid where memories_fts match ? order by m.id").all(q).map((r) => (r as { id: string }).id);
+  expect(hits("thursday")).toEqual(["m_b"]);
+  expect(hits("window")).toEqual(["m_b", "m_c"]);
+  db.exec("update memories set content = 'release on monday' where id = 'm_b'"); // the recreated triggers keep the index current
+  expect(hits("thursday")).toEqual([]);
+  expect(hits("monday")).toEqual(["m_b"]);
+  expect(db.prepare("select a.memory_id, m.source from memory_audit_meta m join memory_audit a on a.id = m.audit_id order by a.id").all()).toEqual([
+    { memory_id: "m_b", source: "cli" }, { memory_id: "m_c", source: "reflection" }, { memory_id: "m_d", source: "dashboard" },
+  ]);
+  db.exec("insert into memories(id, kind, title, content, state, valid_from, confidence, created_at, updated_at, reject_reason) values ('m_r', 'constraint', 't', 'c', 'rejected', 'd', 50, 't', 't', 'one_off')");
+  expect(() => db.exec("update memories set reject_reason = 'nope' where id = 'm_r'")).toThrow();
+  db.exec("insert into memory_audit(id, memory_id, action, at) values ('a4', 'm_r', 'insert', 't'); insert into memory_audit_meta(audit_id, source) values ('a4', 'direct')");
+  expect(columns(db, "reflection_runs")).toContain("rejected");
 });

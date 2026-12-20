@@ -1,4 +1,5 @@
 import { DatabaseSync } from "node:sqlite";
+import { REJECT_REASONS } from "./memory/store.ts";
 
 // Column names are a contract with later milestones: they add tables, never rename.
 const SCHEMA = `
@@ -64,7 +65,7 @@ create table if not exists memory_saves(
   primary key (source_conversation_id, idempotency_key));
 `;
 
-export const SCHEMA_VERSION = 13; // 13 = chats.space_id + space_tool_grants (Agent Spaces); 12 = request_meta.switch_reason + the request_gaps view; 8 = Jev router; 9 = Commons App chat store; 10 = chat_runs, the @read run record; 11 = chat_tasks (Guardrails' tables were cut 2026-12-13 and take the next free number if they return; user 2026-12-14)
+export const SCHEMA_VERSION = 14; // 14 = memories: rejected state, kinds identity/project/constraint, quote, reject_reason; memory_audit_meta source direct; reflection_runs.rejected; 13 = chats.space_id + space_tool_grants (Agent Spaces); 12 = request_meta.switch_reason + the request_gaps view; 8 = Jev router; 9 = Commons App chat store; 10 = chat_runs, the @read run record; 11 = chat_tasks (Guardrails' tables were cut 2026-12-13 and take the next free number if they return; user 2026-12-14)
 
 // M6 spec §9.1, exactly as written there; the legacy run owns every row written before M6 (runs.ts LEGACY_RUN)
 const MIGRATION_1 = `
@@ -316,7 +317,50 @@ alter table chats add column space_id text;
 create table if not exists space_tool_grants(space_id text not null, tool text not null, granted_at text not null, primary key(space_id, tool));
 `;
 
-const MIGRATIONS = [MIGRATION_1, MIGRATION_2, MIGRATION_3, MIGRATION_4, MIGRATION_5, MIGRATION_6, MIGRATION_7, MIGRATION_JEV, MIGRATION_CHATS, MIGRATION_RUNS, MIGRATION_TASKS, MIGRATION_SWITCH, MIGRATION_SPACES];
+/**
+ * Memory Stage 2 (admission): memories gains the kinds identity/project/constraint, the state rejected, and quote + reject_reason; memory_audit_meta.source gains direct;
+ * reflection_runs.rejected. SQLite cannot alter a check, so both tables are rebuilt as in MIGRATION_3, memories with its rowid (the FTS index keys on it), its three
+ * triggers and index recreated, and the FTS index rebuilt. migrateTo runs it with foreign keys off (SQLite's rebuild procedure): dropping the old parent would otherwise fail the superseded_by self-reference.
+ */
+const MIGRATION_ADMISSION = `
+drop table if exists memories_v14;
+create table memories_v14(
+  id text primary key,
+  kind text not null check (kind in ('fact','preference','procedure','contact','identity','project','constraint')),
+  project text,
+  title text not null, content text not null,
+  state text not null default 'active' check (state in ('active','scheduled','superseded','rejected')),
+  valid_from text not null, superseded_by text references memories(id),
+  confidence integer not null check (confidence between 0 and 100),
+  source_conversation_id text, recorded_by text, embedding blob,
+  created_at text not null, updated_at text not null, last_reviewed_at text,
+  quote text, reject_reason text check (reject_reason in (${REJECT_REASONS.map((r) => `'${r}'`).join(",")})));
+insert into memories_v14(rowid, id, kind, project, title, content, state, valid_from, superseded_by, confidence, source_conversation_id, recorded_by, embedding, created_at, updated_at, last_reviewed_at)
+  select rowid, id, kind, project, title, content, state, valid_from, superseded_by, confidence, source_conversation_id, recorded_by, embedding, created_at, updated_at, last_reviewed_at from memories;
+drop table memories;
+alter table memories_v14 rename to memories;
+create index if not exists memories_project_state on memories(project, state);
+create trigger if not exists memories_ai after insert on memories begin
+  insert into memories_fts(rowid, title, content) values (new.rowid, new.title, new.content);
+end;
+create trigger if not exists memories_ad after delete on memories begin
+  insert into memories_fts(memories_fts, rowid, title, content) values ('delete', old.rowid, old.title, old.content);
+end;
+create trigger if not exists memories_au after update of title, content on memories begin
+  insert into memories_fts(memories_fts, rowid, title, content) values ('delete', old.rowid, old.title, old.content);
+  insert into memories_fts(rowid, title, content) values (new.rowid, new.title, new.content);
+end;
+insert into memories_fts(memories_fts) values ('rebuild');
+drop table if exists memory_audit_meta_v14;
+create table memory_audit_meta_v14(audit_id text primary key references memory_audit(id),
+  source text not null check (source in ('cli','dashboard','correction','reflection','maintenance','direct')));
+insert into memory_audit_meta_v14 select audit_id, source from memory_audit_meta;
+drop table memory_audit_meta;
+alter table memory_audit_meta_v14 rename to memory_audit_meta;
+alter table reflection_runs add column rejected integer not null default 0;
+`;
+
+const MIGRATIONS = [MIGRATION_1, MIGRATION_2, MIGRATION_3, MIGRATION_4, MIGRATION_5, MIGRATION_6, MIGRATION_7, MIGRATION_JEV, MIGRATION_CHATS, MIGRATION_RUNS, MIGRATION_TASKS, MIGRATION_SWITCH, MIGRATION_SPACES, MIGRATION_ADMISSION];
 
 /**
  * The base schema and the migrations up to `version`, each once: the version is re-read under the write lock, so a second process opening the file skips it.
@@ -327,6 +371,7 @@ export function migrateTo(db: DatabaseSync, version: number): void {
   db.exec("create table if not exists schema_version(version integer primary key, applied_at text not null)");
   const current = () => (db.prepare("select coalesce(max(version), 0) as v from schema_version").get() as { v: number }).v;
   if (current() >= version) return;
+  db.exec("pragma foreign_keys = off"); // a table rebuild (MIGRATION_ADMISSION) drops a parent; the pragma is a no-op inside a transaction
   db.exec("begin immediate");
   try {
     for (let v = current() + 1; v <= version; v++) {
@@ -337,6 +382,8 @@ export function migrateTo(db: DatabaseSync, version: number): void {
   } catch (e) {
     db.exec("rollback");
     throw e;
+  } finally {
+    db.exec("pragma foreign_keys = on");
   }
 }
 

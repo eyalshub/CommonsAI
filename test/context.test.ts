@@ -35,7 +35,7 @@ function setup(embedOf: EmbedOf = null, over: Partial<ContextDeps> = {}) {
 const mem = (title: string, content: string, project: string | null = "p1", extra: Partial<MemoryInput> = {}): MemoryInput => ({ kind: "fact", title, content, project, ...extra });
 const hit = (over: Partial<MemoryHit>): MemoryHit => ({
   id: "mem_1", kind: "fact", project: "p1", title: "T", content: "C", state: "active", valid_from: "2026-10-01", superseded_by: null, confidence: 55,
-  source_conversation_id: null, recorded_by: null, embedding: null, created_at: "x", updated_at: "x", last_reviewed_at: null, score: 1, cosine: null, ...over,
+  source_conversation_id: null, recorded_by: null, embedding: null, created_at: "x", updated_at: "x", last_reviewed_at: null, quote: null, reject_reason: null, score: 1, cosine: null, ...over,
 });
 const user = (text: string) => ({ role: "user", content: [{ type: "text", text }] });
 const userText = (text: string): Delta => ({ kind: "user_text", text });

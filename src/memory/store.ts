@@ -2,8 +2,13 @@ import { randomBytes } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import { isSpaceProject } from "../spaces.ts";
 
-export type MemoryKind = "fact" | "preference" | "procedure" | "contact";
-export type MemoryState = "active" | "scheduled" | "superseded";
+export type MemoryKind = "fact" | "preference" | "procedure" | "contact" | "identity" | "project" | "constraint";
+export type MemoryState = "active" | "scheduled" | "superseded" | "rejected";
+/** Why admission refused a candidate (Stage 2 spec §6): the deterministic rules, then the judge's; the memories.reject_reason check is built from this list. */
+export const REJECT_REASONS = ["ungrounded", "wrong_subject", "too_vague", "duplicate", "world_fact", "task_state", "one_off", "other"] as const;
+export type RejectReason = (typeof REJECT_REASONS)[number];
+/** A rejected row stays this long (from updated_at) so the Inbox can restore it; expireSuperseded deletes it after. */
+export const REJECTED_KEEP_DAYS = 30;
 export type MemoryRow = {
   id: string;
   kind: MemoryKind;
@@ -20,6 +25,8 @@ export type MemoryRow = {
   created_at: string;
   updated_at: string;
   last_reviewed_at: string | null;
+  quote: string | null;
+  reject_reason: RejectReason | null;
 };
 export type MemoryInput = {
   kind: MemoryKind;
@@ -30,12 +37,13 @@ export type MemoryInput = {
   recorded_by?: string;
   source_conversation_id?: string;
   confidence?: number;
+  quote?: string;
   idempotency_key?: string;
 };
 export type AuditEntry = { action: string; reason: string | null; before: unknown; after: unknown; at: string };
 
 /** Who took an action; written to memory_audit_meta beside each audit row (M6 §9.1). The audit reason keeps its own values. */
-export type AuditSource = "cli" | "dashboard" | "correction" | "reflection" | "maintenance";
+export type AuditSource = "cli" | "dashboard" | "correction" | "reflection" | "maintenance" | "direct";
 /** A correction of a row that is not the live value; `liveId` names the row to correct instead. */
 export class MemoryConflictError extends Error {
   readonly liveId: string | null;
@@ -140,15 +148,15 @@ export class MemoryStore {
     return (this.db.prepare(sql).all(...args) as DbRow[]).map(fromDb);
   }
 
-  private insertRow(input: MemoryInput, embedding: Float32Array | null, state: MemoryState, supersededBy: string | null, action: string, reason: string | null, mask = this.mask): MemoryRow {
+  private insertRow(input: MemoryInput, embedding: Float32Array | null, state: MemoryState, supersededBy: string | null, action: string, reason: string | null, mask = this.mask, rejectReason: RejectReason | null = null): MemoryRow {
     return this.tx(() => {
       const id = `mem_${randomBytes(8).toString("hex")}`;
       const at = this.now();
       this.db
-        .prepare(`insert into memories(${COLS}) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, null)`)
+        .prepare(`insert into memories(${COLS}, quote, reject_reason) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, null, ?, ?)`)
         .run(
           id, input.kind, input.project, mask(input.title), mask(input.content), state, input.valid_from ?? this.today(), supersededBy,
-          input.confidence ?? DEFAULT_CONFIDENCE, input.source_conversation_id ?? null, input.recorded_by ?? null, toBlob(embedding), at, at,
+          input.confidence ?? DEFAULT_CONFIDENCE, input.source_conversation_id ?? null, input.recorded_by ?? null, toBlob(embedding), at, at, input.quote === undefined ? null : mask(input.quote), rejectReason,
         );
       const row = this.must(id);
       this.writeAudit(id, action, reason, undefined, row);
@@ -181,6 +189,11 @@ export class MemoryStore {
 
   insert(input: MemoryInput, embedding: Float32Array | null, state: MemoryState = "active", supersededBy: string | null = null, source?: AuditSource): MemoryRow {
     return this.as(source, () => this.insertRow(input, embedding, state, supersededBy, "insert", null));
+  }
+
+  /** Records a candidate admission refused: a rejected row (no embedding, so never searched or injected) with its reason, audited as `rejected`. Not in candidates, visible, keyword. */
+  reject(input: MemoryInput, reason: RejectReason, source?: AuditSource): MemoryRow {
+    return this.as(source, () => this.insertRow(input, null, "rejected", null, "rejected", reason, this.mask, reason));
   }
 
   get(id: string): MemoryRow | undefined {
@@ -430,11 +443,15 @@ export class MemoryStore {
     this.as(source, () => this.tx(() => this.deleteRow(this.must(id, "scheduled"), "promote", "saved")));
   }
 
-  /** Deletes superseded rows whose supersede (`updated_at`) is more than `days` before `today`. */
+  /** Deletes superseded rows whose supersede (`updated_at`) is more than `days` before `today`, and rejected rows older than REJECTED_KEEP_DAYS; returns the total. */
   expireSuperseded(today: string, days = 90, source?: AuditSource): number {
     return this.as(source, () => this.tx(() => {
       const cutoff = new Date(Date.parse(`${today}T00:00:00Z`) - days * DAY_MS).toISOString().slice(0, 10);
-      const rows = this.select(["state = 'superseded'", "substr(updated_at, 1, 10) < ?"], [cutoff]);
+      const rejectedCutoff = new Date(Date.parse(`${today}T00:00:00Z`) - REJECTED_KEEP_DAYS * DAY_MS).toISOString().slice(0, 10);
+      const rows = [
+        ...this.select(["state = 'superseded'", "substr(updated_at, 1, 10) < ?"], [cutoff]),
+        ...this.select(["state = 'rejected'", "substr(updated_at, 1, 10) < ?"], [rejectedCutoff]),
+      ];
       for (const row of rows) this.deleteRow(row, "expire", null);
       return rows.length;
     }));
