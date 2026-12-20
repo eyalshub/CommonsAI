@@ -12,11 +12,13 @@ import { idempotencyKey, saveMemory, type SaveDecision, type SaveDeps } from "./
 import { UNASSIGNED, type MemoryInput, type MemoryKind } from "./store.ts";
 import { namedIn } from "../tool-name.ts";
 
-export type Transcript = { text: string; fromTurn: number; toTurn: number; turns: number; withheld: { count: number; names: string[] } };
+/** `userText`: the chunk's masked USER texts joined by "\n" (what a quote must be found in); never the assistant context line. */
+export type Transcript = { text: string; userText: string; fromTurn: number; toTurn: number; turns: number; withheld: { count: number; names: string[] } };
 
 export const WITHHELD_LINE = "[result withheld: web content]";
 
 const CUT = 2000;
+const CONTEXT_CUT = 300; // reflection mode: the assistant's previous message, as context only
 const HEAD = 4000;
 const TAIL = 8000;
 const CHUNK_CHARS = HEAD + TAIL; // the pre-chunking head + tail: one chunk costs what one pass cost before M10 Stage 1b
@@ -39,20 +41,32 @@ function replyText(responseJson: string): string {
  * turn-aligned chunks of at most CHUNK_CHARS characters, at most MAX_CHUNKS of them (the turns after those are not returned); `[]` when
  * there is no turn. A turn longer than a chunk is its own chunk, cut to head 4,000 + "…" + tail 8,000. A tool named in `withheldTools`
  * keeps its name and loses its result (M7 §5); `withheld` counts per chunk.
+ * `reflection` (memory Stage 2, A3): only the user's lines count as evidence, so a turn is `USER: <text>` preceded by one
+ * `ASSISTANT (context, not evidence): <text>` line, the last assistant text of the previous turn cut to 300 characters (looked up even when
+ * that turn is before `afterTurn`; none for a conversation's first turn); no other ASSISTANT lines, no TOOL lines, so `withheld` stays 0.
+ * The default keeps every line: the routing judge (judge.ts) reads the answers.
  */
-export function buildTranscript(db: DatabaseSync, conversationId: string, afterTurn: number, toTurn?: number, withheldTools: string[] = []): Transcript[] {
+export function buildTranscript(db: DatabaseSync, conversationId: string, afterTurn: number, toTurn?: number, withheldTools: string[] = [], reflection = false): Transcript[] {
   const upTo = toTurn === undefined ? "" : " and idx <= ?";
   const turns = db.prepare(`select id, idx, prompt_text from turns where conversation_id = ? and idx > ?${upTo} order by idx`).all(conversationId, afterTurn, ...(toTurn === undefined ? [] : [toTurn])) as {
     id: string; idx: number; prompt_text: string | null;
   }[];
   const requests = db.prepare("select id, response_json from requests where turn_id = ? and origin = 'client' order by seq");
   const tools = db.prepare("select name, result_text from tool_calls where request_id = ? order by rowid");
+  const previous = db.prepare(
+    "select r.response_json from requests r join turns p on p.id = r.turn_id where p.conversation_id = ? and p.idx = (select max(idx) from turns where conversation_id = ? and idx < ?) and r.origin = 'client' and r.response_json is not null order by r.seq desc",
+  );
   const chunks: Transcript[] = [];
   let chunk: Transcript | null = null;
   for (const t of turns) {
-    const lines = [`USER: ${(t.prompt_text ?? "").slice(0, CUT)}`];
+    const user = (t.prompt_text ?? "").slice(0, CUT);
+    const lines = [`USER: ${user}`];
     const withheld = { count: 0, names: [] as string[] };
-    for (const r of requests.all(t.id) as { id: string; response_json: string | null }[]) {
+    if (reflection) {
+      const context = (previous.all(conversationId, conversationId, t.idx) as { response_json: string }[]).map((r) => replyText(r.response_json)).find(Boolean);
+      if (context) lines.unshift(`ASSISTANT (context, not evidence): ${context.slice(0, CONTEXT_CUT)}`);
+    }
+    for (const r of reflection ? [] : (requests.all(t.id) as { id: string; response_json: string | null }[])) {
       const text = r.response_json === null ? "" : replyText(r.response_json);
       if (text) lines.push(`ASSISTANT: ${text.slice(0, CUT)}`);
       for (const c of tools.all(r.id) as { name: string; result_text: string | null }[]) {
@@ -71,9 +85,10 @@ export function buildTranscript(db: DatabaseSync, conversationId: string, afterT
       chunk = null;
       if (chunks.length === MAX_CHUNKS) return chunks;
     }
-    if (!chunk) chunk = { text, fromTurn: t.idx, toTurn: t.idx, turns: 1, withheld };
+    if (!chunk) chunk = { text, userText: user, fromTurn: t.idx, toTurn: t.idx, turns: 1, withheld };
     else {
       chunk.text += `\n${text}`;
+      chunk.userText += `\n${user}`;
       chunk.toTurn = t.idx;
       chunk.turns++;
       chunk.withheld.count += withheld.count;
@@ -214,7 +229,7 @@ export async function reflectConversation(deps: ReflectDeps, conversationId: str
   const { db } = deps;
   const conv = db.prepare("select project, reflected_through from conversations where id = ?").get(conversationId) as { project: string | null; reflected_through: number } | undefined;
   if (!conv) return null;
-  const chunks = buildTranscript(db, conversationId, conv.reflected_through, undefined, deps.withheldTools);
+  const chunks = buildTranscript(db, conversationId, conv.reflected_through, undefined, deps.withheldTools, true);
   if (!chunks.length) return null;
   const t0 = Date.now();
   const run: ReflectionRun = {
@@ -288,8 +303,7 @@ export async function reflectConversation(deps: ReflectDeps, conversationId: str
       }
       parseFailed = true;
       if (run.failure === null) run.failure = "parse"; // a save failure outranks it: the watermark must not move past the lost save
-      if (!saveFailed) safeThrough = chunk.toTurn;
-      continue;
+      continue; // safeThrough stays before this chunk: a first parse failure is tried again (B8)
     }
     parsedChunks++;
     if (ladder) {
@@ -322,7 +336,7 @@ export async function reflectConversation(deps: ReflectDeps, conversationId: str
         }
       }
     }
-    if (!saveFailed) safeThrough = chunk.toTurn;
+    if (!saveFailed && !parseFailed) safeThrough = chunk.toTurn;
   }
   run.parse_ok = parsedChunks > 0 && !parseFailed;
   run.ms = Date.now() - t0;
@@ -337,8 +351,13 @@ export async function reflectConversation(deps: ReflectDeps, conversationId: str
     const outcome = db.prepare("insert into route_outcomes(id, conversation_id, decision_id, at, source, model_graded, task, label_ok, note, grader_model, reflection_run_id) values (?, ?, ?, ?, 'reflection', ?, ?, ?, ?, ?, ?)");
     for (const o of graded) outcome.run(`ro_${randomBytes(8).toString("hex")}`, conversationId, decision!.id, run.at, o.model, o.task, o.labelOk, o.note, deps.model, run.id);
     db.prepare("insert into reflection_run_meta(reflection_run_id, prompt_hash, raw_reply_path) values (?, ?, ?)").run(run.id, promptHash(system), rawReplyPath);
-    if (run.failure === null || run.failure === "parse") {
-      db.prepare("update conversations set reflected_through = ?, last_failure = ? where id = ?").run(run.to_turn, run.failure, conversationId);
+    if (run.failure === null) {
+      db.prepare("update conversations set reflected_through = ?, last_failure = null where id = ?").run(run.to_turn, conversationId);
+    } else if (run.failure === "parse") {
+      // B8: the chunk is given up only on its second parse failure (an earlier run of this conversation with the same from_turn); the first leaves
+      // the watermark after the chunks that went through, and pickConversation (it parks on 'save' only) picks the conversation again on a later poll
+      const again = db.prepare("select 1 from reflection_runs where conversation_id = ? and from_turn = ? and failure = 'parse' and id != ?").get(conversationId, run.from_turn, run.id);
+      db.prepare("update conversations set reflected_through = ?, last_failure = 'parse' where id = ?").run(again ? run.to_turn : (safeThrough ?? conv.reflected_through), conversationId);
     } else if (run.failure === "save") {
       // Parks at every PARK_AFTER-th save failure in a row on this from_turn, so after an un-park (`reflect --now`) the count starts over.
       // A `call` failure never parks (§10.5 step 5; the picker backs it off) and neither counts nor breaks the streak.

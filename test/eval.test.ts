@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Catalog } from "../src/catalog.ts";
 import { openDb } from "../src/db.ts";
-import { benchmarkEstimate, exportAnnotations, parseJson, recordVerdict, runEval, type EvalDeps } from "../src/eval.ts";
+import { benchmarkEstimate, exportAnnotations, parseJson, recordVerdict, runEval, type EvalDeps, dryRun } from "../src/eval.ts";
 import type { ReflectDeps } from "../src/memory/reflect.ts";
 import type { Judge } from "../src/memory/save.ts";
 import type { MemoryInput } from "../src/memory/store.ts";
@@ -260,4 +260,16 @@ test("parseJson returns null for a missing or malformed column instead of throwi
   expect(parseJson(null)).toBeNull();
   expect(parseJson("{bad")).toBeNull();
   expect(parseJson('{"a":1}')).toEqual({ a: 1 });
+});
+
+test("dryRun reads the reflection transcript: USER lines and an assistant context line only, no ASSISTANT answers and no TOOL lines (Stage 2 A3)", async () => {
+  const { c, deps, turnA } = await setup(async () => null);
+  const prompts: string[] = [];
+  const ask = deps.reflect.ask;
+  deps.reflect.ask = async (...a) => (prompts.push(a[2]), ask(...a));
+  const out = await dryRun(deps.reflect, turnA.conversation_id as string);
+  expect(out.parse_ok).toBe(true);
+  const transcript = prompts[0]!.split("<transcript>\n")[1]!.split("\n</transcript>")[0]!;
+  expect(transcript).toMatch(/^(ASSISTANT \(context, not evidence\): [^\n]*\n)?USER: /);
+  expect(transcript.split("\n").filter((l) => /^(ASSISTANT:|TOOL )/.test(l))).toEqual([]);
 });
