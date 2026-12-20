@@ -251,6 +251,19 @@ test("complete on any other url sends no usage field and cost_usd stays NULL", a
   expect(store.requests(COMMONS_CONVERSATION)[0]).toMatchObject({ cost_usd: null, served_provider: "openai" });
 });
 
+test("embed with no reported cost stores cost_usd from the catalog price (memory A2); an unpriced model stays null; a failed call costs nothing", async () => {
+  const { deps, store } = setup();
+  const base = config();
+  deps.catalog = new Catalog({ ...base, models: [...base.models, { name: "emb-priced", provider: "openai", tier: "fast", price: { in: 0.02, out: 0 } }] });
+  await embed(deps, { provider: "openai", model: "emb-priced", text: "x", timeoutMs: 2000 });
+  await embed(deps, { provider: "openai", model: "emb-unpriced-zz", text: "x", timeoutMs: 2000 });
+  await embed(deps, { provider: "down", model: "emb-priced", text: "x", timeoutMs: 2000 });
+  const rows = store.requests(COMMONS_CONVERSATION);
+  expect(rows[0]!.cost_usd).toBeCloseTo((4 * 0.02) / 1e6, 15); // 4 prompt tokens from the mock
+  expect(rows[1]!.cost_usd).toBeNull();
+  expect(rows[2]!.cost_usd).toBeNull();
+});
+
 test("embed on an openrouter.ai url sends usage.include=true and stores the reported cost", async () => {
   const { deps, store } = setup();
   expect(await embed(deps, { provider: "openrouter", model: "openai/text-embedding-3-small", text: "x", timeoutMs: 2000 })).toBeInstanceOf(Float32Array);

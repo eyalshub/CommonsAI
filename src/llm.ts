@@ -2,6 +2,7 @@ import type { Catalog, Format, Resolved } from "./catalog.ts";
 import type { Provider } from "./config.ts";
 import type { RecordStore, RequestRecord, TypedError, Usage } from "./record.ts";
 import { toOpenAIRequest } from "./translate/openai.ts";
+import { priceRequests, type PricedRow } from "./cost.ts";
 
 export type OwnCallDeps = {
   catalog: Catalog; store: RecordStore; conversationId: string; log: (e: TypedError) => void; reflectionRunId?: string;
@@ -81,6 +82,13 @@ async function call(deps: OwnCallDeps, c: Call): Promise<Outcome> {
   }
   out.ms = Date.now() - t0;
   if (out.error) out.usage = nullUsage();
+  // memory A2: an embedding with no reported cost gets the catalog price, through the same priceRequests the cost views read (cost_usd was NULL on every embedding row)
+  if (!out.error && out.costUsd === null && c.endpoint === "embeddings") {
+    const row = { endpoint: c.endpoint, served_model: c.served, origin: "commons", purpose: c.purpose, cost_usd: null, seq: 0, response_json: null, provider_kind: kind, price_json: null,
+      usage_input: out.usage.input, usage_output: out.usage.output, cache_read: out.usage.cache_read, cache_write: out.usage.cache_write } as unknown as PricedRow;
+    const line = priceRequests([row], deps.catalog).lines[0];
+    if (line && !line.unknown) out.costUsd = line.computed;
+  }
   // the upstream call already happened (and was paid for): a failed row write is logged, never thrown, so embed's null-on-failure contract holds
   try {
     out.requestId = deps.store.write({
