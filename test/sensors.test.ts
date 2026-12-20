@@ -111,3 +111,25 @@ test("embed_failing: exactly 90% is not failing; a failure with no recorded caus
   s.embedFailed(IN); // an event written before the cause field
   expect(sensorAlerts(s.db, NOW)[0]!.message).toContain("unknown");
 });
+
+test("reflection_empty fires at 3 reflected conversations and 0 saved over 3 days; not at 2, not with one save, not with older runs", () => {
+  const { db } = fresh();
+  const runOn = (conv: string, at: string, saved = 0) => {
+    db.prepare("insert or ignore into conversations(id, conversation_key, client, first_at, last_at) values (?, ?, 'other', '2026-11-01T00:00:00Z', '2026-11-30T00:00:00Z')").run(conv, conv);
+    db.prepare(`insert into reflection_runs(id, conversation_id, at, from_turn, to_turn, turns, memories_returned, saved, unchanged, failed, parse_ok, attempts, model, ms)
+      values (?, ?, ?, 1, 1, 1, 0, ?, 0, 0, 1, 1, 'm', 1)`).run(`ref_${conv}_${at}`, conv, at, saved);
+  };
+  const codes = () => sensorAlerts(db, NOW).map((a) => a.code);
+  runOn("cv_a", "2026-11-20T00:00:00Z", 5); // older than 3 days: left out
+  runOn("cv_a", "2026-11-24T00:00:00Z");
+  runOn("cv_b", "2026-11-25T00:00:00Z");
+  expect(codes()).toEqual([]); // 2 conversations
+  runOn("cv_b", "2026-11-26T00:00:00Z"); // the same conversation again
+  expect(codes()).toEqual([]);
+  runOn("cv_c", "2026-11-23T12:00:01Z"); // just inside the 72 h before NOW
+  const alerts = sensorAlerts(db, NOW);
+  expect(alerts.map((a) => a.code)).toEqual(["sensor.reflection_empty"]);
+  expect(alerts[0]!.message).toBe("Reflection saved nothing: 4 runs on 3 conversations in the last 3 days, 0 memories saved.");
+  runOn("cv_c", "2026-11-26T01:00:00Z", 1);
+  expect(codes()).toEqual([]);
+});

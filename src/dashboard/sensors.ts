@@ -3,7 +3,7 @@ import { addDays, dayStart } from "./spend.ts";
 
 /** Memory Stage 1 §5: the memory pipeline's five counters for one local day. */
 export type SensorCounters = { turns_detected: number; reflections_run: number; candidates_extracted: number; candidates_admitted: number; embed_success_rate: number | null };
-export type SensorAlert = { code: "sensor.no_turns" | "sensor.embed_failing"; message: string };
+export type SensorAlert = { code: "sensor.no_turns" | "sensor.embed_failing" | "sensor.reflection_empty"; message: string };
 
 /** Everything the counters and the alerts are made of, for one window [fromIso, toIso). The five metrics read it too (metrics.ts). */
 export type SensorCounts = {
@@ -16,6 +16,9 @@ export type SensorCounts = {
 export const NO_TURNS_MIN_REQUESTS = 5;
 export const EMBED_MIN_CALLS = 10;
 export const EMBED_MIN_SUCCESS = 0.9;
+/** reflection_empty (memory P1, B7): reflection ran on at least this many conversations over REFLECTION_EMPTY_DAYS and saved 0 memories. */
+export const REFLECTION_EMPTY_MIN_CONVERSATIONS = 3;
+export const REFLECTION_EMPTY_DAYS = 3;
 const DAY_MS = 86_400_000;
 
 /** Every read goes through a covering index on `requests` (requests_window) and never a body column (dashboard rule 1). */
@@ -63,5 +66,10 @@ export function sensorAlerts(db: DatabaseSync, now: Date): SensorAlert[] {
       code: "sensor.embed_failing",
       message: `Embeddings failing: ${c.embed_ok} of ${c.embed_calls} calls ok in the last 24 h (${Math.round((100 * c.embed_ok) / c.embed_calls)}%); most common error ${topEmbedCause(db, fromIso, toIso)}.`,
     });
+  // its own window: 2026-12-09 and 12-14 saved nothing for days (a reasoning model spent the cap) and no sensor said so
+  const runs = db.prepare("select count(*) as n, count(distinct conversation_id) as convs, coalesce(sum(saved), 0) as saved from reflection_runs where at >= ? and at < ?")
+    .get(new Date(now.getTime() - REFLECTION_EMPTY_DAYS * DAY_MS).toISOString(), toIso) as { n: number; convs: number; saved: number };
+  if (runs.convs >= REFLECTION_EMPTY_MIN_CONVERSATIONS && runs.saved === 0)
+    alerts.push({ code: "sensor.reflection_empty", message: `Reflection saved nothing: ${runs.n} runs on ${runs.convs} conversations in the last ${REFLECTION_EMPTY_DAYS} days, 0 memories saved.` });
   return alerts;
 }
