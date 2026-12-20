@@ -70,3 +70,70 @@ test("space project helpers", () => {
   expect(isSpaceProject("personal")).toBe(false);
   expect(isSpaceProject(null)).toBe(false);
 });
+
+// ---- Task 4: create and save ----
+import { existsSync, readFileSync } from "node:fs";
+import { createSpace, listTemplates, LIBRARY, readSpaceFile, SpaceError, writeSpaceFile } from "../src/spaces.ts";
+
+const mk = (root: string) => createSpace(root, { id: "cook", name: "Cooking", description: "d", template: "blank" });
+const err = (f: () => unknown) => {
+  try {
+    f();
+  } catch (e) {
+    return e as SpaceError;
+  }
+  throw new Error("did not throw");
+};
+
+test("the blank template is listed and loads", () => {
+  expect(listTemplates().map((t) => t.id)).toContain("blank");
+  expect(LIBRARY.endsWith("spaces-library")).toBe(true);
+});
+
+test("createSpace copies the template and sets id, name, description", () => {
+  const root = tmp();
+  mk(root);
+  expect(loadSpace(root, "cook")).toMatchObject({ id: "cook", def: { id: "cook", name: "Cooking", description: "d" } });
+  expect(err(() => mk(root))).toMatchObject({ status: 409, code: "space.exists" });
+  expect(err(() => createSpace(root, { id: "x", name: "n", description: "", template: "nope" }))).toMatchObject({ status: 400, message: "template: unknown" });
+  expect(err(() => createSpace(root, { id: "..", name: "n", description: "", template: "blank" })).status).toBe(400);
+  expect(err(() => createSpace(root, { id: "y", name: "n", description: "", template: "../x" })).status).toBe(400);
+});
+
+test("writeSpaceFile: stamps, conflicts, new files", () => {
+  const root = tmp();
+  mk(root);
+  const r = readSpaceFile(root, "cook", "space.yaml");
+  const text = r.text.replace("Cooking", "Cooking 2");
+  const s2 = writeSpaceFile(root, "cook", "space.yaml", text, { mtime: r.mtime, hash: r.hash });
+  expect(s2.hash).not.toBe(r.hash);
+  expect(readSpaceFile(root, "cook", "space.yaml").text).toBe(text);
+  expect(err(() => writeSpaceFile(root, "cook", "space.yaml", text, { mtime: r.mtime, hash: r.hash }))).toMatchObject({ status: 409, code: "space.file_changed" });
+  writeFileSync(join(root, "cook", "space.yaml"), text + "# hand edit\n"); // changed on disk after the read
+  expect(err(() => writeSpaceFile(root, "cook", "space.yaml", text, s2)).status).toBe(409);
+  const agent = "---\nname: helper\ndescription: h\n---\nhi";
+  writeSpaceFile(root, "cook", "agents/helper.md", agent, null);
+  expect(readFileSync(join(root, "cook", "agents", "helper.md"), "utf8")).toBe(agent);
+  expect(err(() => writeSpaceFile(root, "cook", "agents/helper.md", agent, null)).status).toBe(409);
+});
+
+test("writeSpaceFile refuses path tricks and writes nothing outside the space", () => {
+  const root = tmp();
+  mk(root);
+  for (const p of ["../x", "agents/../space.yaml", "agents/a/b.md", "C:\\x", "/etc/x", "agents/Bad.md"]) {
+    expect(err(() => writeSpaceFile(root, "cook", p, "x", null)).status, p).toBe(400);
+  }
+  expect(err(() => writeSpaceFile(root, "..", "space.yaml", "x", null)).status).toBe(400);
+  expect(err(() => readSpaceFile(root, "cook", "../x")).status).toBe(400);
+  expect(existsSync(join(root, "x"))).toBe(false);
+  expect(existsSync(join(root, "cook", "x"))).toBe(false);
+});
+
+test("a text that fails to parse is refused and the file is unchanged", () => {
+  const root = tmp();
+  mk(root);
+  const r = readSpaceFile(root, "cook", "space.yaml");
+  expect(err(() => writeSpaceFile(root, "cook", "space.yaml", "id: [", { mtime: r.mtime, hash: r.hash })).status).toBe(400);
+  expect(err(() => writeSpaceFile(root, "cook", "space.yaml", r.text.replace("lead: lead", "lead: ghost"), r)).status).toBe(400);
+  expect(readSpaceFile(root, "cook", "space.yaml").text).toBe(r.text);
+});
