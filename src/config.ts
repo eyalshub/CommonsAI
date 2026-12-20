@@ -43,6 +43,9 @@ export type MemoryConfig = {
   withheld_tools: string[]; // M7: tool names whose results reflection never sees; exact, case-sensitive; [] turns it off
   skip_projects?: string[]; // M10.5: projects whose conversations are never reflected (smokes, tests); always set by loadConfig
 };
+/** One outside MCP server (Streamable HTTP). Only `allow`ed tools are mounted, only to the `clients` profiles (default none). */
+export type McpUpstreamServer = { url: string; token_env?: string; allow: string[]; clients: string[]; timeout_ms: number; max_chars: number; max_concurrency: number };
+export type McpUpstreamConfig = { enabled: boolean; servers: Record<string, McpUpstreamServer> };
 export type ToolsConfig = {
   reach: {
     enabled: boolean;
@@ -55,6 +58,7 @@ export type ToolsConfig = {
   cookbook: { enabled: boolean; db: string; max_chars: number };
   scrape?: { enabled: boolean; url: string; timeout_ms: number; max_concurrency: number }; // geo_scrape / geo_compare: the scrape sidecar (deploy/chat-uis/scrape); optional so hand-built configs read as off
   web?: { enabled: boolean; searxng_url: string; extract_url: string; timeout_ms: number; max_chars: number }; // search_web / fetch_url for the app chat (src/tools/web); optional so hand-built configs read as off
+  mcp_upstream?: McpUpstreamConfig; // outside MCP servers mounted on /tools (docs/superpowers/specs/2026-12-20-mcp-upstream-client-design.md); optional so hand-built configs read as off
   mcp?: { enabled: boolean }; // /tools/mcp, the MCP endpoint (mcp-tool-server spec §5.2); optional so hand-built configs read as off
 }; // M7.5: /tools, agent-reach subprocesses; chef §5.3: the cookbook corpus
 export type GuardrailsConfig = {
@@ -452,6 +456,25 @@ const schema = z
           })
           .default({}),
         mcp: z.object({ enabled: z.boolean().default(false) }).default({}),
+        mcp_upstream: z
+          .object({
+            enabled: z.boolean().default(false),
+            servers: z
+              .record(
+                z.string().regex(/^[a-z0-9-]+$/, "lower-case letters, digits and - only (the tool name is <server>__<tool>)"),
+                z.object({
+                  url: z.string().url().regex(/^https?:\/\//, "must be http or https"),
+                  token_env: z.string().regex(/^[A-Za-z_][A-Za-z0-9_]*$/, "the NAME of an environment variable (read at call time), never the token itself").optional(), // bare name: a "$NAME" would be expanded to the secret at load
+                  allow: z.array(z.string().regex(/^[A-Za-z0-9_.-]+$/)).default([]),
+                  clients: z.array(z.string().min(1)).default([]),
+                  timeout_ms: z.number().int().min(1000).default(15000),
+                  max_chars: z.number().int().min(100).default(8000),
+                  max_concurrency: z.number().int().min(1).max(8).default(2),
+                }),
+              )
+              .default({}),
+          })
+          .default({}),
       })
       .default({}),
     guardrails: z
@@ -814,6 +837,9 @@ tools:
     max_chars: 12000        # one tool result as the model reads it
   mcp:
     enabled: false          # true serves MCP at /tools/mcp (Streamable HTTP, same client tokens); mounts nothing by itself
+  mcp_upstream:
+    enabled: false          # true connects OUT to the MCP servers below (Streamable HTTP only) and mounts their allowed tools
+    servers: {}             # name: { url: http://127.0.0.1:9000/mcp, token_env: NAME, allow: [tool], clients: [profile], timeout_ms: 15000, max_chars: 8000, max_concurrency: 2 }; clients default [] = nobody sees it
 
 guardrails:
   enabled: false            # passive sensor on new client requests

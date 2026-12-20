@@ -119,6 +119,9 @@ tools:
     max_chars: 12000        # one tool result as the model reads it
   mcp:
     enabled: false          # true serves MCP at /tools/mcp (Streamable HTTP, same client tokens); mounts nothing by itself
+  mcp_upstream:
+    enabled: false          # true connects OUT to the MCP servers below (Streamable HTTP only) and mounts their allowed tools
+    servers: {}             # name: { url: http://127.0.0.1:9000/mcp, token_env: NAME, allow: [tool], clients: [profile], timeout_ms: 15000, max_chars: 8000, max_concurrency: 2 }; clients default [] = nobody sees it
 
 guardrails:
   enabled: false            # passive sensor on new client requests
