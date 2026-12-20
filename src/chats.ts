@@ -12,14 +12,14 @@ export type RunRow = { id: string; parent_id: string | null; request_id: string 
 /** One task of a chat (schema 11). */
 export type TaskRow = { id: string; title: string; status: "open" | "done" };
 export const TASKS_MAX = 100;
-export type ChatRow = { id: string; conversation_id: string; title: string | null; created_at: string; updated_at: string; last_model: string | null };
+export type ChatRow = { id: string; conversation_id: string; title: string | null; created_at: string; updated_at: string; last_model: string | null; space_id: string | null };
 export type ChatMessage = {
   id: string; chat_id: string; parent_id: string | null; role: "user" | "assistant"; parts: Part[]; redact_count: number;
   request_id: string | null; model: string | null; status: "done" | "stopped" | "error"; created_at: string;
 };
 type MessageRow = Omit<ChatMessage, "parts"> & { parts_json: string };
 
-const CHAT_COLS = "id, conversation_id, title, created_at, updated_at, last_model";
+const CHAT_COLS = "id, conversation_id, title, created_at, updated_at, last_model, space_id";
 const MSG_COLS = "id, chat_id, parent_id, role, parts_json, redact_count, request_id, model, status, created_at";
 const toMessage = ({ parts_json, ...r }: MessageRow): ChatMessage => ({ ...r, parts: JSON.parse(parts_json) as Part[] });
 
@@ -33,14 +33,20 @@ export class ChatStore {
     this.mask = mask;
   }
 
-  /** Creates the chat once; every call moves `updated_at` and `last_model`. */
-  ensure(id: string, conversationId: string, model: string, now: string): void {
+  /** Creates the chat once; every call moves `updated_at` and `last_model`. `spaceId` is written on insert only: a chat's space is fixed. */
+  ensure(id: string, conversationId: string, model: string, now: string, spaceId: string | null = null): void {
     this.db
       .prepare(
-        `insert into chats(id, conversation_id, created_at, updated_at, last_model) values (?, ?, ?, ?, ?)
+        `insert into chats(id, conversation_id, created_at, updated_at, last_model, space_id) values (?, ?, ?, ?, ?, ?)
          on conflict(id) do update set updated_at = excluded.updated_at, last_model = excluded.last_model`,
       )
-      .run(id, conversationId, now, now, model);
+      .run(id, conversationId, now, now, model, spaceId);
+  }
+
+  /** The chat's space id, null for General, undefined when there is no such chat. */
+  spaceOf(chatId: string): string | null | undefined {
+    const r = this.db.prepare("select space_id from chats where id = ?").get(chatId) as { space_id: string | null } | undefined;
+    return r ? r.space_id : undefined;
   }
 
   add(m: Omit<ChatMessage, "id" | "redact_count" | "created_at">, now: string): ChatMessage {

@@ -137,3 +137,29 @@ test("a text that fails to parse is refused and the file is unchanged", () => {
   expect(err(() => writeSpaceFile(root, "cook", "space.yaml", r.text.replace("lead: lead", "lead: ghost"), r)).status).toBe(400);
   expect(readSpaceFile(root, "cook", "space.yaml").text).toBe(r.text);
 });
+
+// ---- Task 3: grants ----
+import { openDb } from "../src/db.ts";
+import { effectiveTools, SpaceGrants, type Space } from "../src/spaces.ts";
+
+test("SpaceGrants: idempotent grant, revoke, sorted, per space", () => {
+  const g = new SpaceGrants(openDb(":memory:"));
+  g.grant("cook", "fetch_url", "t");
+  g.grant("cook", "create_tasks", "t");
+  g.grant("cook", "create_tasks", "t2");
+  g.grant("other", "search_web", "t");
+  expect(g.granted("cook")).toEqual(["create_tasks", "fetch_url"]);
+  g.revoke("cook", "fetch_url");
+  expect(g.granted("cook")).toEqual(["create_tasks"]);
+  expect(g.granted("other")).toEqual(["search_web"]);
+});
+
+test("effectiveTools = space tools ∩ lead tools ∩ granted, in space order", () => {
+  const space = {
+    id: "cook",
+    def: { tools: ["search_web", "fetch_url", "create_tasks"] },
+    lead: { tools: ["search_web", "create_tasks"] },
+  } as unknown as Extract<Space, { def: unknown }>;
+  expect(effectiveTools(space, ["create_tasks", "fetch_url"])).toEqual(["create_tasks"]);
+  expect(effectiveTools(space, [])).toEqual([]);
+});

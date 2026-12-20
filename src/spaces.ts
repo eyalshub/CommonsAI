@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
+import type { DatabaseSync } from "node:sqlite";
 import { parse as parseYaml, stringify as stringifyYaml } from "yaml";
 import { z } from "zod";
 import type { Config } from "./config.ts";
@@ -223,4 +224,27 @@ export function writeSpaceFile(root: string, id: string, path: string, text: str
   writeFileSync(`${file}.tmp`, text);
   renameSync(`${file}.tmp`, file);
   return stampOf(file, text);
+}
+
+// ---- tool grants (a table, never a file) ----
+
+export class SpaceGrants {
+  private db: DatabaseSync;
+  constructor(db: DatabaseSync) {
+    this.db = db;
+  }
+  granted(spaceId: string): string[] {
+    return (this.db.prepare("select tool from space_tool_grants where space_id = ? order by tool").all(spaceId) as { tool: string }[]).map((r) => r.tool);
+  }
+  grant(spaceId: string, tool: string, now: string): void {
+    this.db.prepare("insert into space_tool_grants(space_id, tool, granted_at) values (?, ?, ?) on conflict(space_id, tool) do nothing").run(spaceId, tool, now);
+  }
+  revoke(spaceId: string, tool: string): void {
+    this.db.prepare("delete from space_tool_grants where space_id = ? and tool = ?").run(spaceId, tool);
+  }
+}
+
+/** space.yaml tools ∩ lead agent tools ∩ granted, in space.yaml order. */
+export function effectiveTools(space: Extract<Space, { def: SpaceDef }>, granted: string[]): string[] {
+  return space.def.tools.filter((t) => space.lead.tools.includes(t) && granted.includes(t));
 }

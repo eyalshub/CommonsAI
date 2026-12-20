@@ -64,7 +64,7 @@ create table if not exists memory_saves(
   primary key (source_conversation_id, idempotency_key));
 `;
 
-export const SCHEMA_VERSION = 12; // 12 = request_meta.switch_reason + the request_gaps view; 8 = Jev router; 9 = Commons App chat store; 10 = chat_runs, the @read run record; 11 = chat_tasks (Guardrails' tables were cut 2026-12-13 and take the next free number if they return; user 2026-12-14)
+export const SCHEMA_VERSION = 13; // 13 = chats.space_id + space_tool_grants (Agent Spaces); 12 = request_meta.switch_reason + the request_gaps view; 8 = Jev router; 9 = Commons App chat store; 10 = chat_runs, the @read run record; 11 = chat_tasks (Guardrails' tables were cut 2026-12-13 and take the next free number if they return; user 2026-12-14)
 
 // M6 spec §9.1, exactly as written there; the legacy run owns every row written before M6 (runs.ts LEGACY_RUN)
 const MIGRATION_1 = `
@@ -310,7 +310,13 @@ select id as request_id, conversation_id, seq, at, origin, served_model, usage_i
 from requests window w as (partition by conversation_id order by seq);
 `;
 
-const MIGRATIONS = [MIGRATION_1, MIGRATION_2, MIGRATION_3, MIGRATION_4, MIGRATION_5, MIGRATION_6, MIGRATION_7, MIGRATION_JEV, MIGRATION_CHATS, MIGRATION_RUNS, MIGRATION_TASKS, MIGRATION_SWITCH];
+/** Agent Spaces Stage 1: a chat's space (set on insert only) and the tools the user approved per space; never from files. */
+const MIGRATION_SPACES = `
+alter table chats add column space_id text;
+create table if not exists space_tool_grants(space_id text not null, tool text not null, granted_at text not null, primary key(space_id, tool));
+`;
+
+const MIGRATIONS = [MIGRATION_1, MIGRATION_2, MIGRATION_3, MIGRATION_4, MIGRATION_5, MIGRATION_6, MIGRATION_7, MIGRATION_JEV, MIGRATION_CHATS, MIGRATION_RUNS, MIGRATION_TASKS, MIGRATION_SWITCH, MIGRATION_SPACES];
 
 /**
  * The base schema and the migrations up to `version`, each once: the version is re-read under the write lock, so a second process opening the file skips it.

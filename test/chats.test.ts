@@ -2,7 +2,8 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test, expect } from "vitest";
-import { openDb } from "../src/db.ts";
+import { DatabaseSync } from "node:sqlite";
+import { migrateTo, openDb } from "../src/db.ts";
 import { ChatStore, type Part } from "../src/chats.ts";
 import { redactCount } from "../src/redact.ts";
 import { threadMessages, THREAD_BYTES } from "../src/dashboard/chat.ts";
@@ -18,7 +19,7 @@ const msg = (chatId: string, parentId: string | null, role: "user" | "assistant"
 
 test("migrations 9 to 11 create chats, chat_messages, chat_runs and chat_tasks", () => {
   const { db } = store();
-  expect(db.prepare("select max(version) as v from schema_version").get()).toEqual({ v: 12 });
+  expect(db.prepare("select max(version) as v from schema_version").get()).toEqual({ v: 13 });
   const names = (db.prepare("select name from sqlite_master where type = 'table' and name like 'chat%'").all() as { name: string }[]).map((r) => r.name).sort();
   expect(names).toEqual(["chat_messages", "chat_runs", "chat_tasks", "chats"]);
 });
@@ -177,15 +178,15 @@ test("view: the newest branch as text, no deleted chat, cut at maxChars", () => 
   expect(a2.id).toBeTruthy();
 });
 
-test("a file at schema 10 migrates to 12 and keeps its chats", () => {
+test("a file at schema 10 migrates to 13 and keeps its chats", () => {
   const dir = mkdtempSync(join(tmpdir(), "commons-mig-"));
   const file = join(dir, "c.db");
   const old = openDb(file);
-  old.exec("drop view request_gaps; alter table request_meta drop column switch_reason; drop table chat_tasks; delete from schema_version where version >= 11");
-  new ChatStore(old, (t) => redactCount(t)).ensure("chat-0001", "cv_1", "m", at(0));
+  old.exec("drop view request_gaps; alter table request_meta drop column switch_reason; drop table chat_tasks; alter table chats drop column space_id; drop table space_tool_grants; delete from schema_version where version >= 11");
+  old.prepare("insert into chats(id, conversation_id, created_at, updated_at, last_model) values (?, ?, ?, ?, ?)").run("chat-0001", "cv_1", at(0), at(0), "m"); // a pre-13 row: no space_id column
   old.close();
   const db = openDb(file);
-  expect(db.prepare("select max(version) as v from schema_version").get()).toEqual({ v: 12 });
+  expect(db.prepare("select max(version) as v from schema_version").get()).toEqual({ v: 13 });
   expect(new ChatStore(db, (t) => redactCount(t)).open("chat-0001")).toBeTruthy();
   expect(db.prepare("select count(*) as n from chat_tasks").get()).toEqual({ n: 0 });
 });
@@ -219,4 +220,28 @@ test("view never leaves its chat, even when a parent id points into another chat
   expect(chats.view("chat-0001", 1000)!.messages.map((m) => m.text)).toEqual(["reply"]);
   for (let i = 0; i < 25; i++) chats.add(msg("chat-0001", null, "user", text(`needle ${i}`)), at(3));
   expect(chats.searchText("needle", 500)).toHaveLength(20);
+});
+
+test("schema 13: a chat's space is written on insert only; spaceOf; list carries space_id", () => {
+  const { chats } = store();
+  chats.ensure("c1", "cv1", "m", "2026-12-20T10:00:00Z", "cook");
+  chats.ensure("c1", "cv1", "m2", "2026-12-20T10:01:00Z", "other");
+  expect(chats.spaceOf("c1")).toBe("cook");
+  chats.ensure("c2", "cv2", "m", "2026-12-20T10:02:00Z");
+  expect(chats.spaceOf("c2")).toBeNull();
+  expect(chats.spaceOf("nope")).toBeUndefined();
+  expect(chats.list({ limit: 10 }).items.map((c) => [c.id, c.space_id]).sort()).toEqual([["c1", "cook"], ["c2", null]]);
+  expect(chats.open("c1")?.chat.space_id).toBe("cook");
+});
+
+test("schema 13: a schema-12 db gains chats.space_id and space_tool_grants", () => {
+  const path = join(mkdtempSync(join(tmpdir(), "commons-v13-")), "commons.db");
+  const v12 = new DatabaseSync(path);
+  migrateTo(v12, 12);
+  v12.exec("insert into chats(id, conversation_id, created_at, updated_at) values ('old', 'cv', 't', 't')");
+  v12.close();
+  const db = openDb(path);
+  expect(db.prepare("select max(version) as v from schema_version").get()).toEqual({ v: 13 });
+  expect(db.prepare("select space_id from chats where id = 'old'").get()).toEqual({ space_id: null });
+  expect(db.prepare("select name from sqlite_master where name = 'space_tool_grants'").get()).toEqual({ name: "space_tool_grants" });
 });
