@@ -10,6 +10,7 @@ import type { AppCall, DoneFact } from "../server.ts";
 import { AUTO_ALIAS, readAgentAsked } from "../router.ts";
 import { ApiError, parse } from "./api.ts";
 import { asks, ASK_TIMEOUT_MS, withPing } from "./ask.ts";
+import { effectiveTools, loadSpace, SPACE_ID, SpaceGrants, spacesRoot, spaceProject, type AgentFile, type Space, type SpaceDef } from "../spaces.ts";
 import { chatSystem, runRounds, ToolFrameFilter, type Refusal, type RoundResult } from "./chat-loop.ts";
 import { SECURITY, type DashboardDeps } from "./http.ts";
 import { logOf } from "./own.ts";
@@ -34,12 +35,16 @@ export const ChatBody = z
     parent_id: z.string().min(1).max(64).nullable(),
     parts: z.array(PartBody).min(1).max(50).optional(),
     tools: z.array(z.string().max(40)).max(12).default([]), // names from GET /chat/tools; the engine runs them (G4)
+    space_id: z.string().regex(SPACE_ID).optional(), // Agent Spaces: the space a new chat starts in; fixed once the chat exists
   })
   .strict()
   .refine((b) => b.parts !== undefined || b.parent_id !== null, { message: "regenerate needs the user message's id", path: ["parent_id"] })
   .refine((b) => (b.parts ?? []).filter((p) => p.type === "image").length <= IMAGES_MAX, { message: `at most ${IMAGES_MAX} images`, path: ["parts"] })
   .refine((b) => !b.parts || b.parts.some((p) => p.type === "image" || p.text.trim() !== ""), { message: "the message is empty", path: ["parts"] }) // no empty paid call
   .refine((b) => (b.parts ?? []).reduce((n, p) => n + (p.type === "text" ? p.text.length : 0), 0) <= TEXT_MAX, { message: "a message is at most 200,000 characters of text", path: ["parts"] });
+
+/** A space chat's system message: the app's own (date, citation rule), then the lead agent's prompt, then the line that makes the space win on a conflict. */
+export const spaceSystem = (lead: AgentFile, base: string) => `${base}\n\n${lead.prompt}\nInstructions of this space override general preferences.`;
 
 const textOf = (parts: Part[]) => parts.flatMap((p) => (p.type === "text" ? [p.text] : [])).join("\n\n");
 /** The most messages sent upstream. */
@@ -159,16 +164,33 @@ export async function chatRoute(deps: DashboardDeps, req: IncomingMessage, res: 
   if (b.parent_id !== null && (!parent || parent.chat_id !== b.chat_id)) throw new ApiError(404, `message ${b.parent_id} not found in this chat`);
   if (!b.parts && parent?.role !== "user") throw new ApiError(400, "parent_id: regenerate needs the user message's id");
   if (b.parts && parent?.role === "user") throw new ApiError(400, "parent_id: a new message follows a reply, or starts a branch with null");
+  // Agent Spaces: a chat's space is fixed when it starts (the stored one wins; a different one is refused), and a broken or unknown space is refused before any paid call
+  const stored = chats.spaceOf(b.chat_id);
+  if (stored !== undefined && b.space_id !== undefined && b.space_id !== stored) throw new ApiError(400, "space_id: a chat's space is fixed");
+  const spaceId = stored !== undefined ? stored : (b.space_id ?? null);
+  let space: Extract<Space, { def: SpaceDef }> | null = null;
+  if (spaceId !== null) {
+    const s = loadSpace(spacesRoot(deps.config), spaceId);
+    if (!s) throw new ApiError(404, `space ${spaceId} not found`);
+    if ("broken" in s) throw new ApiError(409, `space.broken: ${s.broken}`);
+    space = s;
+  }
   const registry = chatTools({ config: deps.config, chats, ...(deps.tools ? { tools: deps.tools } : {}) });
   const unknown = b.tools.find((n) => !registry.some((t) => t.name === n));
   if (unknown !== undefined) throw new ApiError(400, `tools: unknown tool ${unknown}`);
+  if (space) {
+    const effective = effectiveTools(space, new SpaceGrants(deps.db).granted(space.id));
+    const refused = b.tools.find((n) => !effective.includes(n));
+    if (refused !== undefined) throw new ApiError(400, `tools: ${refused} is not approved in this space`);
+  }
   const messages = threadMessages(parent ? chats.branch(parent.id) : [], b.parts);
   // an @read message goes to the agent (the router's own test), which has its own tools and a run record (§10a)
   const readAgent = deps.config.routing.read_agent;
-  const agentRun = b.model === AUTO_ALIAS && !!readAgent && deps.catalog.has(readAgent) && readAgentAsked({ messages });
+  const agentRun = !space && b.model === AUTO_ALIAS && !!readAgent && deps.catalog.has(readAgent) && readAgentAsked({ messages });
   const tools = agentRun ? [] : registry.filter((t) => b.tools.includes(t.name));
   const sentAt = new Date().toISOString();
-  const matched = appProfile(deps.config);
+  const app = appProfile(deps.config);
+  const matched = space ? { ...app, profile: { ...app.profile, project: spaceProject(space.id) } } : app; // memory and traffic of a space are grouped by its project
   // set before any head, so the pipeline's JSON refusals carry them too
   for (const [k, v] of Object.entries({ ...SECURITY, "cache-control": "no-store" })) res.setHeader(k, v);
   const live = () => !res.destroyed && !res.writableEnded;
@@ -193,7 +215,7 @@ export async function chatRoute(deps: DashboardDeps, req: IncomingMessage, res: 
   let runId: string | null = null;
   if (agentRun) {
     try {
-      chats.ensure(b.chat_id, conversationIdOf(b.chat_id), b.model, new Date().toISOString());
+      chats.ensure(b.chat_id, conversationIdOf(b.chat_id), b.model, new Date().toISOString(), spaceId);
       if (b.parts) userMessageId = chats.add({ chat_id: b.chat_id, parent_id: b.parent_id, role: "user", parts: b.parts, request_id: null, model: null, status: "done" }, sentAt).id;
       runId = chats.startRun(b.chat_id, userMessageId, new Date().toISOString());
     } catch (e) {
@@ -269,7 +291,7 @@ export async function chatRoute(deps: DashboardDeps, req: IncomingMessage, res: 
 
   try {
     const result = await runRounds({
-      messages: [{ role: "system", content: chatSystem({ search: tools.some((x) => x.group === "search"), now: new Date() }) }, ...messages],
+      messages: [{ role: "system", content: space ? spaceSystem(space.lead, chatSystem({ search: tools.some((x) => x.group === "search"), now: new Date() })) : chatSystem({ search: tools.some((x) => x.group === "search"), now: new Date() }) }, ...messages],
       tools,
       maxRounds: deps.config.routing.max_tool_rounds ?? 6,
       client: matched.name,
@@ -302,7 +324,7 @@ export async function chatRoute(deps: DashboardDeps, req: IncomingMessage, res: 
     let messageId: string | null = null;
     const text = result.text;
     try {
-      chats.ensure(b.chat_id, conversationIdOf(b.chat_id), b.model, new Date().toISOString());
+      chats.ensure(b.chat_id, conversationIdOf(b.chat_id), b.model, new Date().toISOString(), spaceId);
       if (b.parts && !agentRun) userMessageId = chats.add({ chat_id: b.chat_id, parent_id: b.parent_id, role: "user", parts: b.parts, request_id: null, model: null, status: "done" }, sentAt).id;
       messageId = chats.add(
         { chat_id: b.chat_id, parent_id: userMessageId, role: "assistant", parts: [...result.parts, { type: "text", text }], request_id: f.request_id, model: f.served_model, status: agentRun ? (f.error ? "error" : "done") : !live() || f.error?.code === "client.aborted" ? "stopped" : f.error ? "error" : "done" }, // the agent keeps working when the page leaves: its reply is whole

@@ -1,6 +1,6 @@
 import { test, expect, beforeEach, afterEach, vi } from "vitest";
 import { createHash } from "node:crypto";
-import { mkdtempSync, readFileSync, readdirSync } from "node:fs";
+import { mkdtempSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { connect } from "node:net";
 import { join } from "node:path";
@@ -19,8 +19,10 @@ import { Cooldowns } from "../src/fallback.ts";
 import { conversationIdOf } from "../src/identity.ts";
 import { sseEvents } from "../src/sse.ts";
 import { CLASSIFIER_SYSTEM } from "../src/classify.ts";
-import { TITLE_SYSTEM } from "../src/dashboard/chat.ts";
+import { spaceSystem, TITLE_SYSTEM } from "../src/dashboard/chat.ts";
 import { CITE_SYSTEM } from "../src/dashboard/chat-loop.ts";
+import { createSpace, loadSpace, spacesRoot, SpaceGrants } from "../src/spaces.ts";
+import { ChatStore } from "../src/chats.ts";
 
 type Obj = Record<string, any>;
 
@@ -2141,4 +2143,87 @@ test("app chat tools: a chat with no tool on carries only the date line as a sys
   expect(sent[0]!.content).not.toContain("Cite sources");
   expect(upstream(0)).toEqual([{ role: "user", content: "hi" }]);
   expect((c.mock.calls[0]!.body as Obj).tools).toBeUndefined();
+});
+
+// --- Agent Spaces Stage 1: the chat runs in a space -------------------------------------------------------
+const spaceChats = () => new ChatStore(c.db, (t) => ({ text: t, count: 0 }));
+const mkSpace = (id = "cook") => createSpace(spacesRoot(c.config), { id, name: "Cooking", description: "", template: "blank" });
+const upstreamSystem = () => (JSON.parse(String(c.mock.calls[0]!.raw)) as Obj).messages[0].content as string;
+const projectOf = () => (c.db.prepare("select project from conversations where conversation_key like '%tab_abc12345%' or id = ?").get(conversationIdOf("tab_abc12345")) as Obj | undefined)?.project;
+
+test("space chat: no space_id is today's General; a space gets its project, the lead's prompt and a fixed space", async () => {
+  const chat = await startApp({ web: {} });
+  await appEvents(await chat(APP_BODY));
+  expect(upstreamSystem()).not.toContain("override general preferences");
+  expect(spaceChats().spaceOf("tab_abc12345")).toBeNull();
+  expect(projectOf()).not.toMatch(/^space:/);
+
+  await c.close();
+  const chat2 = await startApp({ web: {} });
+  const space = mkSpace();
+  await appEvents(await chat2({ ...APP_BODY, space_id: "cook" }));
+  const lead = (space as Extract<typeof space, { def: unknown }>).lead;
+  expect(upstreamSystem().endsWith(`\n\n${lead.prompt}\nInstructions of this space override general preferences.`)).toBe(true);
+  expect(upstreamSystem().startsWith("Current date and time:")).toBe(true);
+  expect(spaceChats().spaceOf("tab_abc12345")).toBe("cook");
+  expect(projectOf()).toBe("space:cook");
+});
+
+test("space chat: a chat's space is fixed (another space, or one on a General chat → 400); a later message uses the stored space", async () => {
+  const chat = await startApp({ web: {} });
+  mkSpace();
+  mkSpace("other");
+  const first = await appEvents(await chat({ ...APP_BODY, space_id: "cook" }));
+  const reply = named(first, "commons.done").message_id as string;
+  const next = { ...APP_BODY, parent_id: reply, parts: say("again") };
+  const bad = await chat({ ...next, space_id: "other" });
+  expect(bad.status).toBe(400);
+  expect(await bad.text()).toContain("space_id: a chat's space is fixed");
+  const calls = c.mock.calls.length;
+  expect((await chat({ ...next, space_id: "other" })).status).toBe(400);
+  expect(c.mock.calls.length).toBe(calls);
+  await appEvents(await chat(next)); // no space_id: the stored one
+  expect(upstreamSystemAt(c.mock.calls.length - 1)).toContain("override general preferences");
+  // a General chat cannot gain a space
+  const g = await chat({ ...APP_BODY, chat_id: "tab_general1", space_id: undefined });
+  const gdone = named(await appEvents(g), "commons.done");
+  const gb = await chat({ ...APP_BODY, chat_id: "tab_general1", parent_id: gdone.message_id as string, parts: say("x"), space_id: "cook" });
+  expect(gb.status).toBe(400);
+  expect(await gb.text()).toContain("a chat's space is fixed");
+});
+const upstreamSystemAt = (i: number) => (JSON.parse(String(c.mock.calls[i]!.raw)) as Obj).messages[0].content as string;
+
+test("space chat: a requested tool must be granted and still requested; broken 409, unknown 404; nothing paid before", async () => {
+  const chat = await startApp({ web: {} });
+  mkSpace();
+  const refused = await chat({ ...APP_BODY, space_id: "cook", tools: ["fetch_url"] });
+  expect(refused.status).toBe(400);
+  expect(await refused.text()).toContain("tools: fetch_url is not approved in this space");
+  expect(c.mock.calls).toHaveLength(0);
+  new SpaceGrants(c.db).grant("cook", "fetch_url", "2026-12-20T10:00:00Z");
+  expect((await chat({ ...APP_BODY, space_id: "cook", tools: ["fetch_url"] })).status).toBe(200);
+  // granted, but the space no longer asks for it
+  const file = join(spacesRoot(c.config), "cook", "space.yaml");
+  writeFileSync(file, "id: cook\nname: Cooking\nlead: lead\nagents: [lead]\ntools: [search_web]\n");
+  const gone = await chat({ ...APP_BODY, chat_id: "tab_other123", space_id: "cook", tools: ["fetch_url"] });
+  expect(gone.status).toBe(400);
+  const before = c.mock.calls.length;
+  writeFileSync(file, "id: [");
+  const broken = await chat({ ...APP_BODY, chat_id: "tab_other456", space_id: "cook" });
+  expect(broken.status).toBe(409);
+  expect(await broken.text()).toContain("space.broken");
+  expect((await chat({ ...APP_BODY, chat_id: "tab_other789", space_id: "nope" })).status).toBe(404);
+  expect(c.mock.calls.length).toBe(before);
+  expect(loadSpace(spacesRoot(c.config), "cook")).toMatchObject({ broken: expect.any(String) });
+});
+
+test("space chat: an @read message never starts an agent run in a space", async () => {
+  const chat = await startApp(READ_APP());
+  mkSpace();
+  await appEvents(await chat({ ...READ_BODY, space_id: "cook" }));
+  expect(runs()).toHaveLength(0);
+});
+
+test("spaceSystem: the base, a blank line, the lead's prompt, the override line", () => {
+  expect(spaceSystem({ name: "l", description: "", model: "cheap", tools: [], skills: [], max_turns: null, prompt: "Be brief." }, "BASE")).toBe("BASE\n\nBe brief.\nInstructions of this space override general preferences.");
 });
