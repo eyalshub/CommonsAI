@@ -13,6 +13,7 @@ import { table } from "../ui/lib/view.js";
 import { ICON_NAMES } from "../ui/lib/icons.js";
 import { bar, line, scale, sparkline, stackedBar } from "../ui/lib/chart.js";
 import { textOf, walk } from "./helpers/vnodes.ts";
+import { grantRows, slugOf, spaceListModel } from "../ui/pages/spaces.js";
 
 describe("format", () => {
   test("money: null unknown, 0.0012345 → $0.001235, 1.5 → $1.50", () => {
@@ -842,13 +843,14 @@ describe("string table", () => {
 });
 
 describe("rail", () => {
-  const ALL = ["chat", "overview", "inbox", "conversations", "memories", "reflection", "cost", "routing", "models", "errors", "tools", "compare", "annotations", "settings"];
+  const ALL = ["chat", "overview", "inbox", "conversations", "memories", "reflection", "cost", "routing", "models", "errors", "tools", "compare", "annotations", "settings", "spaces"];
   const noop = () => {};
   const railProps = { expanded: false, open: false, themeLabel: "Theme: System", onPalette: noop, onTheme: noop, onLabels: noop };
 
-  test("the 7 groups reach each of the 14 pages once, Ask first and Settings last", () => {
+  test("the 8 groups reach each of the 15 pages once, Ask first, Spaces second and Settings last", () => {
     const pages = GROUPS.flatMap((g) => g.pages);
-    expect(GROUPS.length).toBe(7);
+    expect(GROUPS.length).toBe(8);
+    expect(GROUPS[1]!.pages).toEqual(["spaces"]);
     expect(new Set(pages).size).toBe(pages.length);
     expect([...pages].sort()).toEqual([...ALL].sort());
     expect(Object.keys(PAGE_TITLES).sort()).toEqual([...ALL].sort());
@@ -899,7 +901,7 @@ describe("rail", () => {
   test("collapsed, every rail control shows its name as a .tooltip on hover and keyboard focus", () => {
     const nodes = walk(Rail({ ...railProps, items: railModel("cost") }));
     const controls = nodes.filter((n) => String(n.props.class ?? "").split(" ").includes("rail-item"));
-    expect(controls.length).toBe(10); // 6 groups, search, theme, labels, Settings
+    expect(controls.length).toBe(11); // 7 groups, search, theme, labels, Settings
     for (const c of controls) {
       const tip = walk(c).find((n) => String(n.props.class ?? "").includes("tooltip"));
       expect(tip, String(c.props["aria-label"])).toBeDefined();
@@ -915,7 +917,7 @@ describe("rail", () => {
       const nodes = walk(Rail({ ...railProps, ...p, items: railModel("cost") }));
       expect(nodes.some((n) => String(n.props.class ?? "").includes("tooltip"))).toBe(false);
       const labels = nodes.filter((n) => n.props.class === "rail-label").map((n) => textOf(n));
-      expect(labels).toEqual(["Ask", "Overview", "Memory", "Traffic", "Cost", "Quality", "Search", "Theme", p.expanded ? "Hide labels" : "Show labels", "Settings"]);
+      expect(labels).toEqual(["Ask", "Spaces", "Overview", "Memory", "Traffic", "Cost", "Quality", "Search", "Theme", p.expanded ? "Hide labels" : "Show labels", "Settings"]);
       const traffic = nodes.find((n) => n.props.href === "#/conversations")!;
       expect(traffic.props["aria-label"]).toBe("Traffic & routing");
       expect(nodes.find((n) => n.props["aria-label"] === "Theme: System")).toBeDefined();
@@ -1642,4 +1644,33 @@ test("reduceReply: commons.ask sets the open question, a finished tool, done, st
   expect(stopReply(r).ask).toBeNull();
   expect(failReply(r, "net").ask).toBeNull();
   expect(reduceReply(emptyReply(), { event: "commons.ask", data: '{"id":1}' }).ask).toBeNull();
+});
+
+describe("spaces page (pure parts)", () => {
+  test("slugOf: lowercase, runs of other characters become one dash, trimmed, at most 40; Hebrew-only gives empty", () => {
+    expect(slugOf("My Cooking Space!")).toBe("my-cooking-space");
+    expect(slugOf("בישול")).toBe("");
+    expect(slugOf("a".repeat(60)).length).toBe(40);
+    expect(slugOf(`${"a".repeat(39)} b`)).toBe("a".repeat(39)); // no trailing dash after the cut
+  });
+  test("spaceListModel marks a broken item with its reason", () => {
+    const m = spaceListModel([
+      { id: "cook", name: "Cooking", description: "d", broken: null },
+      { id: "bad", name: "bad", description: "", broken: "space.yaml: not valid YAML" },
+    ]);
+    expect(m.rows).toEqual([
+      { id: "cook", name: "Cooking", description: "d", status: "ok", reason: null },
+      { id: "bad", name: "bad", description: "", status: "broken", reason: "space.yaml: not valid YAML" },
+    ]);
+  });
+  test("grantRows: effective only when granted and the lead asks for it", () => {
+    const space = { requested_tools: ["search_web", "fetch_url"], granted: ["search_web", "create_tasks"], effective: ["search_web"] };
+    expect(grantRows(space)).toEqual([
+      { tool: "search_web", requested: true, granted: true, effective: true },
+      { tool: "fetch_url", requested: true, granted: false, effective: false },
+    ]);
+  });
+  test("every Spaces string exists in the table", () => {
+    for (const k of ["page.spaces", "group.spaces", "spaces.new", "spaces.changed", "spaces.save"]) expect(EN[k], k).toBeDefined();
+  });
 });

@@ -13,6 +13,7 @@ import { Header } from "./components/header.js";
 import { SetupDialog } from "./components/setup-dialog.js";
 import { applyTheme, nextTheme, savedTheme } from "./lib/theme.js";
 import { Chat } from "./pages/chat.js";
+import { Spaces } from "./pages/spaces.js";
 import { Overview } from "./pages/overview.js";
 import { Inbox } from "./pages/inbox.js";
 import { Conversations } from "./pages/conversations.js";
@@ -34,6 +35,7 @@ import { Settings } from "./pages/settings.js";
 /** @type {{ key: string, title: string, view: (p: PageProps) => any }[]} */
 export const PAGES = [
   { key: "chat", title: t("page.chat"), view: (p) => html`<${Chat} ...${p} />` },
+  { key: "spaces", title: t("page.spaces"), view: (p) => html`<${Spaces} id=${p.id} />` },
   { key: "overview", title: t("page.overview"), view: Overview },
   { key: "inbox", title: t("page.inbox"), view: Inbox },
   { key: "conversations", title: t("page.conversations"), view: (p) => (p.id === null ? html`<${Conversations} ...${p} />` : html`<${Conversation} id=${p.id} tz=${p.tz} />`) },

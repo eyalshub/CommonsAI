@@ -10,6 +10,7 @@ import { inboxSections, sectionView } from "../ui/pages/inbox.js";
 import { listView, Preview } from "../ui/pages/memories.js";
 import { Act, detailView } from "../ui/pages/memory.js";
 import { textOf, texts, walk } from "./helpers/vnodes.ts";
+import { agentsView, listView as spacesListView } from "../ui/pages/spaces.js";
 
 const PAYLOADS = ["<script>alert(1)</script>", '<img src=x onerror="alert(2)">', "javascript:alert(3)", "</textarea><b>x</b>"];
 const all = PAYLOADS.join(" ");
@@ -485,5 +486,18 @@ describe("XSS through the rail and header", () => {
     expect(texts(tree).filter((x) => x.text === evil).length).toBe(2); // the item's tooltip and the theme button's
     const head = Header({ tz: "UTC", now: new Date(0), onPalette: noop });
     expect(walk(head).some((n) => n.props.dangerouslySetInnerHTML !== undefined)).toBe(false);
+  });
+});
+
+describe("XSS: the Spaces page", () => {
+  test("a space name, description, broken reason and agent description render only as text", () => {
+    const evil = '<img src=x onerror=alert(1)>';
+    const list = spacesListView({ rows: [{ id: "a", name: evil, description: evil, status: "broken", reason: evil }] });
+    expectTextOnly(list, [evil]);
+    const space = { id: "a", name: evil, description: evil, broken: null, lead: "lead", agents: [{ name: "lead", description: evil, model: "cheap" }], requested_tools: [], granted: [], effective: [], files: ["space.yaml", "agents/lead.md"] };
+    const noop = () => {};
+    expectTextOnly(agentsView(space, { onEdit: noop }), [evil]);
+    const broken = { ...space, broken: evil, lead: null, agents: [] };
+    expectTextOnly(agentsView(broken, { onEdit: noop }), [evil]);
   });
 });

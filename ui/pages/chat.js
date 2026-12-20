@@ -51,6 +51,8 @@ const thread = {
   /** Search is on for the next messages */ search: false,
   /** @type {Set<string>} the picked tools beyond Search */ picked: new Set(),
   /** @type {{ tools: { name: string, description: string, group: string }[], web: { searxng: boolean, extract: boolean } } | null} what GET chat/tools said */ toolList: null,
+  /** @type {string | null} the chat's space (Agent Spaces): chosen before the first message, then fixed; null is General */ spaceId: null,
+  /** @type {{ id: string, name: string }[] | null} the spaces that load, for the picker */ spaces: null,
   draft: "",
   /** @type {AbortController | null} the reply being streamed */ ctrl: null,
 };
@@ -68,6 +70,9 @@ const busy = () => !!thread.ctrl;
 
 /** Shows chat `id` (null: a fresh one); a reply streaming for the chat left is stopped. @param {string | null} id */
 function resetTo(id) {
+  const inSpace = thread.spaceId !== null;
+  thread.spaceId = null;
+  if (inSpace) void loadTools();
   thread.ctrl?.abort();
   if (thread.poll) clearTimeout(thread.poll);
   thread.poll = null;
@@ -75,6 +80,18 @@ function resetTo(id) {
   Object.assign(thread, { chatId: id, conversationId: "", stored: [], leaf: null, pending: null, facts: new Map(), mems: [], tasks: [], editing: null, flag: null, loading: false, loadError: null, ctrl: null });
   if (id === null) Object.assign(thread, { draft: "", images: [], imageError: "" });
   caches.clear();
+}
+
+/** The Tools picker's list: the app's own, or a space's effective tools; a space that does not load offers none (the server would refuse them). */
+async function loadTools() {
+  const space = thread.spaceId;
+  try {
+    const b = await get("chat/tools", space ? { space } : {});
+    if (thread.spaceId === space) thread.toolList = b;
+  } catch {
+    if (thread.spaceId === space && space) thread.toolList = null;
+  }
+  notify();
 }
 
 /** @param {string} key */
@@ -90,6 +107,10 @@ async function refresh(chatId) {
     const b = await get(`chats/${encodeURIComponent(chatId)}`);
     if (thread.chatId !== chatId) return false;
     Object.assign(thread, { conversationId: b.chat.conversation_id, stored: b.messages, pending: null });
+    if ((b.chat.space_id ?? null) !== thread.spaceId) {
+      thread.spaceId = b.chat.space_id ?? null;
+      void loadTools();
+    }
     thread.leaf = leafFrom(b.messages, thread.leaf);
     thread.run = b.run ?? null;
     thread.tasks = Array.isArray(b.tasks) ? b.tasks : [];
@@ -141,7 +162,7 @@ async function run({ parentId, parts }) {
   thread.leaf = parentId;
   thread.pending = [...(parts ? [/** @type {Msg} */ ({ id: `live${++seq}`, role: "user", text: parts.map((p) => (p.type === "text" ? p.text : "")).join(""), images: parts.flatMap((p) => (p.type === "image" ? [p.data_url] : [])) })] : []), reply];
   const names = toolsFor({ search: thread.search, picked: thread.picked }).filter((n) => thread.toolList?.tools.some((x) => x.name === n));
-  const body = { chat_id: chatId, model: thread.model, parent_id: parentId, ...(parts ? { parts } : {}), ...(names.length ? { tools: names } : {}) };
+  const body = { chat_id: chatId, model: thread.model, parent_id: parentId, ...(parts ? { parts } : {}), ...(thread.spaceId ? { space_id: thread.spaceId } : {}), ...(names.length ? { tools: names } : {}) };
   const ctrl = (thread.ctrl = new AbortController());
   notify();
   try {
@@ -372,6 +393,23 @@ const flagForm = (f) => html`<form onSubmit=${(/** @type {Event} */ e) => { e.pr
   <p><button type="submit" class="btn btn-primary" disabled=${f.busy}>${t("chat.flagSave")}</button> <button type="button" class="btn btn-ghost" onClick=${() => { thread.flag = null; notify(); }}>${t("chat.cancel")}</button></p>
 </form>`;
 
+/** The Space picker beside the model's: a select until the chat has a message, then its name as text (a chat's space is fixed). Hidden when there is no space and the chat is in General. */
+function spaceControl() {
+  if (!thread.spaces?.length && !thread.spaceId) return null;
+  const name = thread.spaces?.find((s) => s.id === thread.spaceId)?.name ?? thread.spaceId ?? t("chat.space.general");
+  if (thread.stored.length || thread.pending) return html`<span class="muted" dir="auto">${t("chat.space")}: ${name}</span>`;
+  const pick = (/** @type {Event} */ e) => {
+    thread.spaceId = /** @type {HTMLSelectElement} */ (e.target).value || null;
+    thread.picked.clear();
+    void loadTools();
+    notify();
+  };
+  return html`<select class="select" dir="auto" aria-label=${t("chat.space")} value=${thread.spaceId ?? ""} onChange=${pick}>
+    <option value="">${t("chat.space.general")}</option>
+    ${(thread.spaces ?? []).map((s) => html`<option key=${s.id} value=${s.id}>${s.name}</option>`)}
+  </select>`;
+}
+
 /** @extends {Component<import("../app.js").PageProps, { v: number, draft: string, model: string, models: string[], app: import("../lib/chat/view.js").AppState | null, live: string }>} */
 export class Chat extends Component {
   /** @param {import("../app.js").PageProps} props */
@@ -493,7 +531,8 @@ export class Chat extends Component {
       );
     }
     get("app").then((app) => this.setState({ app }), () => {}); // no answer, no warning: the chat still works
-    get("chat/tools").then((b) => { thread.toolList = b; this.setState({ v: this.state.v + 1 }); }, () => {}); // no list, no Search and no picker
+    void loadTools(); // no list, no Search and no picker
+    get("spaces").then((b) => { thread.spaces = b.items.filter((/** @type {{ broken: string | null }} */ s) => !s.broken); notify(); }, () => {}); // no list, no space picker
     scrollTo(0, document.documentElement.scrollHeight);
     this.input?.focus();
   }
@@ -558,6 +597,7 @@ export class Chat extends Component {
                 <div class="tools-menu">${picker.map((x) => html`<label key=${x.name} title=${x.description}><input type="checkbox" checked=${thread.picked.has(x.name)} onChange=${() => { thread.picked.has(x.name) ? thread.picked.delete(x.name) : thread.picked.add(x.name); notify(); }} /> <span dir="ltr">${x.name}</span></label>`)}</div>
               </details>`
             : null}
+          ${spaceControl()}
           <select class="select" dir="ltr" aria-label=${t("chat.model")} value=${model} onChange=${this.onModel}>
             ${choices.map((m) => html`<option key=${m} value=${m}>${m}</option>`)}
           </select>

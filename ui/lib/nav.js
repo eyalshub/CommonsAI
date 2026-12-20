@@ -1,11 +1,12 @@
 // @ts-check
-// The icon rail's model (Signal): 7 groups that reach the 14 pages; a group with several pages shows them as tabs. Adding a page means an entry in a group here (and in PAGES in app.js).
+// The icon rail's model (Signal): 8 groups that reach the 15 pages; a group with several pages shows them as tabs. Adding a page means an entry in a group here (and in PAGES in app.js).
 import { link } from "./url.js";
 import { t } from "./i18n.js";
 
 /** Rail order, Settings last (it sits at the rail's foot). `label` is the full name (aria-label, tooltip), `short` the visible label when the rail is expanded; `icon` names an icon in ui/lib/icons.js. @type {{ id: string, label: string, short: string, icon: string, pages: string[] }[]} */
 export const GROUPS = [
   { id: "ask", label: "group.ask", short: "group.ask", icon: "ask", pages: ["chat"] },
+  { id: "spaces", label: "group.spaces", short: "group.spaces", icon: "spaces", pages: ["spaces"] },
   { id: "overview", label: "group.overview", short: "group.overview", icon: "overview", pages: ["overview", "inbox"] },
   { id: "memory", label: "group.memory", short: "group.memory", icon: "memory", pages: ["memories", "reflection"] },
   { id: "traffic", label: "group.traffic", short: "group.short.traffic", icon: "traffic", pages: ["conversations", "routing", "models", "tools"] },
@@ -15,7 +16,7 @@ export const GROUPS = [
 ];
 
 /** Page key → string-table key. @type {Record<string, string>} */
-export const PAGE_TITLES = Object.fromEntries(["chat", "overview", "inbox", "conversations", "memories", "reflection", "cost", "routing", "models", "errors", "tools", "compare", "annotations", "settings"].map((k) => [k, `page.${k}`]));
+export const PAGE_TITLES = Object.fromEntries(["chat", "spaces", "overview", "inbox", "conversations", "memories", "reflection", "cost", "routing", "models", "errors", "tools", "compare", "annotations", "settings"].map((k) => [k, `page.${k}`]));
 
 /** @typedef {{ count: number, tone: "accent" | "bad" | "warn", kind: "errors" | "review" | "alerts" }} Badge a number on a rail icon; `kind` names its meaning */
 

@@ -5,6 +5,7 @@ import { html } from "./view.js";
 /** Path data on a 24×24 grid, drawn as strokes in currentColor. */
 const PATHS = {
   ask: "M4 5h16v11H10l-6 4z",
+  spaces: "M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z",
   overview: "M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z",
   memory: "M4 18a2.5 2.5 0 1 0 5 0a2.5 2.5 0 1 0-5 0M15 18a2.5 2.5 0 1 0 5 0a2.5 2.5 0 1 0-5 0M9.5 6a2.5 2.5 0 1 0 5 0a2.5 2.5 0 1 0-5 0M10.8 8.2L7.7 15.8M13.2 8.2l3.1 7.6M9 18h6", // linked nodes
   traffic: "M4 8h14l-3-3M20 16H6l3 3",
