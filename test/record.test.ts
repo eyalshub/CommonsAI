@@ -63,6 +63,16 @@ test("schema creates the M1 and M2 tables", () => {
   openDb(":memory:"); // idempotent: `if not exists`
 });
 
+test("D4: a conversation keeps the client it was first recorded with; a later request naming another client does not rewrite it, a new conversation gets the new name", () => {
+  const { store } = setup();
+  store.write(record({ identity: { ...identity, client: "other" } }));
+  store.write(record({ identity: { ...identity, client: "openwebui" } }));
+  expect(store.conversation(identity.conversationId)!.client).toBe("other");
+  const fresh = { ...identity, conversationId: "cv_d4new000000000000000", sessionId: "sess-d4", client: "openwebui" };
+  store.write(record({ identity: fresh }));
+  expect(store.conversation(fresh.conversationId)!.client).toBe("openwebui");
+});
+
 test("write assigns seq per conversation and upserts the conversation row", () => {
   const { store } = setup();
   const a = store.write(record({ at: "2026-10-20T10:00:00.000Z" }));

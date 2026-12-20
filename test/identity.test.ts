@@ -101,6 +101,22 @@ test("project: header, then working directory in system text, then undefined", (
 
 const CHAT: Matched = { name: "librechat", profile: { token: "t", mode: "chat", project: "personal", side_models: [] } };
 const OWUI: Matched = { name: "openwebui", profile: { token: "t", mode: "chat", project: "personal", side_models: [], session_header: "x-openwebui-chat-id" } };
+test("D4 client when the user-agent does not say: the token-matched profile's name (openwebui, openclaw, hermes), else x-claude-code-session-id → claude_code, x-openwebui-chat-id → openwebui; the user-agent still wins", () => {
+  const AGENT = (name: string): Matched => ({ name, profile: { token: "t", mode: "agent", side_models: [] } });
+  // what each client sent, as recorded: Open WebUI its chat header on the openwebui profile; OpenClaw the project header on its profile; Hermes session-id on its profile
+  expect(identify({ "x-openwebui-chat-id": "c1" }, oa("hi"), "openai", OWUI).client).toBe("openwebui");
+  expect(identify({ "x-commons-project": "openclaw" }, oa("hi"), "openai", AGENT("openclaw")).client).toBe("openclaw");
+  expect(identify({ "session-id": "s1", "x-commons-project": "hermes" }, oa("hi"), "openai", AGENT("hermes")).client).toBe("hermes");
+  // no profile matched (require_token off): the headers only one client sends
+  expect(identify({ "x-openwebui-chat-id": "c1" }, oa("hi"), "openai").client).toBe("openwebui");
+  expect(identify({ "x-claude-code-session-id": "s2" }, {}, "anthropic").client).toBe("claude_code");
+  // the user-agent beats the profile and the headers; "commons" stays Commons's own label, never a profile's
+  const cc = identify({ "user-agent": "claude-cli/2.1.0", "x-openwebui-chat-id": "c1" }, {}, "anthropic", AGENT("openclaw"));
+  expect([cc.client, cc.clientVersion]).toEqual(["claude_code", "2.1.0"]);
+  expect(identify({}, oa("hi"), "openai", AGENT("commons")).client).toBe("other");
+  expect(identify({ "session-id": "s1" }, oa("hi"), "openai").client).toBe("other"); // session-id alone is any client's
+});
+
 const oa = (...texts: string[]) => ({ model: "m", messages: texts.map((t, i) => ({ role: i % 2 ? "assistant" : "user", content: t })) });
 
 test("chat identity: two chats with different first messages are two conversations; the same chat's later requests stay in one", () => {
@@ -113,8 +129,8 @@ test("chat identity: two chats with different first messages are two conversatio
   expect(b.conversationId).not.toBe(a1.conversationId);
   // without a profile both chats are one conversation (the M1 key over system and tools)
   expect(identify({}, oa("plan a trip"), "openai").conversationId).toBe(identify({}, oa("name a cat"), "openai").conversationId);
-  // an agent profile: unchanged
-  expect(identify({}, oa("plan a trip"), "openai", { name: "cc", profile: { token: "t", mode: "agent", side_models: [] } })).toEqual(identify({}, oa("plan a trip"), "openai"));
+  // an agent profile: unchanged but for the client, which is the profile's name (D4)
+  expect(identify({}, oa("plan a trip"), "openai", { name: "cc", profile: { token: "t", mode: "agent", side_models: [] } })).toEqual({ ...identify({}, oa("plan a trip"), "openai"), client: "cc" });
   // LibreChat's per-user id in metadata.user_id (Anthropic) or user (OpenAI) is not a session id: chats stay apart
   const meta = (text: string) => ({ model: "m", metadata: { user_id: "000000000000000000000001" }, user: "000000000000000000000001", messages: [{ role: "user", content: [{ type: "text", text }] }] });
   const [x, y] = [identify({}, meta("plan a trip"), "anthropic", CHAT), identify({}, meta("name a cat"), "anthropic", CHAT)];

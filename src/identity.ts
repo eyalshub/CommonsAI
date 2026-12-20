@@ -3,7 +3,8 @@ import type { Format } from "./catalog.ts";
 import type { Matched } from "./profiles.ts";
 import { personText } from "./turns.ts";
 
-export type ClientName = "claude_code" | "codex" | "other" | "commons"; // commons: own calls (M2)
+// commons: own calls (M2); any other string is the name of the token-matched `clients:` profile (D4: openwebui, openclaw, hermes, app, eval, …)
+export type ClientName = "claude_code" | "codex" | "other" | "commons" | (string & {});
 export type Identity = {
   conversationId: string; // "cv_" + first 22 base64url chars of sha256(sessionId ?? conversationKey)
   conversationKey: string; // hex sha256
@@ -76,6 +77,19 @@ function sessionOf(userId: string): string | undefined {
   return /session_([0-9a-f-]{36})/i.exec(userId)?.[1];
 }
 
+/**
+ * D4: the user-agent names Claude Code and Codex; else the token-matched profile's name (no client sends a user-agent of its own that Commons
+ * records, but each authenticates with its own profile token); else a header only one client sends. "commons" stays the own-call label.
+ */
+function clientOf(ua: string | undefined, headers: Headers, profile: Matched | null | undefined): ClientName {
+  if (ua === "claude-cli") return "claude_code";
+  if (ua === "codex_exec") return "codex";
+  if (header(headers, "x-claude-code-session-id")) return "claude_code";
+  if (profile && profile.name !== "commons") return profile.name;
+  if (header(headers, "x-openwebui-chat-id")) return "openwebui";
+  return "other";
+}
+
 export function identify(headers: Headers, body: Record<string, unknown>, format: Format, profile?: Matched | null): Identity {
   const system =
     format === "openai"
@@ -91,7 +105,7 @@ export function identify(headers: Headers, body: Record<string, unknown>, format
   const ua = /\b(claude-cli|codex_exec)\/([\w.+-]+)/.exec(String(headers["user-agent"] ?? ""));
   const cwd = /(?:Primary )?[Ww]orking directory: (.+)/.exec(textOf(system))?.[1];
   const project = named ?? cwd?.trim().split(/[\\/]/).filter(Boolean).at(-1);
-  const client: ClientName = ua?.[1] === "claude-cli" ? "claude_code" : ua?.[1] === "codex_exec" ? "codex" : "other";
+  const client = clientOf(ua?.[1], headers, profile);
   if (profile?.profile.mode === "chat") {
     // a chat UI: its per-chat header, else the base headers, else the first person text; never metadata.user_id (LibreChat's user id)
     const { session_header: chatHeader, project: own } = profile.profile;
