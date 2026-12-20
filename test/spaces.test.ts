@@ -1,8 +1,8 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, test } from "vitest";
-import { isSpaceProject, listSpaces, loadSpace, parseAgentFile, parseSpaceYaml, spaceProject } from "../src/spaces.ts";
+import { deleteSkill, isSpaceProject, listSkills, listSpaces, loadSpace, parseAgentFile, parseSkillFile, parseSpaceYaml, readSkill, spaceProject } from "../src/spaces.ts";
 
 const dirs: string[] = [];
 const tmp = () => {
@@ -162,4 +162,78 @@ test("effectiveTools = space tools ∩ lead tools ∩ granted, in space order", 
   } as unknown as Extract<Space, { def: unknown }>;
   expect(effectiveTools(space, ["create_tasks", "fetch_url"])).toEqual(["create_tasks"]);
   expect(effectiveTools(space, [])).toEqual([]);
+});
+
+// ---- skills ----
+
+const SKILL = (name: string, desc = "Use when cooking pasta", body = "Boil water.\n") => `---\nname: ${name}\ndescription: ${desc}\n---\n${body}`;
+function addSkill(root: string, id: string, name: string, text: string) {
+  mkdirSync(join(root, id, "skills", name), { recursive: true });
+  writeFileSync(join(root, id, "skills", name, "SKILL.md"), text);
+}
+
+test("parseSkillFile reads name, description, body and rejects bad ones", () => {
+  expect(parseSkillFile(SKILL("cook-pasta"), "cook-pasta")).toEqual({ name: "cook-pasta", description: "Use when cooking pasta", body: "Boil water.\n" });
+  expect(() => parseSkillFile(SKILL("a"), "b")).toThrow("name: must match the folder");
+  expect(() => parseSkillFile(SKILL("a", "x".repeat(1025)), "a")).toThrow("description");
+  expect(() => parseSkillFile("---\nname: a\ndescription: \"\"\n---\nx", "a")).toThrow("description");
+  expect(() => parseSkillFile(SKILL("a", "d", "l\n".repeat(501)), "a")).toThrow("body: at most 500 lines");
+});
+
+test("listSkills: good, broken and ignored files; missing skills/ is empty", () => {
+  const root = tmp();
+  makeSpace(root, "cook");
+  expect(listSkills(root, "cook")).toEqual({ skills: [], broken: [], ignored: [] });
+  addSkill(root, "cook", "good", SKILL("good"));
+  mkdirSync(join(root, "cook", "skills", "good", "references"), { recursive: true });
+  writeFileSync(join(root, "cook", "skills", "good", "references", "b.md"), "B");
+  writeFileSync(join(root, "cook", "skills", "good", "references", "a.md"), "A");
+  mkdirSync(join(root, "cook", "skills", "good", "scripts"), { recursive: true });
+  writeFileSync(join(root, "cook", "skills", "good", "scripts", "run.sh"), "echo");
+  writeFileSync(join(root, "cook", "skills", "good", "notes.txt"), "n");
+  addSkill(root, "cook", "bad", "---\nname: [\n---\nx");
+  const r = listSkills(root, "cook");
+  expect(r.skills).toEqual([{ name: "good", description: "Use when cooking pasta", body: "Boil water.\n", references: ["a", "b"] }]);
+  expect(r.broken).toEqual([{ name: "bad", reason: expect.stringContaining("YAML") }]);
+  expect(r.ignored.sort()).toEqual(["skills/good/notes.txt", "skills/good/scripts/run.sh"]);
+});
+
+test("readSkill returns body or reference; missing or broken is 404", () => {
+  const root = tmp();
+  makeSpace(root, "cook");
+  addSkill(root, "cook", "good", SKILL("good"));
+  mkdirSync(join(root, "cook", "skills", "good", "references"));
+  writeFileSync(join(root, "cook", "skills", "good", "references", "r.md"), "REF");
+  addSkill(root, "cook", "bad", SKILL("other"));
+  expect(readSkill(root, "cook", "good")).toBe("Boil water.\n");
+  expect(readSkill(root, "cook", "good", "r")).toBe("REF");
+  for (const args of [["nope"], ["good", "nope"], ["bad"]] as [string, string?][]) {
+    expect(() => readSkill(root, "cook", ...args)).toThrow(expect.objectContaining({ status: 404 }));
+  }
+});
+
+test("skill save paths: tricks are 400, new folder created once", () => {
+  const root = tmp();
+  makeSpace(root, "cook");
+  for (const p of ["skills/../space.yaml", "skills/a/../../x", "skills/a/references/../SKILL.md", "skills/a/run.sh", "skills/A/SKILL.md"]) {
+    expect(() => writeSpaceFile(root, "cook", p, SKILL("a"), null), p).toThrow(expect.objectContaining({ status: 400 }));
+  }
+  expect(existsSync(join(root, "cook", "skills"))).toBe(false);
+  const st = writeSpaceFile(root, "cook", "skills/cook-pasta/SKILL.md", SKILL("cook-pasta"), null);
+  expect(st.hash).toBeTruthy();
+  expect(() => writeSpaceFile(root, "cook", "skills/cook-pasta/SKILL.md", SKILL("cook-pasta"), null)).toThrow(expect.objectContaining({ status: 409 }));
+  expect(() => writeSpaceFile(root, "cook", "skills/cook-pasta/SKILL.md", SKILL("other"), st)).toThrow(expect.objectContaining({ status: 400 }));
+  writeSpaceFile(root, "cook", "skills/cook-pasta/references/tips.md", "tips", null);
+  expect(listSkills(root, "cook").skills[0].references).toEqual(["tips"]);
+});
+
+test("deleteSkill moves the folder to .trash", () => {
+  const root = tmp();
+  makeSpace(root, "cook");
+  addSkill(root, "cook", "good", SKILL("good"));
+  deleteSkill(root, "cook", "good");
+  expect(listSkills(root, "cook").skills).toEqual([]);
+  expect(readdirSync(join(root, "cook", ".trash"))[0]).toMatch(/-good$/);
+  expect(() => deleteSkill(root, "cook", "good")).toThrow(expect.objectContaining({ status: 404 }));
+  expect(readFileSync(join(root, "cook", ".trash", readdirSync(join(root, "cook", ".trash"))[0], "SKILL.md"), "utf8")).toContain("name: good");
 });

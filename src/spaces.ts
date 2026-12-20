@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { parse as parseYaml, stringify as stringifyYaml } from "yaml";
 import { z } from "zod";
@@ -57,19 +57,37 @@ const SpaceSchema = z.object({
 
 const why = (e: z.ZodError) => e.issues.map((i) => (i.path.length ? `${i.path.join(".")}: ${i.message}` : i.message)).join("; ");
 
-export function parseAgentFile(text: string): AgentFile {
+function splitFrontmatter(text: string): { fm: unknown; body: string } {
   const m = /^---\r?\n([\s\S]*?)\r?\n---\r?\n?([\s\S]*)$/.exec(text);
   if (!m) throw new Error("no frontmatter: the file must start with a --- block");
-  let fm: unknown;
   try {
-    fm = parseYaml(m[1]);
+    return { fm: parseYaml(m[1]), body: m[2] };
   } catch (e) {
     throw new Error(`frontmatter is not valid YAML: ${(e as Error).message}`);
   }
+}
+
+export function parseAgentFile(text: string): AgentFile {
+  const { fm, body } = splitFrontmatter(text);
   const r = AgentSchema.safeParse(fm ?? {});
   if (!r.success) throw new Error(why(r.error));
   const { name, description, model, tools, skills, max_turns } = r.data;
-  return { name, description, model, tools, skills, max_turns, prompt: m[2] };
+  return { name, description, model, tools, skills, max_turns, prompt: body };
+}
+
+export const SKILL_LINES_MAX = 500;
+export const SKILLS_MAX = 20;
+const REFERENCE_CHARS_MAX = 200_000;
+export type SkillFile = { name: string; description: string; body: string; references: string[] };
+const SkillSchema = z.object({ name: z.string(), description: z.string().min(1).max(1024) }).passthrough();
+
+export function parseSkillFile(text: string, folder: string): Omit<SkillFile, "references"> {
+  const { fm, body } = splitFrontmatter(text);
+  const r = SkillSchema.safeParse(fm ?? {});
+  if (!r.success) throw new Error(why(r.error));
+  if (r.data.name !== folder) throw new Error("name: must match the folder");
+  if (body.replace(/\r?\n$/, "").split("\n").length > SKILL_LINES_MAX) throw new Error(`body: at most ${SKILL_LINES_MAX} lines`);
+  return { name: r.data.name, description: r.data.description, body };
 }
 
 export function parseSpaceYaml(text: string, id: string): SpaceDef {
@@ -182,12 +200,13 @@ export function createSpace(root: string, p: { id: string; name: string; descrip
 
 export type FileStamp = { mtime: number; hash: string };
 const AGENT_PATH = /^agents\/([a-z0-9][a-z0-9-]{0,39})\.md$/;
+const SKILL_PATH = /^skills\/([a-z0-9][a-z0-9-]{0,39})\/(SKILL\.md|references\/[a-z0-9][a-z0-9-]{0,39}\.md)$/;
 const hashOf = (text: string) => createHash("sha256").update(text).digest("hex");
 
-/** Only `space.yaml` and `agents/<name>.md` inside an existing space folder; anything else is 400. */
+/** Only `space.yaml`, `agents/<name>.md` and skill files inside an existing space folder; anything else is 400. */
 function target(root: string, id: string, path: string): string {
   if (!SPACE_ID.test(id)) throw new SpaceError(400, "id: invalid");
-  if (path !== "space.yaml" && !AGENT_PATH.test(path)) throw new SpaceError(400, "path: expected space.yaml or agents/<name>.md");
+  if (path !== "space.yaml" && !AGENT_PATH.test(path) && !SKILL_PATH.test(path)) throw new SpaceError(400, "path: expected space.yaml, agents/<name>.md or skills/<name>/SKILL.md");
   return join(root, id, path);
 }
 const stampOf = (file: string, text: string): FileStamp => ({ mtime: statSync(file).mtimeMs, hash: hashOf(text) });
@@ -209,7 +228,10 @@ export function writeSpaceFile(root: string, id: string, path: string, text: str
   if (!existsSync(join(root, id))) throw new SpaceError(404, "space.not_found");
   try {
     if (path === "space.yaml") parseSpaceYaml(text, id);
-    else parseAgentFile(text);
+    else if (path.startsWith("skills/")) {
+      if (path.endsWith("/SKILL.md")) parseSkillFile(text, path.split("/")[1]);
+      else if (text.length > REFERENCE_CHARS_MAX) throw new Error(`reference: at most ${REFERENCE_CHARS_MAX} characters`);
+    } else parseAgentFile(text);
   } catch (e) {
     throw new SpaceError(400, (e as Error).message);
   }
@@ -220,10 +242,62 @@ export function writeSpaceFile(root: string, id: string, path: string, text: str
     /* no such file */
   }
   if (expect === null ? now !== null : now === null || now.mtime !== expect.mtime || now.hash !== expect.hash) throw new SpaceError(409, "space.file_changed");
-  mkdirSync(join(root, id, "agents"), { recursive: true });
+  mkdirSync(dirname(file), { recursive: true });
   writeFileSync(`${file}.tmp`, text);
   renameSync(`${file}.tmp`, file);
   return stampOf(file, text);
+}
+
+// ---- skills ----
+
+const walk = (dir: string): string[] =>
+  readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(join(dir, e.name)) : [join(dir, e.name)]));
+
+/** One broken skill never hides the others; only SKILL.md and references/*.md are used, the rest is listed as ignored. */
+export function listSkills(root: string, id: string): { skills: SkillFile[]; broken: { name: string; reason: string }[]; ignored: string[] } {
+  const out: ReturnType<typeof listSkills> = { skills: [], broken: [], ignored: [] };
+  if (!SPACE_ID.test(id)) return out;
+  const base = join(root, id, "skills");
+  let names: string[];
+  try {
+    names = readdirSync(base, { withFileTypes: true }).filter((e) => e.isDirectory() && NAME.test(e.name)).map((e) => e.name).sort();
+  } catch {
+    return out;
+  }
+  for (const name of names) {
+    const dir = join(base, name);
+    for (const f of walk(dir)) {
+      const rel = f.slice(dir.length + 1).replaceAll("\\", "/");
+      if (rel !== "SKILL.md" && !/^references\/[^/]+\.md$/.test(rel)) out.ignored.push(`skills/${name}/${rel}`);
+    }
+    try {
+      const p = parseSkillFile(readFileSync(join(dir, "SKILL.md"), "utf8"), name);
+      let refs: string[] = [];
+      try {
+        refs = readdirSync(join(dir, "references")).filter((n) => n.endsWith(".md")).map((n) => n.slice(0, -3)).sort();
+      } catch {
+        /* no references */
+      }
+      out.skills.push({ ...p, references: refs });
+    } catch (e) {
+      out.broken.push({ name, reason: (e as NodeJS.ErrnoException).code === "ENOENT" ? "SKILL.md is missing" : (e as Error).message });
+    }
+  }
+  return out;
+}
+
+/** The body, or a reference's text. A missing, unknown or broken skill is a 404. */
+export function readSkill(root: string, id: string, name: string, ref?: string): string {
+  const skill = listSkills(root, id).skills.find((s) => s.name === name);
+  if (!skill || (ref !== undefined && !skill.references.includes(ref))) throw new SpaceError(404, "skill.not_found");
+  return ref === undefined ? skill.body : readFileSync(join(root, id, "skills", name, "references", `${ref}.md`), "utf8");
+}
+
+export function deleteSkill(root: string, id: string, name: string): void {
+  if (!SPACE_ID.test(id) || !NAME.test(name) || !existsSync(join(root, id, "skills", name))) throw new SpaceError(404, "skill.not_found");
+  const trash = join(root, id, ".trash");
+  mkdirSync(trash, { recursive: true });
+  renameSync(join(root, id, "skills", name), join(trash, `${new Date().toISOString().replace(/[:.]/g, "-")}-${name}`));
 }
 
 // ---- tool grants (a table, never a file) ----
