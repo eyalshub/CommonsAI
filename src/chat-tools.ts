@@ -236,8 +236,8 @@ const reachable = async (url: string): Promise<boolean> => {
   }
 };
 
-/** GET /chat/tools: the picker's list and whether SearXNG and the extract service answer (probed at most every 10 s; both false while tools.web is off). */
-export async function toolsState(deps: ChatToolDeps): Promise<{ tools: { name: string; description: string; group: "search" | "tools" }[]; web: { searxng: boolean; extract: boolean } }> {
+/** GET /chat/tools: the picker's list (`only` = a space's effective tools: nothing else is offered) and whether SearXNG and the extract service answer (probed at most every 10 s; both false while tools.web is off). */
+export async function toolsState(deps: ChatToolDeps, only?: string[]): Promise<{ tools: { name: string; description: string; group: "search" | "tools" }[]; web: { searxng: boolean; extract: boolean } }> {
   const web = deps.config.tools.web;
   let state = { searxng: false, extract: false };
   if (web?.enabled) {
@@ -245,5 +245,5 @@ export async function toolsState(deps: ChatToolDeps): Promise<{ tools: { name: s
     if (!probed || probed.key !== key || Date.now() - probed.at > PROBE_MS) probed = { key, at: Date.now(), web: { searxng: await reachable(web.searxng_url), extract: await reachable(web.extract_url) } };
     state = probed.web;
   }
-  return { tools: chatTools(deps).map(({ name, description, group }) => ({ name, description, group })), web: state };
+  return { tools: chatTools(deps).filter((t) => !only || only.includes(t.name)).map(({ name, description, group }) => ({ name, description, group })), web: state };
 }

@@ -11,7 +11,8 @@ import { MemoryConflictError, UNASSIGNED, type MemoryRow } from "../memory/store
 import { maintain, reflectNow } from "../memory/worker.ts";
 import { ChatStore } from "../chats.ts";
 import { asks } from "./ask.ts";
-import { ApiError, parse, PREVIEW, previewParts, type Route } from "./api.ts";
+import { ApiError, parse, PREVIEW, previewParts, spaceCall, spaceView, type Route } from "./api.ts";
+import { createSpace, loadSpace, SPACE_ID, SpaceGrants, spacesRoot, writeSpaceFile } from "../spaces.ts";
 import type { DashboardDeps } from "./http.ts";
 import { contextDeps, embedder, embedParts, judgeOf, logOf, ownCalls, spendRefusal, todayOf, tokens, type Part } from "./own.ts";
 import * as q from "./queries.ts";
@@ -276,6 +277,26 @@ export function writeRoutes(deps: DashboardDeps): Route[] {
     post("/chats/:id/delete", ({ id: chatId }) => {
       if (!chats().remove(chatId!, new Date().toISOString())) throw new ApiError(404, `chat ${chatId} not found`);
       return { deleted: true };
+    }),
+    // Agent Spaces Stage 1: create from a template, save one file (optimistic), approve or revoke a tool
+    post("/spaces", (_, __, body) => {
+      const p = parse(z.object({ id: z.string().regex(SPACE_ID), name: z.string().trim().min(1).max(80), description: z.string().max(500), template: z.string().min(1).max(40) }).strict(), body);
+      return spaceView(deps, spaceCall(() => createSpace(spacesRoot(config), p)));
+    }),
+    post("/spaces/:id/file", ({ id }, __, body) => {
+      const p = parse(z.object({ path: z.string().min(1).max(100), text: z.string().max(200_000), expect: z.object({ mtime: z.number(), hash: z.string().max(64) }).strict().nullable() }).strict(), body);
+      return spaceCall(() => writeSpaceFile(spacesRoot(config), id!, p.path, p.text, p.expect));
+    }),
+    post("/spaces/:id/grants", ({ id }, __, body) => {
+      const p = parse(z.object({ tool: z.string().min(1).max(40), granted: z.boolean() }).strict(), body);
+      const space = SPACE_ID.test(id!) ? loadSpace(spacesRoot(config), id!) : null;
+      if (!space) throw new ApiError(404, `space ${id} not found`);
+      if ("broken" in space) throw new ApiError(409, "space.broken");
+      if (!space.def.tools.some((t) => t === p.tool && space.lead.tools.includes(t))) throw new ApiError(400, `tool: ${p.tool} is not requested by this space`);
+      const g = new SpaceGrants(db);
+      if (p.granted) g.grant(space.id, p.tool, new Date().toISOString());
+      else g.revoke(space.id, p.tool);
+      return { granted: g.granted(space.id) };
     }),
     // ask_user: the page answers the question the open reply is waiting on (Commons App parity 1, Task 4)
     post("/chat/answer", (_, __, body) => {

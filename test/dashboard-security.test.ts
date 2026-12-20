@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { ApiError, readRoutes } from "../src/dashboard/api.ts";
+import { createSpace, spacesRoot } from "../src/spaces.ts";
 import { writeRoutes } from "../src/dashboard/actions.ts";
 import { defaultConfigText, loadConfig } from "../src/config.ts";
 import type { DashboardDeps } from "../src/dashboard/http.ts";
@@ -146,6 +147,27 @@ test("POST chat/answer: no session 401, another Origin 403, non-JSON or an extra
   expect((await call(c.port, path, { method: "POST", headers: { ...json, cookie, origin }, body })).status).toBe(404);
 });
 
+test("POST spaces, spaces/:id/file, spaces/:id/grants: no session 401, another Origin 403, non-JSON 403, bad JSON or an extra field 400", async () => {
+  const c = await start();
+  const cookie = await login(c);
+  const origin = `http://127.0.0.1:${c.port}`;
+  const json = { "content-type": "application/json" };
+  const cases: [string, unknown][] = [
+    ["/spaces", { id: "cook", name: "n", description: "", template: "blank" }],
+    ["/spaces/cook/file", { path: "space.yaml", text: "x", expect: null }],
+    ["/spaces/cook/grants", { tool: "search_web", granted: true }],
+  ];
+  for (const [p, b] of cases) {
+    const path = `/_commons/api/v1${p}`;
+    const body = JSON.stringify(b);
+    expect((await call(c.port, path, { method: "POST", headers: { ...json, origin }, body })).status, p).toBe(401);
+    expect((await call(c.port, path, { method: "POST", headers: { ...json, cookie, origin: "http://evil.example" }, body })).status, p).toBe(403);
+    expect((await call(c.port, path, { method: "POST", headers: { cookie, origin }, body })).status, p).toBe(403);
+    expect((await call(c.port, path, { method: "POST", headers: { ...json, cookie, origin }, body: "not json" })).status, p).toBe(400);
+    expect((await call(c.port, path, { method: "POST", headers: { ...json, cookie, origin }, body: JSON.stringify({ ...(b as object), extra: 1 }) })).status, p).toBe(400);
+  }
+});
+
 test("the sessions file never holds the raw cookie value", async () => {
   const c = await start();
   const cookie = await login(c);
@@ -170,12 +192,13 @@ test("POST without application/json or with another Origin → 403; GET routes n
   const before = counts(c.db);
   const ids: Record<string, string> = {
     "/conversations/:id": "cv_seed_1", "/requests/:id": "rq_seed_5", "/requests/:id/forwarded": "rq_seed_5", "/memories/:id": "mem_seed_1", "/reflection/runs/:id": "ref_seed_0",
-    "/compare/groups/:id": "cg_seed_0", "/eval/runs/:id": "ev_run_seed", "/baselines/:name": withBaseline(c), "/chats/:id": "chat-seed1",
+    "/compare/groups/:id": "cg_seed_0", "/eval/runs/:id": "ev_run_seed", "/baselines/:name": withBaseline(c), "/chats/:id": "chat-seed1", "/spaces/:id": "cook", "/spaces/:id/file": "cook",
   };
+  createSpace(spacesRoot(c.config), { id: "cook", name: "Cooking", description: "", template: "blank" });
   const gets = readRoutes({} as never).filter((r) => r.method === "GET");
   expect(gets.length).toBeGreaterThan(15);
   for (const r of gets) {
-    const query = r.path === "/memories/preview" ? "?q=deploy" : ""; // keyword search: no embedder configured, so no own call is recorded
+    const query = r.path === "/memories/preview" ? "?q=deploy" : r.path === "/spaces/:id/file" ? "?path=space.yaml" : ""; // keyword search: no embedder configured, so no own call is recorded
     const res = await call(c.port, `/_commons/api/v1${r.path.replace(/:id|:name/, ids[r.path] ?? "")}${query}`, { headers: { cookie } });
     expect(res.status, r.path).toBe(200);
   }

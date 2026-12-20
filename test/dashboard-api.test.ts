@@ -15,6 +15,7 @@ import { rebuildRequests, type FixtureLine } from "./helpers/replay.ts";
 import { capture, planViolations } from "./helpers/plans.ts";
 import { seed } from "./helpers/seed.ts";
 import { readRoutes } from "../src/dashboard/api.ts";
+import { createSpace, spacesRoot } from "../src/spaces.ts";
 import { recordJudgment } from "../src/router.ts";
 import { JEV_PROMPT_VERSION } from "../src/jev.ts";
 import { buildBaseline, writeBaseline } from "../src/baseline.ts";
@@ -380,14 +381,15 @@ test("every metric and list query plan uses an index and no body column (small s
   const ids: Record<string, string> = {
     "/baselines/:name": withBaseline(c),
     "/conversations/:id": "cv_seed_1", "/memories/:id": "mem_seed_1", "/reflection/runs/:id": "ref_seed_0", "/compare/groups/:id": "cg_seed_0", "/eval/runs/:id": "ev_run_seed",
-    "/chats/:id": "chat-seed1",
+    "/chats/:id": "chat-seed1", "/spaces/:id": "cook", "/spaces/:id/file": "cook",
   };
+  createSpace(spacesRoot(c.config), { id: "cook", name: "Cooking", description: "", template: "blank" });
   chatStore(c.db).ensure("chat-seed1", "cv_seed_1", "m", "2026-12-14T10:00:00.000Z");
   // every GET route but the three that read bodies by design (requests/:id, its rebuilt body, the export's delta), and every metric
   const gets = readRoutes({} as never).filter((r) => r.method === "GET" && !r.path.startsWith("/requests/") && !r.path.startsWith("/annotations/export"));
   const sqls = await capture(c.db, async () => {
     for (const r of gets) {
-      const path = `${r.path.replace(/:id|:name/, ids[r.path] ?? "")}${r.path === "/memories/preview" ? "?q=memory" : r.path === "/settings" ? "?sizes=1" : ""}`;
+      const path = `${r.path.replace(/:id|:name/, ids[r.path] ?? "")}${r.path === "/memories/preview" ? "?q=memory" : r.path === "/settings" ? "?sizes=1" : r.path === "/spaces/:id/file" ? "?path=space.yaml" : ""}`;
       expect((await c.api(path)).status, path).toBe(200);
     }
     for (const f of Object.values(METRICS)) f(c.db, { from: "2026-01-01", to: "2026-12-31", tz: "UTC" });

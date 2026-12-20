@@ -1,5 +1,5 @@
 import { test, expect, afterEach } from "vitest";
-import { mkdtempSync, readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { request } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -40,11 +40,11 @@ function workerFor(db: DatabaseSync, reply: () => string, judge: Judge = async (
 }
 
 /** Commons with the dashboard and a session; `post` sends JSON from the dashboard's origin, `get` reads. */
-async function start(opts: { memory?: MemoryInput[]; reply?: () => string; judge?: Judge } = {}) {
+async function start(opts: { memory?: MemoryInput[]; reply?: () => string; judge?: Judge; web?: object } = {}) {
   const db = openDb(":memory:");
   // every call answered 200 (the fixture's 529 lines would fail whichever action's call lands on them)
   const c = await startCommons(fixture.map((l) => ({ ...l, response: { ...l.response, status: 200 } })), {
-    db, uiDir: mkdtempSync(join(tmpdir(), "commons-ui-")), memory: { enabled: true, seed: opts.memory ?? [] }, worker: workerFor(db, opts.reply ?? (() => REFLECTED), opts.judge),
+    db, uiDir: mkdtempSync(join(tmpdir(), "commons-ui-")), ...(opts.web ? { web: opts.web } : {}), memory: { enabled: true, seed: opts.memory ?? [] }, worker: workerFor(db, opts.reply ?? (() => REFLECTED), opts.judge),
   });
   open.push(c);
   const raw = (method: string, path: string, headers: Record<string, string>, body?: string) =>
@@ -522,4 +522,40 @@ test("POST chats/:id/rename and delete", async () => {
   expect(s.open("chat-0001")).toBeUndefined();
   expect((await c.post("/chats/chat-0001/delete")).status).toBe(404);
   expect((await c.post("/chats/chat-0001/rename", { title: "back" })).status).toBe(404);
+});
+
+test("spaces API: create, list, get, grants, file round trip, stale save, tools filter, broken space", async () => {
+  const c = await start({ web: {} });
+  const mk = { id: "cook", name: "Cooking", description: "d", template: "blank" };
+  expect((await c.get("/spaces/templates")).body.items.map((t: Obj) => t.id)).toContain("blank");
+  expect((await c.post("/spaces", mk)).body).toMatchObject({ id: "cook", name: "Cooking", broken: null, lead: "lead", granted: [], effective: [], requested_tools: ["search_web", "fetch_url"] });
+  expect((await c.post("/spaces", mk)).status).toBe(409);
+  expect((await c.post("/spaces", { ...mk, id: "Bad" })).status).toBe(400);
+  expect((await c.post("/spaces", { ...mk, extra: 1 })).status).toBe(400);
+  expect((await c.get("/spaces")).body.items).toEqual([{ id: "cook", name: "Cooking", description: "d", broken: null }]);
+  expect((await c.get("/spaces/nope")).status).toBe(404);
+  // grants: only what the space asks for
+  expect((await c.post("/spaces/cook/grants", { tool: "create_tasks", granted: true })).status).toBe(400);
+  expect((await c.post("/spaces/cook/grants", { tool: "search_web", granted: true })).body).toEqual({ granted: ["search_web"] });
+  expect((await c.get("/spaces/cook")).body).toMatchObject({ granted: ["search_web"], effective: ["search_web"], files: ["space.yaml", "agents/lead.md"] });
+  expect((await c.get("/chat/tools?space=cook")).body.tools.map((t: Obj) => t.name)).toEqual(["search_web"]);
+  expect((await c.get("/chat/tools?space=nope")).status).toBe(404);
+  // the lead stops asking for search_web: granted but no longer effective
+  const lead = (await c.get("/spaces/cook/file?path=agents/lead.md")).body;
+  const saved = await c.post("/spaces/cook/file", { path: "agents/lead.md", text: lead.text.replace("tools: [search_web, fetch_url]", "tools: [fetch_url]"), expect: { mtime: lead.mtime, hash: lead.hash } });
+  expect(saved.status).toBe(200);
+  expect((await c.get("/spaces/cook")).body).toMatchObject({ granted: ["search_web"], effective: [] });
+  expect((await c.get("/chat/tools?space=cook")).body.tools).toEqual([]);
+  // a stale stamp is 409; a text that does not parse is 400
+  expect((await c.post("/spaces/cook/file", { path: "agents/lead.md", text: lead.text, expect: { mtime: lead.mtime, hash: lead.hash } })).body).toMatchObject({ error: expect.stringContaining("space.file_changed") });
+  expect((await c.post("/spaces/cook/file", { path: "../x", text: "x", expect: null })).status).toBe(400);
+  const yaml = (await c.get("/spaces/cook/file?path=space.yaml")).body;
+  expect((await c.post("/spaces/cook/file", { path: "space.yaml", text: yaml.text, expect: null })).status).toBe(409); // null is for files that do not exist yet
+  expect((await c.post("/spaces/cook/file", { path: "space.yaml", text: "id: [", expect: { mtime: yaml.mtime, hash: yaml.hash } })).status).toBe(400);
+  // a hand edit that breaks the space
+  writeFileSync(join(c.config.data_dir, "spaces", "cook", "space.yaml"), "id: [");
+  expect((await c.get("/spaces")).body.items[0]).toMatchObject({ id: "cook", broken: expect.stringContaining("space.yaml") });
+  expect((await c.get("/spaces/cook")).body).toMatchObject({ broken: expect.stringContaining("space.yaml"), files: ["space.yaml", "agents/lead.md"], effective: [] });
+  expect((await c.get("/chat/tools?space=cook")).status).toBe(409);
+  expect((await c.post("/spaces/cook/grants", { tool: "search_web", granted: false })).status).toBe(409);
 });

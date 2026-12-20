@@ -17,6 +17,8 @@ import { appProfileState } from "../profiles.ts";
 import { setupNeeded } from "../config.ts";
 import { ChatStore } from "../chats.ts";
 import { toolsState } from "../chat-tools.ts";
+import { effectiveTools, listSpaces, listTemplates, loadSpace, readSpaceFile, SPACE_ID, SpaceError, SpaceGrants, spacesRoot, type Space } from "../spaces.ts";
+import { readdirSync } from "node:fs";
 
 export type Route = { method: "GET" | "POST"; path: string /* "/conversations/:id" */; handle(params: Record<string, string>, query: URLSearchParams, body: unknown): unknown };
 
@@ -78,6 +80,43 @@ export function parse<T extends z.ZodTypeAny>(schema: T, input: URLSearchParams 
     throw new ApiError(400, `${issue.path.join(".") || (query ? "query" : "body")}: ${issue.message}`);
   }
   return r.data;
+}
+/** A SpaceError is an ApiError with the same status; its message is the code or the reason. */
+export function spaceCall<T>(fn: () => T): T {
+  try {
+    return fn();
+  } catch (e) {
+    if (e instanceof SpaceError) throw new ApiError(e.status, e.message);
+    throw e;
+  }
+}
+const spaceFiles = (root: string, id: string): string[] => {
+  let agents: string[] = [];
+  try {
+    agents = readdirSync(`${root}/${id}/agents`).filter((f) => /^[a-z0-9][a-z0-9-]{0,39}\.md$/.test(f)).sort().map((f) => `agents/${f}`);
+  } catch {
+    /* no agents folder */
+  }
+  return ["space.yaml", ...agents];
+};
+/** `GET /spaces/:id`: what the Spaces page shows. A broken space keeps its reason, its files and its stored grants. */
+export function spaceView(deps: DashboardDeps, space: Space) {
+  const root = spacesRoot(deps.config);
+  const granted = new SpaceGrants(deps.db).granted(space.id);
+  if ("broken" in space) return { id: space.id, name: space.id, description: "", broken: space.broken, lead: null, agents: [], requested_tools: [], granted, effective: [], files: spaceFiles(root, space.id) };
+  const requested = space.def.tools.filter((t) => space.lead.tools.includes(t));
+  return {
+    id: space.id,
+    name: space.def.name,
+    description: space.def.description,
+    broken: null,
+    lead: space.def.lead,
+    agents: space.agents.map((a) => ({ name: a.name, description: a.description, model: a.model })),
+    requested_tools: requested,
+    granted,
+    effective: effectiveTools(space, granted),
+    files: spaceFiles(root, space.id),
+  };
 }
 const found = <T>(v: T | null, what: string): T => {
   if (v === null) throw new ApiError(404, `${what} not found`);
@@ -226,7 +265,24 @@ export function readRoutes(deps: DashboardDeps): Route[] {
       const opened = found(chats().open(id!, new Date().toISOString(), deps.config.routing.read_agent_timeout_s ?? 900) ?? null, `chat ${id}`);
       return { ...opened, tasks: chats().tasks(id!) };
     }),
-    get("/chat/tools", () => toolsState({ config: deps.config, chats: chats(), ...(deps.tools ? { tools: deps.tools } : {}) })), // what the app chat's Tools picker offers (G4); main thread: it holds the mounted tools
+    // Agent Spaces Stage 1: the list, the templates, one space (404 when missing), and one of its two kinds of file
+    get("/spaces", () => ({ items: listSpaces(spacesRoot(deps.config)).map((s) => ("broken" in s ? { id: s.id, name: s.id, description: "", broken: s.broken } : { id: s.id, name: s.def.name, description: s.def.description, broken: null })) })),
+    get("/spaces/templates", () => ({ items: listTemplates() })),
+    get("/spaces/:id", ({ id }) => spaceView(deps, found(SPACE_ID.test(id!) ? loadSpace(spacesRoot(deps.config), id!) : null, `space ${id}`))),
+    get("/spaces/:id/file", ({ id }, query) => {
+      const p = parse(z.object({ path: z.string().min(1).max(100) }), query);
+      return spaceCall(() => readSpaceFile(spacesRoot(deps.config), id!, p.path));
+    }),
+    get("/chat/tools", (_, query) => {
+      const p = parse(z.object({ space: z.string().max(40).optional() }), query);
+      let only: string[] | undefined;
+      if (p.space !== undefined) {
+        const s = found(SPACE_ID.test(p.space) ? loadSpace(spacesRoot(deps.config), p.space) : null, `space ${p.space}`);
+        if ("broken" in s) throw new ApiError(409, "space.broken");
+        only = effectiveTools(s, new SpaceGrants(db()).granted(s.id));
+      }
+      return toolsState({ config: deps.config, chats: chats(), ...(deps.tools ? { tools: deps.tools } : {}) }, only);
+    }), // what the app chat's Tools picker offers (G4); main thread: it holds the mounted tools
     get("/app", () => ({ ...appProfileState(deps.config), setupNeeded: setupNeeded(deps.config) })), // the Commons App profile's state for Settings and the chat warning (§10a); never a token
     get("/baselines/:name", ({ name }) => {
       if (!BASELINE_NAME.test(name!)) throw new ApiError(400, "name: not a baseline file name (YYYY-MM-DD-<label>.json)");
