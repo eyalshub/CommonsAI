@@ -156,6 +156,7 @@ test("POST spaces, spaces/:id/file, spaces/:id/grants: no session 401, another O
     ["/spaces", { id: "cook", name: "n", description: "", template: "blank" }],
     ["/spaces/cook/file", { path: "space.yaml", text: "x", expect: null }],
     ["/spaces/cook/grants", { tool: "search_web", granted: true }],
+    ["/spaces/cook/skills/metric/delete", {}],
   ];
   for (const [p, b] of cases) {
     const path = `/_commons/api/v1${p}`;

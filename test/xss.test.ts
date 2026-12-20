@@ -10,7 +10,7 @@ import { inboxSections, sectionView } from "../ui/pages/inbox.js";
 import { listView, Preview } from "../ui/pages/memories.js";
 import { Act, detailView } from "../ui/pages/memory.js";
 import { textOf, texts, walk } from "./helpers/vnodes.ts";
-import { agentsView, listView as spacesListView } from "../ui/pages/spaces.js";
+import { agentsView, listView as spacesListView, skillsView } from "../ui/pages/spaces.js";
 
 const PAYLOADS = ["<script>alert(1)</script>", '<img src=x onerror="alert(2)">', "javascript:alert(3)", "</textarea><b>x</b>"];
 const all = PAYLOADS.join(" ");
@@ -494,10 +494,16 @@ describe("XSS: the Spaces page", () => {
     const evil = '<img src=x onerror=alert(1)>';
     const list = spacesListView({ rows: [{ id: "a", name: evil, description: evil, status: "broken", reason: evil }] });
     expectTextOnly(list, [evil]);
-    const space = { id: "a", name: evil, description: evil, broken: null, lead: "lead", agents: [{ name: "lead", description: evil, model: "cheap" }], requested_tools: [], granted: [], effective: [], files: ["space.yaml", "agents/lead.md"] };
+    const space = { id: "a", name: evil, description: evil, broken: null, lead: "lead", agents: [{ name: "lead", description: evil, model: "cheap" }], requested_tools: [], granted: [], effective: [], files: ["space.yaml", "agents/lead.md"], skills: [], broken_skills: [], ignored_skill_files: [], skills_over_limit: false };
     const noop = () => {};
     expectTextOnly(agentsView(space, { onEdit: noop }), [evil]);
     const broken = { ...space, broken: evil, lead: null, agents: [] };
     expectTextOnly(agentsView(broken, { onEdit: noop }), [evil]);
+  });
+  test("a skill description, a broken reason and an ignored file name render only as text", () => {
+    const evil = '<img src=x onerror=alert(1)>';
+    const space = { skills: [{ name: "a", description: evil, references: [evil] }], broken_skills: [{ name: "b", reason: evil }], ignored_skill_files: [evil], skills_over_limit: true };
+    const noop = () => {};
+    expectTextOnly(skillsView(space, { onNew: noop, onImport: noop, onEdit: noop, onDelete: noop, error: evil }), [evil]);
   });
 });

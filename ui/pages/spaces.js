@@ -9,7 +9,7 @@ import { link } from "../lib/url.js";
 import { Dialog } from "../components/dialog.js";
 
 /** @typedef {{ id: string, name: string, description: string, broken: string | null }} SpaceItem */
-/** @typedef {{ id: string, name: string, description: string, broken: string | null, lead: string | null, agents: { name: string, description: string, model: string }[], requested_tools: string[], granted: string[], effective: string[], files: string[] }} SpaceDetail */
+/** @typedef {{ id: string, name: string, description: string, broken: string | null, lead: string | null, agents: { name: string, description: string, model: string }[], requested_tools: string[], granted: string[], effective: string[], files: string[], skills: { name: string, description: string, references: string[] }[], broken_skills: { name: string, reason: string }[], ignored_skill_files: string[], skills_over_limit: boolean }} SpaceDetail */
 
 /** An id from a name: lowercase, other runs become one dash, at most 40 characters; a name with no Latin letter or digit gives "" (the dialog then asks for an id). @param {string} name */
 export const slugOf = (name) => name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+/, "").slice(0, 40).replace(/-+$/, "");
@@ -22,6 +22,22 @@ export const spaceListModel = (items) => ({
 /** What the Tools tab shows: each tool the space and its lead both ask for. @param {{ requested_tools: string[], granted: string[], effective: string[] }} space */
 export const grantRows = (space) =>
   space.requested_tools.map((tool) => ({ tool, requested: /** @type {true} */ (true), granted: space.granted.includes(tool), effective: space.effective.includes(tool) }));
+
+/** What the Skills tab lists, ok skills first then broken ones. @param {{ skills: { name: string, description: string, references?: string[] }[], broken_skills: { name: string, reason: string }[] }} space */
+export const skillRows = (space) => [
+  ...space.skills.map((k) => ({ name: k.name, description: k.description, status: /** @type {"ok" | "broken"} */ ("ok"), reason: /** @type {string | null} */ (null) })),
+  ...space.broken_skills.map((k) => ({ name: k.name, description: "", status: /** @type {"ok" | "broken"} */ ("broken"), reason: /** @type {string | null} */ (k.reason) })),
+];
+
+/** A new skill's starting text. @param {string} name */
+export const skillTemplate = (name) => `---\nname: ${name}\ndescription: Use when ... (say what this skill does and when to use it)\n---\nWrite the instructions here.\n`;
+
+/** The frontmatter `name` of an imported SKILL.md, or null. @param {string} text */
+export const skillNameOf = (text) => {
+  const m = /^---\r?\n([\s\S]*?)\r?\n---/.exec(text);
+  const n = m && /^name:[ \t]*["']?([^"'\r\n]+?)["']?[ \t]*$/m.exec(m[1]);
+  return n ? n[1] : null;
+};
 
 /** @param {unknown} e */
 const message = (e) => (e instanceof Error ? e.message : String(e));
@@ -55,12 +71,42 @@ export const toolsView = (space, h) => {
   </section>`;
 };
 
-/** Edits one file; Save sends the stamp the file was read with, so a change made elsewhere is refused (409) and offered as Reload. @extends {Component<{ spaceId: string, path: string, onClose: () => void, onSaved: () => void }, { text: string, stamp: { mtime: number, hash: string } | null, error: string, conflict: boolean, busy: boolean, ready: boolean }>} */
+/** The Skills tab: the list with Edit and Delete, New skill (a name), Import SKILL.md, the over-limit warning and the files that are not used. @param {Pick<SpaceDetail, "skills" | "broken_skills" | "ignored_skill_files" | "skills_over_limit">} space @param {{ onNew: (name: string) => void, onImport: (text: string) => void, onEdit: (name: string) => void, onDelete: (name: string) => void, error?: string }} h */
+export const skillsView = (space, h) => {
+  const rows = skillRows(space);
+  const refs = new Map(space.skills.map((k) => [k.name, k.references]));
+  return html`<section>
+    ${space.skills_over_limit ? html`<p class="error" role="alert">${t("spaces.skill.overLimit")}</p>` : null}
+    ${h.error ? html`<p class="error" role="alert">${h.error}</p>` : null}
+    ${rows.length
+      ? html`<ul class="plain">${rows.map((r) => html`<li key=${r.name}><strong dir="ltr">${r.name}</strong> ${r.status === "broken" ? html`<span class="error" dir="auto">${t("spaces.skill.broken")}: ${r.reason}</span>` : html`<span class="muted" dir="auto">${r.description}</span>`}
+        ${refs.get(r.name)?.length ? html` <span class="muted" dir="ltr">${t("spaces.skill.references", { names: /** @type {string[]} */ (refs.get(r.name)).join(", ") })}</span>` : null}
+        <button type="button" class="btn btn-ghost" onClick=${() => h.onEdit(r.name)}>${t("spaces.edit")}</button>
+        <button type="button" class="btn btn-ghost" onClick=${() => h.onDelete(r.name)}>${t("spaces.skill.delete")}</button></li>`)}</ul>`
+      : empty(t("spaces.skill.empty"))}
+    <form onSubmit=${(/** @type {Event} */ e) => {
+      e.preventDefault();
+      const f = /** @type {HTMLFormElement} */ (e.target);
+      h.onNew(String(new FormData(f).get("name") ?? "").trim());
+    }}>
+      <label>${t("spaces.skill.name")} <input class="input" name="name" dir="ltr" required pattern="[a-z0-9][a-z0-9\\-]{0,39}" spellcheck="false" /></label>
+      <button type="submit" class="btn">${t("spaces.skill.new")}</button>
+    </form>
+    <p><label>${t("spaces.skill.import")} <input type="file" accept=".md,text/markdown,text/plain" onChange=${(/** @type {Event} */ e) => {
+      const input = /** @type {HTMLInputElement} */ (e.target);
+      const f = input.files?.[0];
+      if (f) void f.text().then(h.onImport).finally(() => (input.value = ""));
+    }} /></label></p>
+    ${space.ignored_skill_files.length ? html`<p class="muted">${t("spaces.skill.ignored")}</p><ul class="plain">${space.ignored_skill_files.map((f) => html`<li key=${f} dir="ltr">${f}</li>`)}</ul>` : null}
+  </section>`;
+};
+
+/** Edits one file; Save sends the stamp the file was read with, so a change made elsewhere is refused (409) and offered as Reload. @extends {Component<{ spaceId: string, path: string, initial?: string, onClose: () => void, onSaved: () => void }, { text: string, stamp: { mtime: number, hash: string } | null, error: string, conflict: boolean, busy: boolean, ready: boolean }>} */
 class FileEditor extends Component {
-  /** @param {{ spaceId: string, path: string, onClose: () => void, onSaved: () => void }} props */
+  /** @param {{ spaceId: string, path: string, initial?: string, onClose: () => void, onSaved: () => void }} props */
   constructor(props) {
     super(props);
-    this.state = { text: "", stamp: null, error: "", conflict: false, busy: false, ready: false };
+    this.state = { text: props.initial ?? "", stamp: null, error: "", conflict: false, busy: false, ready: props.initial !== undefined }; // a new file starts from its template and is saved with expect: null
     this.reload = () => void this.load();
     this.onInput = (/** @type {Event} */ e) => this.setState({ text: /** @type {HTMLTextAreaElement} */ (e.target).value });
     this.onSave = async (/** @type {Event} */ e) => {
@@ -70,6 +116,7 @@ class FileEditor extends Component {
         const stamp = await post(`spaces/${encodeURIComponent(this.props.spaceId)}/file`, { path: this.props.path, text: this.state.text, expect: this.state.stamp });
         this.setState({ stamp, busy: false });
         this.props.onSaved();
+        if (this.props.initial !== undefined) this.props.onClose();
       } catch (err) {
         const msg = message(err);
         this.setState({ busy: false, conflict: msg.includes("space.file_changed"), error: msg.includes("space.file_changed") ? "" : msg });
@@ -85,7 +132,7 @@ class FileEditor extends Component {
     }
   }
   componentDidMount() {
-    void this.load();
+    if (this.props.initial === undefined) void this.load();
   }
   render() {
     const { text, error, conflict, busy, ready } = this.state;
@@ -102,13 +149,39 @@ class FileEditor extends Component {
   }
 }
 
-/** One space: tabs, and the editor for the file being edited. @extends {Component<{ space: SpaceDetail, reload: () => void }, { tab: "agents" | "tools", editing: string | null, error: string }>} */
+/** One space: tabs, and the editor for the file being edited. @extends {Component<{ space: SpaceDetail, reload: () => void }, { tab: "agents" | "tools" | "skills", editing: string | null, initial: string | undefined, error: string }>} */
 class SpaceView extends Component {
   /** @param {{ space: SpaceDetail, reload: () => void }} props */
   constructor(props) {
     super(props);
-    this.state = { tab: /** @type {"agents" | "tools"} */ ("agents"), editing: props.space.broken ? "space.yaml" : null, error: "" }; // a broken space opens on the file to fix
-    this.onEdit = (/** @type {string} */ path) => this.setState({ editing: path });
+    this.state = { tab: /** @type {"agents" | "tools" | "skills"} */ ("agents"), editing: props.space.broken ? "space.yaml" : null, initial: undefined, error: "" }; // a broken space opens on the file to fix
+    this.onEdit = (/** @type {string} */ path) => this.setState({ editing: path, initial: undefined });
+    this.skillPath = (/** @type {string} */ name) => `skills/${name}/SKILL.md`;
+    this.onNewSkill = (/** @type {string} */ name) => {
+      if (this.props.space.skills.some((k) => k.name === name) || this.props.space.broken_skills.some((k) => k.name === name)) return this.setState({ error: t("spaces.skill.exists") });
+      this.setState({ error: "", editing: this.skillPath(name), initial: skillTemplate(name) });
+    };
+    this.onImportSkill = async (/** @type {string} */ text) => {
+      const name = skillNameOf(text);
+      if (name === null) return this.setState({ error: t("spaces.skill.noName") });
+      try {
+        await post(`spaces/${encodeURIComponent(this.props.space.id)}/file`, { path: this.skillPath(name), text, expect: null });
+        this.setState({ error: "" });
+      } catch (err) {
+        this.setState({ error: message(err).includes("space.file_changed") ? t("spaces.skill.exists") : message(err) });
+      }
+      this.props.reload();
+    };
+    this.onDeleteSkill = async (/** @type {string} */ name) => {
+      if (!confirm(t("spaces.skill.confirmDelete", { name }))) return;
+      try {
+        await post(`spaces/${encodeURIComponent(this.props.space.id)}/skills/${encodeURIComponent(name)}/delete`, {});
+        this.setState({ error: "" });
+      } catch (err) {
+        this.setState({ error: message(err) });
+      }
+      this.props.reload();
+    };
     this.onToggle = async (/** @type {string} */ tool, /** @type {boolean} */ granted) => {
       try {
         await post(`spaces/${encodeURIComponent(this.props.space.id)}/grants`, { tool, granted });
@@ -121,15 +194,15 @@ class SpaceView extends Component {
   }
   render() {
     const { space, reload } = this.props;
-    const { tab, editing, error } = this.state;
-    const tabs = /** @type {const} */ ([["agents", t("spaces.tab.agents")], ["tools", t("spaces.tab.tools")]]);
+    const { tab, editing, initial, error } = this.state;
+    const tabs = /** @type {const} */ ([["agents", t("spaces.tab.agents")], ["skills", t("spaces.tab.skills")], ["tools", t("spaces.tab.tools")]]);
     return html`<h1 dir="auto">${space.name}</h1>
       <p class="muted" dir="auto">${space.description}</p>
       <p><a href=${link("spaces")}>${t("spaces.back")}</a></p>
       <div class="tabs" role="group" aria-label=${t("spaces.tabs")}>${tabs.map(([k, label]) => html`<button key=${k} type="button" class="btn btn-ghost" aria-pressed=${String(tab === k)} onClick=${() => this.setState({ tab: k })}>${label}</button>`)}</div>
-      ${error ? html`<p class="error" role="alert">${error}</p>` : null}
-      ${tab === "agents" ? agentsView(space, { onEdit: this.onEdit }) : toolsView(space, { onToggle: this.onToggle })}
-      ${editing ? html`<${FileEditor} key=${editing} spaceId=${space.id} path=${editing} onClose=${() => this.setState({ editing: null })} onSaved=${reload} />` : null}`;
+      ${error && tab !== "skills" ? html`<p class="error" role="alert">${error}</p>` : null}
+      ${tab === "agents" ? agentsView(space, { onEdit: this.onEdit }) : tab === "skills" ? skillsView(space, { onNew: this.onNewSkill, onImport: this.onImportSkill, onEdit: (n) => this.onEdit(this.skillPath(n)), onDelete: this.onDeleteSkill, error }) : toolsView(space, { onToggle: this.onToggle })}
+      ${editing ? html`<${FileEditor} key=${editing} spaceId=${space.id} path=${editing} initial=${initial} onClose=${() => this.setState({ editing: null })} onSaved=${reload} />` : null}`;
   }
 }
 

@@ -17,7 +17,7 @@ import { appProfileState } from "../profiles.ts";
 import { setupNeeded } from "../config.ts";
 import { ChatStore } from "../chats.ts";
 import { toolsState } from "../chat-tools.ts";
-import { effectiveTools, listSpaces, listTemplates, loadSpace, readSpaceFile, SPACE_ID, SpaceError, SpaceGrants, spacesRoot, type Space } from "../spaces.ts";
+import { effectiveTools, listSpaces, listSkills, listTemplates, loadSpace, readSpaceFile, SKILLS_MAX, SPACE_ID, SpaceError, SpaceGrants, spacesRoot, type Space } from "../spaces.ts";
 import { readdirSync } from "node:fs";
 
 export type Route = { method: "GET" | "POST"; path: string /* "/conversations/:id" */; handle(params: Record<string, string>, query: URLSearchParams, body: unknown): unknown };
@@ -103,7 +103,9 @@ const spaceFiles = (root: string, id: string): string[] => {
 export function spaceView(deps: DashboardDeps, space: Space) {
   const root = spacesRoot(deps.config);
   const granted = new SpaceGrants(deps.db).granted(space.id);
-  if ("broken" in space) return { id: space.id, name: space.id, description: "", broken: space.broken, lead: null, agents: [], requested_tools: [], granted, effective: [], files: spaceFiles(root, space.id) };
+  const sk = listSkills(root, space.id);
+  const skills = { skills: sk.skills.map((k) => ({ name: k.name, description: k.description, references: k.references })), broken_skills: sk.broken, ignored_skill_files: sk.ignored, skills_over_limit: sk.skills.length + sk.broken.length > SKILLS_MAX };
+  if ("broken" in space) return { id: space.id, name: space.id, description: "", broken: space.broken, lead: null, agents: [], requested_tools: [], granted, effective: [], files: spaceFiles(root, space.id), ...skills };
   const requested = space.def.tools.filter((t) => space.lead.tools.includes(t));
   return {
     id: space.id,
@@ -116,6 +118,7 @@ export function spaceView(deps: DashboardDeps, space: Space) {
     granted,
     effective: effectiveTools(space, granted),
     files: spaceFiles(root, space.id),
+    ...skills,
   };
 }
 const found = <T>(v: T | null, what: string): T => {

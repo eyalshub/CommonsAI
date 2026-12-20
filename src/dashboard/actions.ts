@@ -12,7 +12,7 @@ import { maintain, reflectNow } from "../memory/worker.ts";
 import { ChatStore } from "../chats.ts";
 import { asks } from "./ask.ts";
 import { ApiError, parse, PREVIEW, previewParts, spaceCall, spaceView, type Route } from "./api.ts";
-import { createSpace, loadSpace, SPACE_ID, SpaceGrants, spacesRoot, writeSpaceFile } from "../spaces.ts";
+import { createSpace, deleteSkill, loadSpace, SPACE_ID, SpaceGrants, spacesRoot, writeSpaceFile } from "../spaces.ts";
 import type { DashboardDeps } from "./http.ts";
 import { contextDeps, embedder, embedParts, judgeOf, logOf, ownCalls, spendRefusal, todayOf, tokens, type Part } from "./own.ts";
 import * as q from "./queries.ts";
@@ -286,6 +286,11 @@ export function writeRoutes(deps: DashboardDeps): Route[] {
     post("/spaces/:id/file", ({ id }, __, body) => {
       const p = parse(z.object({ path: z.string().min(1).max(100), text: z.string().max(200_000), expect: z.object({ mtime: z.number(), hash: z.string().max(64) }).strict().nullable() }).strict(), body);
       return spaceCall(() => writeSpaceFile(spacesRoot(config), id!, p.path, p.text, p.expect));
+    }),
+    post("/spaces/:id/skills/:name/delete", ({ id, name }, __, body) => {
+      parse(z.object({}).strict(), body);
+      spaceCall(() => deleteSkill(spacesRoot(config), id!, name!));
+      return { ok: true };
     }),
     post("/spaces/:id/grants", ({ id }, __, body) => {
       const p = parse(z.object({ tool: z.string().min(1).max(40), granted: z.boolean() }).strict(), body);

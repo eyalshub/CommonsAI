@@ -1,5 +1,5 @@
 import { test, expect, afterEach } from "vitest";
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { request } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -558,4 +558,29 @@ test("spaces API: create, list, get, grants, file round trip, stale save, tools 
   expect((await c.get("/spaces/cook")).body).toMatchObject({ broken: expect.stringContaining("space.yaml"), files: ["space.yaml", "agents/lead.md"], effective: [] });
   expect((await c.get("/chat/tools?space=cook")).status).toBe(409);
   expect((await c.post("/spaces/cook/grants", { tool: "search_web", granted: false })).status).toBe(409);
+});
+
+const SK = (name: string, desc = "Use when asked") => `---\nname: ${name}\ndescription: ${desc}\n---\nDo it.\n`;
+
+test("spaces API: skills are listed, saved with expect null once, over the limit flagged, deleted to .trash", async () => {
+  const c = await start({ web: {} });
+  await c.post("/spaces", { id: "cook", name: "Cooking", description: "d", template: "blank" });
+  expect((await c.get("/spaces/cook")).body).toMatchObject({ skills: [], broken_skills: [], ignored_skill_files: [], skills_over_limit: false });
+  const save = (n: string, text = SK(n)) => c.post("/spaces/cook/file", { path: `skills/${n}/SKILL.md`, text, expect: null });
+  expect((await save("metric")).status).toBe(200);
+  expect((await c.get("/spaces/cook")).body.skills).toEqual([{ name: "metric", description: "Use when asked", references: [] }]);
+  const again = await save("metric", SK("metric", "changed"));
+  expect(again.status).toBe(409);
+  expect((await c.get("/spaces/cook/file?path=skills/metric/SKILL.md")).body.text).toBe(SK("metric")); // Review Focus 4: the existing file is untouched
+  // a hand-broken skill, an ignored file
+  writeFileSync(join(c.config.data_dir, "spaces", "cook", "skills", "metric", "notes.txt"), "n");
+  expect((await c.get("/spaces/cook")).body).toMatchObject({ ignored_skill_files: ["skills/metric/notes.txt"] });
+  for (let i = 0; i < 20; i++) await save(`s${i}`);
+  expect((await c.get("/spaces/cook")).body).toMatchObject({ skills_over_limit: true });
+  expect((await c.post("/spaces/cook/skills/metric/delete", {})).body).toEqual({ ok: true });
+  expect((await c.post("/spaces/cook/skills/metric/delete", {})).status).toBe(404);
+  expect((await c.get("/spaces/cook")).body.skills.map((s: Obj) => s.name)).not.toContain("metric");
+  expect(readdirSync(join(c.config.data_dir, "spaces", "cook", ".trash")).some((n) => n.endsWith("-metric"))).toBe(true);
+  expect((await c.post("/spaces/cook/skills/metric/delete", { extra: 1 })).status).toBe(400);
+  expect((await c.post("/spaces/nope/skills/x/delete", {})).status).toBe(404);
 });

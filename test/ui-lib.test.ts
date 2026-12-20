@@ -13,7 +13,8 @@ import { table } from "../ui/lib/view.js";
 import { ICON_NAMES } from "../ui/lib/icons.js";
 import { bar, line, scale, sparkline, stackedBar } from "../ui/lib/chart.js";
 import { textOf, walk } from "./helpers/vnodes.ts";
-import { grantRows, slugOf, spaceListModel } from "../ui/pages/spaces.js";
+import { grantRows, skillNameOf, skillRows, skillTemplate, slugOf, spaceListModel } from "../ui/pages/spaces.js";
+import { parseSkillFile } from "../src/spaces.ts";
 
 describe("format", () => {
   test("money: null unknown, 0.0012345 → $0.001235, 1.5 → $1.50", () => {
@@ -1670,7 +1671,22 @@ describe("spaces page (pure parts)", () => {
       { tool: "fetch_url", requested: true, granted: false, effective: false },
     ]);
   });
+  test("skillNameOf reads the frontmatter name, null without one", () => {
+    expect(skillNameOf("---\nname: cook-pasta\ndescription: d\n---\nbody")).toBe("cook-pasta");
+    expect(skillNameOf("---\r\nname: \"quoted\"\r\n---\r\n")).toBe("quoted");
+    expect(skillNameOf("no frontmatter")).toBeNull();
+    expect(skillNameOf("---\ndescription: d\n---\nx")).toBeNull();
+  });
+  test("skillTemplate parses as a skill of that name", () => {
+    expect(parseSkillFile(skillTemplate("a"), "a")).toMatchObject({ name: "a" });
+  });
+  test("skillRows lists ok skills and marks broken ones with the reason", () => {
+    expect(skillRows({ skills: [{ name: "a", description: "d", references: [] }], broken_skills: [{ name: "b", reason: "name: must match the folder" }] })).toEqual([
+      { name: "a", description: "d", status: "ok", reason: null },
+      { name: "b", description: "", status: "broken", reason: "name: must match the folder" },
+    ]);
+  });
   test("every Spaces string exists in the table", () => {
-    for (const k of ["page.spaces", "group.spaces", "spaces.new", "spaces.changed", "spaces.save"]) expect(EN[k], k).toBeDefined();
+    for (const k of ["page.spaces", "group.spaces", "spaces.new", "spaces.changed", "spaces.save", "spaces.tab.skills", "spaces.skill.new", "spaces.skill.exists"]) expect(EN[k], k).toBeDefined();
   });
 });
