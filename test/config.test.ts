@@ -373,7 +373,7 @@ test("routing.jev: absent stays undefined; set with only key fills every spec §
   expect(loadConfig(write(base), { A: "k" }).routing.jev).toBeUndefined();
   expect(loadConfig(write(base + jevYaml), { A: "k", TYPESAFE_API_KEY: "k-test-jev-0001" }).routing.jev).toEqual({
     key: "k-test-jev-0001", model: "jev-1.14.0", url: "https://api.typesafe.ai/v1/systemone", timeout_ms: 1000, max_chars: 6000, context_turns: 4, context_chars: 400,
-    price_in_per_mtok: 0.042, small_p: 0.6, min_confidence: 0.5, strong_p: 0.35, opener_p: 0.7, turn_checks: true,
+    price_in_per_mtok: 0.042, small_p: 0.6, min_confidence: 0.5, strong_p: 0.5, opener_p: 0.7, turn_checks: true,
   });
 });
 

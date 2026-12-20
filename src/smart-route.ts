@@ -18,7 +18,7 @@ import {
   type JevAnswer,
 } from "./jev.ts";
 import type { OwnCallDeps } from "./llm.ts";
-import type { TypedError } from "./record.ts";
+import type { SwitchReason, TypedError } from "./record.ts";
 import {
   correctionOf,
   ladderOfTier,
@@ -31,6 +31,7 @@ import {
   AUTO_ALIAS,
   BINDING_TTL_MS,
   bind,
+  lapsedOrGone,
   latestDecision,
   recordDecision,
   recordJudgment,
@@ -222,6 +223,7 @@ async function decide(deps: SmartDeps, req: SmartReq): Promise<SmartRouted> {
       ? {
           resolved: first(to!.tier)!,
           switchedFrom: row.bound_model,
+          switchReason: to!.by,
           tier: to!.tier,
         }
       : { ...kept, tier: last.tier };
@@ -309,10 +311,9 @@ async function decide(deps: SmartDeps, req: SmartReq): Promise<SmartRouted> {
   }
   return {
     resolved: target,
-    switchedFrom:
-      row.bound_model && row.bound_model !== target.model
-        ? row.bound_model
-        : null,
+    ...(row.bound_model && row.bound_model !== target.model
+      ? { switchedFrom: row.bound_model, switchReason: lapsedOrGone(catalog, row.bound_model) }
+      : { switchedFrom: null }),
     tier: d.tier,
   };
 }
@@ -376,6 +377,7 @@ export function ladderPool(
 
 /**
  * Jev router §6: models with ≥ 2 client errors marked retry never (a 4xx) in the 24 h before `now`, and no client success after the latest one.
+ * Wave 3: 400, 413 and 422 do not count: the request was wrong (an unsupported parameter, too long), not the model; 401/402/403/404 still do.
  * `+origin` keeps the planner off requests_metrics (origin first, a scan of every client row) so both halves are a range on `at` in requests_window.
  */
 export function brokenModels(db: DatabaseSync, now: string): Set<string> {
@@ -383,7 +385,8 @@ export function brokenModels(db: DatabaseSync, now: string): Set<string> {
   const rows = db
     .prepare(
       `with errs as (select served_model m, count(*) n, max(at) last from requests
-         where +origin = 'client' and at > ? and at <= ? and json_extract(error_json, '$.retry') = 'never' group by served_model)
+         where +origin = 'client' and at > ? and at <= ? and json_extract(error_json, '$.retry') = 'never'
+         and json_extract(error_json, '$.code') not in ('upstream.http_400', 'upstream.http_413', 'upstream.http_422') group by served_model)
        select m from errs where n >= 2 and not exists (select 1 from requests s where +s.origin = 'client' and s.served_model = errs.m and s.error_json is null and s.at > errs.last)`,
     )
     .all(since, now) as { m: string }[];
@@ -393,6 +396,7 @@ export function brokenModels(db: DatabaseSync, now: string): Set<string> {
 /**
  * Jev router §6: with the first draw below `explore`, uniform (a second draw), so every model keeps getting data; else one draw over 1 / (in + out),
  * a free model counted as 0.01 and an unpriced one at the pool's smallest priced weight (1 when none is priced).
+ * An OpenRouter `:free` model weighs like an unpriced one (Wave 2): at 1 / 0.01 it won nearly every draw and hit its rate limit.
  */
 export function pickWeighted(
   pool: Resolved[],
@@ -406,7 +410,7 @@ export function pickWeighted(
       weighting: "uniform",
     };
   const priced = pool.map((r) => {
-    const p = price(r.model);
+    const p = r.model.endsWith(":free") ? undefined : price(r.model);
     return p?.in === undefined || p.out === undefined
       ? undefined
       : 1 / Math.max(p.in + p.out, 0.01);
@@ -603,6 +607,7 @@ async function decideLadder(
             return {
               resolved: { ...worker, requested: AUTO_ALIAS },
               switchedFrom: row.bound_model,
+              switchReason: "tool_worker",
               ...here,
             };
           }
@@ -644,7 +649,7 @@ async function decideLadder(
       return moved
         ? {
             resolved: target.model,
-            switchedFrom: row.bound_model !== d.model ? row.bound_model : null,
+            ...(row.bound_model !== d.model ? { switchedFrom: row.bound_model, switchReason: "rebind" as const } : { switchedFrom: null }),
             tier: d.tier,
             family: d.family,
             rung: d.rung,
@@ -660,8 +665,12 @@ async function decideLadder(
     const upgraded =
       last.decidedBy === "upgrade" || last.decidedBy === "signal";
     // BOUND → UPGRADED, once and only upward: a signal → rung + 1 in the family; else (routing.jev) Jev's (family, rung) when its rung is higher,
-    // Jev failing → the rules; else the rules' (family, rung) when that rung is higher
-    let to: (Ladder & { by: "signal" | "upgrade"; reason: string }) | undefined;
+    // Jev failing → the rules; else the rules' (family, rung) when that rung is higher.
+    // Wave 1, with Jev: a cold chat (idle past routing.cache_cold_ms) takes Jev's (family, rung) either way; a warm one moves down on
+    // new_task >= NEW_TASK_P or a second shadow_down in a row. Those moves are decided_by "model", so the one upgrade is free again.
+    let to:
+      | (Ladder & { by: "signal" | "upgrade" | "model"; reason: string; switch: SwitchReason })
+      | undefined;
     let checked: Judged | undefined;
     if (!upgraded && signal) {
       if (last.rung < 3)
@@ -670,30 +679,52 @@ async function decideLadder(
           rung: (last.rung + 1) as Rung,
           by: "signal",
           reason: signal,
+          switch: "signal",
         };
-    } else if (!upgraded) {
+    } else {
+      const cold = !!jev && coldFor(db, conversationId, now, routing.cache_cold_ms ?? 30 * 60 * 1000);
       checked =
-        jev?.turn_checks && !jevFailed && !turn.capped()
+        jev && (jev.turn_checks || cold) && !jevFailed && !turn.capped()
           ? await judge("turn", last.rung)
           : undefined; // over the cap no move can happen
       if (checked?.ok) {
-        if (checked.rung > last.rung)
+        const down = checked.rung < last.rung;
+        const newTask = (checked.answer.newTask ?? 0) >= NEW_TASK_P;
+        const why = cold
+          ? checked.rung !== last.rung || checked.answer.family !== last.family
+            ? "cache_cold"
+            : undefined
+          : down && newTask
+            ? "new_task"
+            : down && previousActed(db, conversationId, checked.id) === "shadow_down"
+              ? "shadow_down x2"
+              : undefined;
+        if (why)
+          to = {
+            family: checked.answer.family,
+            rung: checked.rung,
+            by: "model",
+            reason: `${why}; jev: ${checked.why}`,
+            switch: why === "cache_cold" ? "cache_cold" : "downgrade",
+          };
+        else if (!upgraded && checked.rung > last.rung)
           to = {
             family: checked.answer.family,
             rung: checked.rung,
             by: "upgrade",
             reason: `jev: ${checked.why}`,
+            switch: "upgrade",
           };
         else
           setJudgmentActed(
             db,
             checked.id,
-            checked.rung < last.rung ? "shadow_down" : "none",
+            down ? "shadow_down" : "none",
           ); // shadow: computed and shown, never acted on (§2)
-      } else {
+      } else if (!upgraded) {
         const r = rulesTier(text, routeText(req.body).hasDocument);
         const l = ladderOfTier(r.tier);
-        if (l.rung > last.rung) to = { ...l, by: "upgrade", reason: r.reason };
+        if (l.rung > last.rung) to = { ...l, by: "upgrade", reason: r.reason, switch: "upgrade" };
       }
     }
     const target = to && pickIn(to);
@@ -713,14 +744,18 @@ async function decideLadder(
             pick: target.how,
             weighting: target.weighting,
             borrowed: target.borrowed,
-            ...(checked?.ok && to.by === "upgrade"
+            ...(checked?.ok && to.by !== "signal"
               ? { judgmentId: checked.id }
               : {}),
           }
         : undefined;
     const moved = !!d && commit(db, row.bound_model, d) === d.model;
-    if (checked?.ok && checked.rung > last.rung)
-      setJudgmentActed(db, checked.id, moved ? "upgrade" : "none"); // none: the cap or no model blocked it
+    if (checked?.ok && to && to.by !== "signal")
+      setJudgmentActed(
+        db,
+        checked.id,
+        moved ? (to.by === "upgrade" ? "upgrade" : "rebind") : checked.rung < last.rung ? "shadow_down" : "none",
+      ); // not moved: the cap or no model blocked it; a blocked move down still counts toward the next shadow_down x2
     // every signal is an event, upgraded or not (Amendment A §10.3), same shape as M11
     if (signal)
       deps.event?.({
@@ -736,7 +771,9 @@ async function decideLadder(
     return moved
       ? {
           resolved: target!.model,
-          switchedFrom: row.bound_model,
+          ...(d!.model !== row.bound_model
+            ? { switchedFrom: row.bound_model, switchReason: to!.switch }
+            : { switchedFrom: null }),
           tier: d!.tier,
           family: d!.family,
           rung: d!.rung,
@@ -818,7 +855,7 @@ async function decideLadder(
         confidence: c.confidence,
         score: c.score,
         classifierRequestId: c.requestId,
-        classifierModel: routing.classifier ?? "deepseek/deepseek-v4-flash",
+        classifierModel: routing.classifier,
         classifierPrompt: LADDER_PROMPT_VERSION,
       };
     } else {
@@ -880,8 +917,9 @@ async function decideLadder(
   }
   return {
     resolved: target.model,
-    switchedFrom:
-      row.bound_model && row.bound_model !== d.model ? row.bound_model : null,
+    ...(row.bound_model && row.bound_model !== d.model
+      ? { switchedFrom: row.bound_model, switchReason: lapsedOrGone(catalog, row.bound_model) }
+      : { switchedFrom: null }),
     tier: d.tier,
     family: at.family,
     rung: target.rung,
@@ -944,6 +982,26 @@ function answered(
 }
 
 /** Bind (compare-and-set from `old`) and record the decision in one transaction, so no binding is left without its decision. Returns the bound model. */
+/** Wave 1: a warm-window move down needs Jev's new_task at least this. */
+const NEW_TASK_P = 0.7;
+
+/** Wave 1: true when the conversation's previous client request ended (at + duration_ms) more than `ms` before `now`: the provider's prompt cache is cold. */
+function coldFor(db: DatabaseSync, conversationId: string, now: string, ms: number): boolean {
+  const prev = db
+    .prepare("select at, duration_ms from requests where conversation_id = ? and origin = 'client' order by seq desc limit 1")
+    .get(conversationId) as { at: string; duration_ms: number } | undefined;
+  return !!prev && Date.parse(now) - (Date.parse(prev.at) + prev.duration_ms) > ms;
+}
+
+/** Wave 1: what the conversation's judgment before `id` acted (the shadow_down counter is this one row). */
+function previousActed(db: DatabaseSync, conversationId: string, id: string): string | undefined {
+  return (
+    db
+      .prepare("select acted from route_judgments where conversation_id = ? and id != ? order by at desc, rowid desc limit 1")
+      .get(conversationId, id) as { acted: string } | undefined
+  )?.acted;
+}
+
 function commit(
   db: DatabaseSync,
   old: string | null,

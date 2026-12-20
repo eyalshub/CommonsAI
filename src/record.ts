@@ -9,7 +9,7 @@ import { redactCount } from "./redact.ts";
 import type { RequestShape } from "./shape.ts";
 import { LEGACY_RUN } from "./runs.ts";
 
-export type Usage = { input: number | null; output: number | null; cache_read: number | null; cache_write: number | null };
+export type Usage = { input: number | null; output: number | null; cache_read: number | null; cache_write: number | null; reasoning?: number | null }; // Wave 3: reasoning is part of output, shown only
 export type TypedError = {
   code: string;
   owner: "client" | "commons" | "provider";
@@ -17,6 +17,8 @@ export type TypedError = {
   status?: number;
   message?: string;
 };
+/** Why `switched_from` is set (Wave 0); stored only beside a non-NULL `switched_from`. */
+export type SwitchReason = "rebind" | "upgrade" | "signal" | "tool_worker" | "vision" | "ttl_rebind" | "cache_cold" | "downgrade"; // Wave 1: cache_cold, downgrade
 /** What the engine decided for one request, written to request_meta beside its row (M6 §9.1). */
 export type RequestMeta = {
   profile?: string | null;
@@ -34,6 +36,7 @@ export type RequestMeta = {
   embedMs?: number | null;
   uiMemory?: boolean;
   reflectionRunId?: string | null;
+  switchReason?: SwitchReason | null; // written only when the record's switchedFrom is set
   shape?: RequestShape | null; // M10.6 §3.1: the client body's tools and system sizes; absent or null = the columns stay NULL
 };
 export type RequestRecord = {
@@ -113,8 +116,8 @@ const INSERT_REQUEST = `insert into requests(id, conversation_id, seq, at, endpo
   values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`;
 const INSERT_META = `insert into request_meta(request_id, run_id, ok, profile, identity_source, route_source, provider_kind, translated, parse_fault,
   dropped_fields, lost_race, commons_ms, identity_ms, route_ms, context_ms, embed_ms, redactions, ui_memory, reflection_run_id, context_status,
-  tools_offered, tools_bytes, system_bytes, tools_names)
-  values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`;
+  tools_offered, tools_bytes, system_bytes, tools_names, switch_reason)
+  values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`;
 // the names in effect for a conversation: the latest written ones (NULL rows mean "same as before")
 const PREVIOUS_NAMES = `select m.tools_names from requests r join request_meta m on m.request_id = r.id
   where r.conversation_id = ? and r.seq < ? and m.tools_names is not null order by r.seq desc limit 1`;
@@ -224,7 +227,7 @@ export class RecordStore {
         m?.providerKind ?? "unknown", m?.translated ? 1 : 0, m?.parseFault ?? null, m?.droppedFields?.length ? JSON.stringify(m.droppedFields) : null,
         m?.lostRace ? 1 : 0, m?.commonsMs ?? null, m?.identityMs ?? null, m?.routeMs ?? null, m?.contextMs ?? null, m?.embedMs ?? null,
         redactions, m?.uiMemory ? 1 : 0, m?.reflectionRunId ?? null, (rec.delta as { context?: { status?: string } } | null)?.context?.status ?? null,
-        ...shape,
+        ...shape, rec.switchedFrom ? m?.switchReason ?? null : null,
       );
       // the client's first row wins; an own call (a request-path embedding written first) knows neither project source nor profile
       if (rec.origin === "client")

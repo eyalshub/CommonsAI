@@ -64,7 +64,7 @@ create table if not exists memory_saves(
   primary key (source_conversation_id, idempotency_key));
 `;
 
-export const SCHEMA_VERSION = 11; // 8 = Jev router; 9 = Commons App chat store; 10 = chat_runs, the @read run record; 11 = chat_tasks (Guardrails' tables were cut 2026-12-13 and take the next free number if they return; user 2026-12-14)
+export const SCHEMA_VERSION = 12; // 12 = request_meta.switch_reason + the request_gaps view; 8 = Jev router; 9 = Commons App chat store; 10 = chat_runs, the @read run record; 11 = chat_tasks (Guardrails' tables were cut 2026-12-13 and take the next free number if they return; user 2026-12-14)
 
 // M6 spec §9.1, exactly as written there; the legacy run owns every row written before M6 (runs.ts LEGACY_RUN)
 const MIGRATION_1 = `
@@ -298,7 +298,19 @@ create table if not exists chat_tasks(id text primary key, chat_id text not null
 create index if not exists chat_tasks_chat on chat_tasks(chat_id, created_at);
 `;
 
-const MIGRATIONS = [MIGRATION_1, MIGRATION_2, MIGRATION_3, MIGRATION_4, MIGRATION_5, MIGRATION_6, MIGRATION_7, MIGRATION_JEV, MIGRATION_CHATS, MIGRATION_RUNS, MIGRATION_TASKS];
+/**
+ * Wave 0: why a request's switched_from is set (record.ts SwitchReason; NULL when switched_from is NULL; no check, so Wave 1's cache_cold and downgrade need no migration), and
+ * request_gaps, read-only: gap_ms = the previous request's end (at + duration_ms) to this one's at, in the same conversation by seq (NULL on its first).
+ */
+const MIGRATION_SWITCH = `
+alter table request_meta add column switch_reason text;
+create view if not exists request_gaps as
+select id as request_id, conversation_id, seq, at, origin, served_model, usage_input, cache_read, cache_write,
+  cast(round((julianday(at) - julianday(lag(at) over w)) * 86400000 - lag(duration_ms) over w) as integer) as gap_ms
+from requests window w as (partition by conversation_id order by seq);
+`;
+
+const MIGRATIONS = [MIGRATION_1, MIGRATION_2, MIGRATION_3, MIGRATION_4, MIGRATION_5, MIGRATION_6, MIGRATION_7, MIGRATION_JEV, MIGRATION_CHATS, MIGRATION_RUNS, MIGRATION_TASKS, MIGRATION_SWITCH];
 
 /**
  * The base schema and the migrations up to `version`, each once: the version is re-read under the write lock, so a second process opening the file skips it.

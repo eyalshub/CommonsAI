@@ -4,10 +4,11 @@ import type { Catalog, Format, Resolved } from "./catalog.ts";
 import type { Family, Rung } from "./config.ts";
 import { JEV_PROMPT_VERSION, type JevResult } from "./jev.ts";
 import type { RouteTier } from "./route-rules.ts";
+import type { SwitchReason } from "./record.ts";
 
 export const AUTO_ALIAS = "commons-auto";
 export const BINDING_TTL_MS = 86_400_000;
-export type Routed = { resolved: Resolved; switchedFrom: string | null };
+export type Routed = { resolved: Resolved; switchedFrom: string | null; switchReason?: SwitchReason }; // switchReason only beside switchedFrom
 
 /**
  * OpenClaw Stage B1.5: the user asks for the read agent in their own last message, with the tag `@read` (a word of its
@@ -42,6 +43,9 @@ export function unbindFailed(db: DatabaseSync, conversationId: string, model: st
   return Number(r.changes) > 0;
 }
 
+/** A re-pick away from `bound`: the binding idled out (the model is still there) or the model left the catalog. */
+export const lapsedOrGone = (catalog: Catalog, bound: string): SwitchReason => (catalog.has(bound) ? "ttl_rebind" : "rebind");
+
 /**
  * `commons-auto` keeps the conversation on its bound model while that model is in the catalog and the binding was used
  * within BINDING_TTL_MS (each use slides it); otherwise it binds the alias's pick. Every other name resolves statelessly.
@@ -66,7 +70,8 @@ export function route(db: DatabaseSync, catalog: Catalog, req: { name: string; f
     const pick = catalog.resolve(name, format);
     if (pick.source === "passthrough") return { resolved: pick, switchedFrom: null }; // no commons-auto alias configured: nothing to bind
     const won = bind(db, conversationId, bound, pick.model, now);
-    if (won === pick.model) return { resolved: pick, switchedFrom: bound && bound !== won ? bound : null };
+    if (won === pick.model)
+      return bound && bound !== won ? { resolved: pick, switchedFrom: bound, switchReason: lapsedOrGone(catalog, bound) } : { resolved: pick, switchedFrom: null };
     // another request bound first: keep its model
     bound = won;
     at = now;

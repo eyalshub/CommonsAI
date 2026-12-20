@@ -18,7 +18,7 @@ const msg = (chatId: string, parentId: string | null, role: "user" | "assistant"
 
 test("migrations 9 to 11 create chats, chat_messages, chat_runs and chat_tasks", () => {
   const { db } = store();
-  expect(db.prepare("select max(version) as v from schema_version").get()).toEqual({ v: 11 });
+  expect(db.prepare("select max(version) as v from schema_version").get()).toEqual({ v: 12 });
   const names = (db.prepare("select name from sqlite_master where type = 'table' and name like 'chat%'").all() as { name: string }[]).map((r) => r.name).sort();
   expect(names).toEqual(["chat_messages", "chat_runs", "chat_tasks", "chats"]);
 });
@@ -177,15 +177,15 @@ test("view: the newest branch as text, no deleted chat, cut at maxChars", () => 
   expect(a2.id).toBeTruthy();
 });
 
-test("a file at schema 10 migrates to 11 and keeps its chats", () => {
+test("a file at schema 10 migrates to 12 and keeps its chats", () => {
   const dir = mkdtempSync(join(tmpdir(), "commons-mig-"));
   const file = join(dir, "c.db");
   const old = openDb(file);
-  old.exec("drop table chat_tasks; delete from schema_version where version = 11");
+  old.exec("drop view request_gaps; alter table request_meta drop column switch_reason; drop table chat_tasks; delete from schema_version where version >= 11");
   new ChatStore(old, (t) => redactCount(t)).ensure("chat-0001", "cv_1", "m", at(0));
   old.close();
   const db = openDb(file);
-  expect(db.prepare("select max(version) as v from schema_version").get()).toEqual({ v: 11 });
+  expect(db.prepare("select max(version) as v from schema_version").get()).toEqual({ v: 12 });
   expect(new ChatStore(db, (t) => redactCount(t)).open("chat-0001")).toBeTruthy();
   expect(db.prepare("select count(*) as n from chat_tasks").get()).toEqual({ n: 0 });
 });

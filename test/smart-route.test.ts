@@ -60,6 +60,10 @@ const SMART: Config["routing"] = {
   min_confidence: 0.7,
   signals: true,
 };
+/** Wave 0: each client row's [switched_from, request_meta.switch_reason], in order. */
+const switches = (db: { prepare(sql: string): { all(): unknown[] } }) =>
+  (db.prepare("select r.switched_from, m.switch_reason from requests r join request_meta m on m.request_id = r.id where r.origin = 'client' order by r.rowid").all() as Obj[])
+    .map((r) => [r.switched_from, r.switch_reason]);
 const ANSWER: FixtureLine = {
   seq: 1,
   at: "2026-11-17T10:00:00Z",
@@ -366,6 +370,7 @@ test("later turns: no classifier call; a long message upgrades fast → deep onc
     expect(classifierCalls()).toBe(1);
     expect(served()).toEqual(["m-fast", "m-fast", "m-deep", "m-deep"]);
     expect(decisions().map((d) => d.decided_by)).toEqual(["model", "upgrade"]);
+    expect(switches(c.db)).toEqual([[null, null], [null, null], ["m-fast", "upgrade"], [null, null]]);
   } finally {
     await c.close();
   }
@@ -381,6 +386,7 @@ test("regenerate (same newest text again) upgrades fast → balanced with decide
       ["fast", "model", "test"],
       ["balanced", "signal", "regenerate"],
     ]);
+    expect(switches(c.db)).toEqual([[null, null], ["m-fast", "signal"]]);
     expect(
       c
         .events()
@@ -866,7 +872,7 @@ const JEV_CFG = {
   price_in_per_mtok: 0.042,
   small_p: 0.6,
   min_confidence: 0.5,
-  strong_p: 0.35,
+  strong_p: 0.5,
   opener_p: 0.7,
   turn_checks: true,
 };
@@ -936,6 +942,7 @@ test("brokenModels: two retry-never errors in 24 h and no later success → brok
     at: string,
     retry?: "never" | "backoff",
     origin = "client",
+    code = "upstream.http_404",
   ) =>
     db
       .prepare(
@@ -949,7 +956,7 @@ test("brokenModels: two retry-never errors in 24 h and no later success → brok
         model,
         retry
           ? JSON.stringify({
-              code: "upstream.http_400",
+              code,
               owner: "provider",
               retry,
               message: "x",
@@ -968,6 +975,9 @@ test("brokenModels: two retry-never errors in 24 h and no later success → brok
   req("once", "2026-11-26T09:00:00Z", "never");
   req("side", "2026-11-26T08:00:00Z", "never", "commons");
   req("side", "2026-11-26T09:00:00Z", "never", "commons");
+  // Wave 3: a client-caused 400 (an unsupported parameter) or 422 never benches a model for everyone
+  req("badparam", "2026-11-26T08:00:00Z", "never", "client", "upstream.http_400");
+  req("badparam", "2026-11-26T09:00:00Z", "never", "client", "upstream.http_422");
   expect([...brokenModels(db, "2026-11-26T10:00:00.000Z")]).toEqual(["bad"]);
 });
 
@@ -1198,6 +1208,7 @@ test("jev: an opener binds chat/1 provisional; the next person turn with a task 
     ]);
     expect(rows[0]!.reason).toBe("opener (0.98)");
     expect(rows[1]!.reason).toBe("rebind; jev: strong");
+    expect(switches(t.c.db)).toEqual([[null, null], ["a1", "rebind"], [null, null]]);
     expect(t.judgments().map((j) => [j.kind, j.acted, j.bound_rung])).toEqual([
       ["first", "provisional", null],
       ["first", "rebind", 1],
@@ -1265,7 +1276,7 @@ test("jev: provisional chat, a side call (### Task:) and a tool loop never call 
   }
 });
 
-test("jev: a later turn whose rung is higher upgrades once (acted upgrade); a lower one records shadow_down and stays; after the upgrade no Jev call", async () => {
+test("jev: a later turn whose rung is higher upgrades once (acted upgrade); a lower one records shadow_down and stays; after the upgrade Jev still judges (Wave 1: for a move down), a same rung acts none", async () => {
   const t = await withJev(
     inOrder(
       jevReply({ p: MIDDLE }),
@@ -1298,13 +1309,82 @@ test("jev: a later turn whose rung is higher upgrades once (acted upgrade); a lo
       ["first", "bind", 2, null],
       ["turn", "shadow_down", 1, 2],
       ["turn", "upgrade", 3, 2],
+      ["turn", "none", 3, 3],
     ]);
-    expect(t.jev.calls).toHaveLength(3);
+    expect(t.jev.calls).toHaveLength(4);
     expect(t.jev.calls[1].state.recent_turns).toEqual([
       { role: "user", text: "explain how vaccines work" },
       { role: "assistant", text: "..." },
     ]);
     expect(t.jev.calls[1].questions.new_task).toBeDefined();
+  } finally {
+    await t.close();
+  }
+});
+
+// Wave 1: the cache window and the moves down. A STRONG first message binds s1 (chat/3); later turns are judged against it.
+const idleBy = (db: { prepare(sql: string): { run(...a: unknown[]): unknown } }, ms: number) =>
+  db.prepare("update requests set at = ? where origin = 'client'").run(new Date(Date.now() - ms).toISOString()); // the previous request ended ms ago
+const STUDY = [u("design a full study plan"), a("..."), u("thanks, one line?")];
+const moves = (t: { decided(): Obj[] }) => t.decided().map((r) => [r.model, r.decided_by, r.reason, r.rung]);
+
+test("wave 1: idle past cache_cold_ms (31 min) → Jev re-judges and moves down (decided_by model, switch_reason cache_cold, acted rebind); idle 29 min → held, shadow_down", async () => {
+  const cold = await withJev(inOrder(jevReply({ p: STRONG }), jevReply({ p: SMALL })), {}, { cache_cold_ms: 30 * 60 * 1000 });
+  try {
+    await cold.chat(STUDY.slice(0, 1));
+    idleBy(cold.c.db, 31 * 60 * 1000);
+    await cold.chat(STUDY);
+    expect(cold.served()).toEqual(["s1", "a1"]);
+    expect(moves(cold)).toEqual([["s1", "model", "jev: strong", 3], ["a1", "model", "cache_cold; jev: small", 1]]);
+    expect(cold.judgments().map((j) => j.acted)).toEqual(["bind", "rebind"]);
+    expect(switches(cold.c.db)).toEqual([[null, null], ["s1", "cache_cold"]]);
+  } finally {
+    await cold.close();
+  }
+  const warm = await withJev(inOrder(jevReply({ p: STRONG }), jevReply({ p: SMALL })));
+  try {
+    await warm.chat(STUDY.slice(0, 1));
+    idleBy(warm.c.db, 29 * 60 * 1000);
+    await warm.chat(STUDY);
+    expect(warm.served()).toEqual(["s1", "s1"]);
+    expect(warm.judgments().map((j) => j.acted)).toEqual(["bind", "shadow_down"]);
+  } finally {
+    await warm.close();
+  }
+});
+
+test("wave 1: warm, new_task >= 0.7 with a lower rung → moves down at once (switch_reason downgrade); new_task 0.69 → held", async () => {
+  const t = await withJev(inOrder(jevReply({ p: STRONG }), jevReply({ p: SMALL, newTask: 0.7 })));
+  try {
+    await t.chat(STUDY.slice(0, 1));
+    await t.chat(STUDY);
+    expect(t.served()).toEqual(["s1", "a1"]);
+    expect(moves(t).at(-1)).toEqual(["a1", "model", "new_task; jev: small", 1]);
+    expect(t.judgments().map((j) => j.acted)).toEqual(["bind", "rebind"]);
+    expect(switches(t.c.db)).toEqual([[null, null], ["s1", "downgrade"]]);
+  } finally {
+    await t.close();
+  }
+  const held = await withJev(inOrder(jevReply({ p: STRONG }), jevReply({ p: SMALL, newTask: 0.69 })));
+  try {
+    await held.chat(STUDY.slice(0, 1));
+    await held.chat(STUDY);
+    expect(held.served()).toEqual(["s1", "s1"]);
+  } finally {
+    await held.close();
+  }
+});
+
+test("wave 1: warm, a second shadow_down in a row moves down to Jev's rung; the first only records it", async () => {
+  const t = await withJev(inOrder(jevReply({ p: STRONG }), jevReply({ p: MIDDLE }), jevReply({ p: MIDDLE })));
+  try {
+    await t.chat(STUDY.slice(0, 1));
+    await t.chat(STUDY);
+    await t.chat([...STUDY, a("..."), u("and the budget?")]);
+    expect(t.served()).toEqual(["s1", "s1", "b1"]);
+    expect(moves(t).at(-1)).toEqual(["b1", "model", "shadow_down x2; jev: middle", 2]);
+    expect(t.judgments().map((j) => j.acted)).toEqual(["bind", "shadow_down", "rebind"]);
+    expect(switches(t.c.db).at(-1)).toEqual(["s1", "downgrade"]);
   } finally {
     await t.close();
   }
@@ -1568,6 +1648,7 @@ test("ladder: intermediate tool rounds offload to routing.tool_worker without ov
     ]);
     expect(t.served()).toEqual(["d1", "w1", "d1"]);
     expect(t.rows().map((r) => r.model)).toEqual(["d1"]); // DB binding stayed on d1
+    expect(switches(t.c.db)).toEqual([[null, null], ["d1", "tool_worker"], [null, null]]);
   } finally {
     await t.close();
   }
@@ -1583,4 +1664,16 @@ test("currentTurnToolRounds counts assistant tool turns, not tool results", () =
     { role: "assistant", tool_calls: [call("e")] }, { role: "tool", tool_call_id: "e", content: "x" },
   ] };
   expect(currentTurnToolRounds(body, "openai")).toBe(2);
+});
+
+test("pickWeighted: an OpenRouter :free model weighs like an unpriced one (the smallest priced weight), not 1 / 0.01", () => {
+  const cat = testCatalog([L("cheap", "chat", 2), L("dear", "chat", 2), L("x/y:free", "chat", 2)]);
+  const [cheap, dear, free] = cat.onRung("chat", 2, "openai");
+  const prices: Record<string, { in?: number; out?: number }> = { cheap: { in: 0.2, out: 0.8 }, dear: { in: 3, out: 6 }, "x/y:free": { in: 0, out: 0 } };
+  const price = (m: string) => prices[m];
+  // weights: cheap 1, dear 1/9, :free 1/9 → total 11/9; a draw of 0.5 lands on cheap (it had landed on :free at weight 100)
+  expect(pickWeighted([cheap!, dear!, free!], price, (() => { const xs = [0.5, 0.5]; return () => xs.shift()!; })(), 0.2).model).toBe(cheap);
+  let n = 0;
+  for (let i = 0; i < 1000; i++) if (pickWeighted([cheap!, dear!, free!], price, () => ((i * 0.618) % 1), 0).model === free) n++;
+  expect(n).toBeLessThan(150); // ~9% of draws, never most of them
 });

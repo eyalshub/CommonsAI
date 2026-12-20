@@ -100,7 +100,12 @@ test("config: routing.fallback defaults to true; false accepted; a string is a C
     return file;
   };
   const base = "providers: { anthropic: { kind: anthropic, key: $A } }\nmodels: [{ name: m, provider: anthropic, tier: fast }]\n";
-  expect(loadConfig(write(base), { A: "k" }).routing).toMatchObject({ fallback: true, smart: true, classifier: "deepseek/deepseek-v4-flash", classifier_timeout_ms: 6000, classifier_max_chars: 4000, daily_cap_usd: null, min_confidence: 0.7, signals: true, explore: 0.2, explore_max_ratio: 5 });
+  expect(loadConfig(write(base), { A: "k" }).routing).toMatchObject({ fallback: true, fallback_retry: true, fallback_hops: 2, non_stream_timeout_ms: 120000, smart: true, classifier: "m", classifier_timeout_ms: 6000, classifier_max_chars: 4000, daily_cap_usd: null, min_confidence: 0.7, signals: true, explore: 0.2, explore_max_ratio: 5 });
+  // Wave 2: the classifier defaults to the first fast catalog model that is not :free (no OpenRouter default); none fast → unset, rules decide
+  const two = "providers: { anthropic: { kind: anthropic, key: $A } }\nmodels: [{ name: a/b:free, provider: anthropic, tier: fast }, { name: c, provider: anthropic, tier: fast }]\n";
+  expect(loadConfig(write(two), { A: "k" }).routing.classifier).toBe("c");
+  const noFast = "providers: { anthropic: { kind: anthropic, key: $A } }\nmodels: [{ name: d, provider: anthropic, tier: deep }]\n";
+  expect(loadConfig(write(noFast), { A: "k" }).routing.classifier).toBeUndefined();
   expect(loadConfig(write(`${base}routing: { fallback: false }\n`), { A: "k" }).routing).toMatchObject({ fallback: false });
   expect(() => loadConfig(write(`${base}routing: { fallback: "yes" }\n`), { A: "k" })).toThrow(ConfigError);
   expect(() => loadConfig(write(`${base}routing: { fallback: "yes" }\n`), { A: "k" })).toThrow(/^routing\.fallback: /);

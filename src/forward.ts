@@ -15,13 +15,19 @@ export type UpstreamRequest = {
   signal: AbortSignal;
   session?: string; // the conversation id; sent as the OpenAI `user` when the provider has session_user (OpenClaw Stage B)
   endpoint?: "messages" | "count_tokens"; // anthropic only; default messages
-  fallback?: Resolved; // M7: tried once when `resolved` fails before its first byte (429, 5xx, no connection); never after
-  onAttempt?: (a: Attempt) => void; // M7: called as soon as the first attempt is classified as failed, before the fallback runs (the server cools the model here)
+  fallback?: Resolved[]; // M7, Wave 3: up to 2 hops, each tried in order when the one before fails before its first byte (429, 5xx, no connection); never after
+  retry?: boolean; // Wave 3: one jittered retry of `resolved` itself (retryDelay) before the first hop
+  onAttempt?: (a: Attempt) => void; // M7: called as soon as an attempt is classified as failed for good, before the next hop runs (the server cools the model here)
   headersTimeoutMs?: number; // default HEADERS_TIMEOUT_MS; tests set it short
+  nonStreamTimeoutMs?: number; // Wave 3: default NON_STREAM_TIMEOUT_MS; the whole non-stream answer, headers and body
 };
 
 /** A stream request with no response headers by then is aborted as upstream.unreachable (a fallback-class failure). */
 export const HEADERS_TIMEOUT_MS = 60_000;
+/** Wave 3: a non-stream request with no complete answer by then is aborted as upstream.unreachable. Its headers wait for the whole answer, so longer than HEADERS_TIMEOUT_MS. */
+export const NON_STREAM_TIMEOUT_MS = 120_000;
+/** Wave 3: at most this many fallback hops after `resolved`. */
+export const MAX_HOPS = 2;
 
 export type Captured = {
   status: number;
@@ -109,6 +115,9 @@ function fillUsage(u: Usage, raw: Obj | undefined) {
   u.output = num(raw.output_tokens) ?? num(raw.completion_tokens) ?? u.output;
   u.cache_write = num(raw.cache_creation_input_tokens) ?? u.cache_write;
   u.cache_read = num(raw.cache_read_input_tokens) ?? num(raw.prompt_tokens_details?.cached_tokens) ?? u.cache_read;
+  // Wave 3: shown only; already inside output (completion_tokens), never priced again
+  const reasoning = num(raw.completion_tokens_details?.reasoning_tokens) ?? num(raw.output_tokens_details?.reasoning_tokens);
+  if (reasoning !== null) u.reasoning = reasoning;
 }
 
 /** Summary of a complete (non-stream shaped) body of either format. */
@@ -186,24 +195,55 @@ function assembler(kind: Format) {
 }
 
 /**
- * One upstream call for `req.resolved`, the response streamed to `sink`. With `req.fallback`, a first attempt that fails before its first byte
- * (reasonOf ≠ null, client not aborted) is drained and the same path runs once more for the fallback; the client is headed only after that decision.
+ * One upstream call for `req.resolved`, the response streamed to `sink`. A first attempt that fails before its first byte (reasonOf ≠ null,
+ * client not aborted) is drained; with `req.retry` the same model is asked once more after `retryDelay` (skipped for a Retry-After over 1 s),
+ * then each `req.fallback` hop (at most MAX_HOPS) in order. The client is headed only by the attempt that answers or by the last one.
  */
 export async function forward(req: UpstreamRequest, sink: Sink): Promise<Captured> {
   const t0 = Date.now();
-  const first = await attempt(req, sink, t0, req.fallback !== undefined);
-  if ("reason" in first) {
-    req.onAttempt?.(first);
-    const cap = (await attempt({ ...req, resolved: req.fallback! }, sink, t0, false)) as Captured;
-    cap.attempts = [first];
-    // M7 review: the fallback model's own fallback-class failure cools it too; it stays the request's error and is never a third call
-    const code = cap.error?.code;
-    const reason = code === "upstream.unreachable" ? "unreachable" : code === "client.aborted" ? null : reasonOf(cap.status, false);
-    if (reason) req.onAttempt?.({ model: req.fallback!.model, provider: req.fallback!.providerName, reason, status: reason === "unreachable" ? null : cap.status, retryAfter: cap.retryAfter, ms: Date.now() - t0 });
-    return cap;
+  const chain = [req.resolved, ...(req.fallback ?? []).slice(0, MAX_HOPS)];
+  const attempts: Attempt[] = [];
+  for (let i = 0; ; i++) {
+    const hop = { ...req, resolved: chain[i]! };
+    const more = i < chain.length - 1;
+    let got = await attempt(hop, sink, t0, more || (i === 0 && req.retry === true));
+    if (i === 0 && req.retry && "reason" in got) {
+      const wait = retryDelay(got.retryAfter);
+      if (wait !== null) {
+        attempts.push(got); // not cooled: a transient failure the retry fixes must not bench the model
+        await sleep(wait, req.signal);
+        got = await attempt(hop, sink, t0, more);
+      }
+    }
+    if ("reason" in got) {
+      req.onAttempt?.(got);
+      attempts.push(got);
+      continue;
+    }
+    got.attempts = attempts;
+    // M7 review: the last model's own fallback-class failure cools it too; it stays the request's error and is never one more call
+    const code = got.error?.code;
+    const reason = code === "upstream.unreachable" ? "unreachable" : code === "client.aborted" ? null : reasonOf(got.status, false);
+    if (reason && attempts.length) req.onAttempt?.({ model: hop.resolved.model, provider: hop.resolved.providerName, reason, status: reason === "unreachable" ? null : got.status, retryAfter: got.retryAfter, ms: Date.now() - t0 });
+    return got;
   }
-  return first;
 }
+
+/** Wave 3: the pause before the one retry: 300–800 ms jittered, or a Retry-After of at most 1 s; null (no retry) for a longer one. */
+export function retryDelay(retryAfter: string | null, random = Math.random, now = Date.now()): number | null {
+  const jitter = 300 + random() * 500;
+  if (retryAfter === null) return jitter;
+  const t = retryAfter.trim();
+  const s = /^\d+(\.\d+)?$/.test(t) ? Number(t) : (Date.parse(t) - now) / 1000; // an HTTP date; one already past → ≤ 0 → jitter; garbage → NaN → no retry
+  if (s > 1) return null;
+  return Number.isNaN(s) ? null : Math.max(jitter, s * 1000);
+}
+
+const sleep = (ms: number, signal: AbortSignal) =>
+  new Promise<void>((done) => {
+    const t = setTimeout(done, ms);
+    signal.addEventListener("abort", () => { clearTimeout(t); done(); }, { once: true });
+  });
 
 /** The call for `req.resolved`; with `mayFallBack`, a fallback-class failure returns the Attempt instead of answering the client. */
 async function attempt(req: UpstreamRequest, sink: Sink, t0: number, mayFallBack: boolean): Promise<Captured | Attempt> {
@@ -222,13 +262,14 @@ async function attempt(req: UpstreamRequest, sink: Sink, t0: number, mayFallBack
   const head = (status: number, headers: Record<string, string>) => { headed = true; sink.writeHead(status, headers); };
   const fault = () => { cap.parseFault ??= { code: "commons.parse_failed", owner: "commons", retry: "never" }; };
   const aborted = (): TypedError | null => (req.signal.aborted ? { code: "client.aborted", owner: "client", retry: "never" } : null);
-  // a stream that sends no headers in time is a hung provider: abort it as unreachable, so the fallback runs. Not for non-stream calls,
-  // whose headers wait for the whole answer (a long reasoning reply is legitimately slow).
+  // a stream that sends no headers in time is a hung provider: abort it as unreachable, so the fallback runs. A non-stream call's headers
+  // wait for the whole answer (a long reasoning reply is legitimately slow), so it gets the longer NON_STREAM_TIMEOUT_MS for headers and body (Wave 3).
   const hung = new AbortController();
-  const timer = stream ? setTimeout(() => hung.abort(), req.headersTimeoutMs ?? HEADERS_TIMEOUT_MS) : undefined;
+  const limitMs = stream ? (req.headersTimeoutMs ?? HEADERS_TIMEOUT_MS) : (req.nonStreamTimeoutMs ?? NON_STREAM_TIMEOUT_MS);
+  const timer = setTimeout(() => hung.abort(), limitMs);
   try {
     const res = await fetch(upstreamUrl(req), { method: "POST", headers: upstreamHeaders(req), body: JSON.stringify(prepareBody(req, cap.droppedFields)), signal: AbortSignal.any([req.signal, hung.signal]) })
-      .finally(() => clearTimeout(timer));
+      .finally(() => { if (stream) clearTimeout(timer); });
     cap.status = res.status;
     cap.retryAfter = res.headers.get("retry-after");
     if (mayFallBack && reasonOf(res.status, false) && !aborted()) {
@@ -294,13 +335,15 @@ async function attempt(req: UpstreamRequest, sink: Sink, t0: number, mayFallBack
     }
   } catch (e) {
     if (mayFallBack && cap.status === 0 && !aborted()) return failed(null, null); // the fetch itself threw: nothing was headed
-    const message = hung.signal.aborted ? `no response headers within ${(req.headersTimeoutMs ?? HEADERS_TIMEOUT_MS) / 1000} s` : e instanceof Error ? e.message : String(e);
+    const message = hung.signal.aborted ? (stream ? `no response headers within ${limitMs / 1000} s` : `no complete answer within ${limitMs / 1000} s`) : e instanceof Error ? e.message : String(e);
     cap.error = aborted() ?? { code: "upstream.unreachable", owner: "provider", retry: "backoff", message };
     if (!headed && !aborted()) {
       if (cap.status === 0) cap.status = 502;
       head(502, { "content-type": "application/json" });
       sink.write(Buffer.from(JSON.stringify({ type: "error", error: { type: cap.error.code, message: cap.error.message } })));
     }
+  } finally {
+    clearTimeout(timer); // also on the early Attempt returns
   }
   // usage and cost already seen stay: the provider bills the input of a stream that was cut (message_start carries it)
   if (cap.error?.code === "client.aborted" || cap.error?.code === "upstream.stream_closed") cap.summary.stopReason = "aborted";

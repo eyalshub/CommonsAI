@@ -31,14 +31,14 @@ export async function startJev(answer: (body: any) => { status?: number; json?: 
 }
 
 /** The documented response shape (`new_task` always answered; parseJev ignores it on a first message). Defaults: chat, [0.9, 0.1, 0, 0, 0], 0.9, opener 0.02, newTask 0.1. */
-export function jevReply(o: { family?: Family; p?: number[]; confidence?: number; opener?: number; newTask?: number } = {}): unknown {
+export function jevReply(o: { family?: Family; p?: number[]; confidence?: number; opener?: number; newTask?: number; cheapFails?: number } = {}): unknown {
   const family = o.family ?? "chat";
   const p = o.p ?? [0.9, 0.1, 0, 0, 0];
   const answers: Record<string, unknown> = {
     family: { type: "choice", choice: family, confidence: 0.9, probabilities: { chat: 0.05, code: 0.05, deep: 0.05, [family]: 0.9 } },
     complexity: { type: "score", score: p.reduce((s, x, i) => s + x * i, 0), confidence: o.confidence ?? 0.9, probabilities: Object.fromEntries(p.map((x, i) => [String(i), x])) },
     opener: { type: "noul", noul: o.opener ?? 0.02 },
-    cheap_fails: { type: "noul", noul: 0.1 },
+    cheap_fails: { type: "noul", noul: o.cheapFails ?? 0.9 }, // Wave 1: rung 3 needs >= 0.6, so a STRONG reply still means rung 3
     new_task: { type: "noul", noul: o.newTask ?? 0.1 },
   };
   return { model: "jev-1.14.0", answers, usage: { input_tokens: 1000, output_tokens: 0 } };

@@ -3,7 +3,8 @@ import type { Price } from "./config.ts";
 import type { RequestRow, Usage } from "./record.ts";
 
 export type PriceOverride = Partial<Record<"in" | "out" | "cache_read" | "cache_write", number>>;
-export type CostLine = { seq: number; model: string; usage: Usage; reported: number | null; computed: number | null; unknown: boolean };
+/** `reasoning` (Wave 3): the reasoning tokens inside `usage.output`, shown only, never priced on top; null when the row's stored response does not say. */
+export type CostLine = { seq: number; model: string; usage: Usage; reported: number | null; computed: number | null; unknown: boolean; reasoning: number | null };
 /** `agent` is client rows with no purpose (spec §8); `side` the client's rows with one (side calls); `overhead` Commons's own calls. */
 export type CostResult = { lines: CostLine[]; agent: number; side: number; overhead: number; unknownModels: string[]; cacheRead: number; prompt: number };
 /** A request row with its request_meta provider kind and its engine run's price snapshot (`RecordStore.pricedRows`); both absent on a bare row. */
@@ -31,6 +32,18 @@ function pricedUsage(r: RequestRow, format: string, always = false): Usage {
   if (always || u.input !== null) for (const k of none ?? []) u[k] ??= 0;
   if (none && u.input !== null) u.input = Math.max(0, u.input - (u.cache_read ?? 0)); // F1: OpenAI's prompt_tokens includes the cached tokens, priced once at cache_read
   return u;
+}
+
+/** Wave 3: OpenAI/OpenRouter `usage.completion_tokens_details.reasoning_tokens` (Responses: `output_tokens_details`) from the stored response; only `store_bodies: full` keeps it, and the dashboard queries never select it. */
+function reasoningOf(r: RequestRow): number | null {
+  if (!r.response_json?.includes("reasoning_tokens")) return null;
+  try {
+    const u = JSON.parse(r.response_json)?.usage;
+    const v = u?.completion_tokens_details?.reasoning_tokens ?? u?.output_tokens_details?.reasoning_tokens;
+    return typeof v === "number" ? v : null;
+  } catch {
+    return null;
+  }
 }
 
 const FIELDS = [["input", "in"], ["output", "out"], ["cache_read", "cache_read"], ["cache_write", "cache_write"]] as const;
@@ -63,7 +76,7 @@ export function priceRequests(rows: PricedRow[], catalog: Catalog, override?: Pr
     const reported = r.cost_usd;
     const cost = reported ?? computed;
     if (reported === null && priceGap(pricedUsage(r, format, true), merged) && !result.unknownModels.includes(r.served_model)) result.unknownModels.push(r.served_model);
-    result.lines.push({ seq: r.seq, model: r.served_model, usage, reported, computed, unknown: cost === null });
+    result.lines.push({ seq: r.seq, model: r.served_model, usage, reported, computed, unknown: cost === null, reasoning: reasoningOf(r) });
     // spec §8: agent = client rows with no purpose; side = the client's side calls
     const bucket = r.origin === "commons" ? "overhead" : r.purpose == null ? "agent" : "side";
     if (cost !== null) result[bucket] += cost;
@@ -89,6 +102,11 @@ export function renderCostTable(result: CostResult): string {
   const fmt = (r: string[]) => r.map((c, i) => (i === 1 || i === 6 ? c.padEnd(widths[i]!) : c.padStart(widths[i]!))).join("  ").trimEnd();
   const out = [fmt(head), ...body.map(fmt), "", `agent     ${usd(result.agent)}`, ...(result.side > 0 ? [`side      ${usd(result.side)}`] : []), `overhead  ${usd(result.overhead)}`];
   if (result.prompt > 0) out.push(`cache hit ${((100 * result.cacheRead) / result.prompt).toFixed(1)}% of agent prompt tokens (${result.cacheRead} of ${result.prompt})`);
+  const withReasoning = result.lines.filter((l) => l.reasoning !== null);
+  if (withReasoning.length) {
+    const sum = (k: (l: CostLine) => number) => withReasoning.reduce((n, l) => n + k(l), 0);
+    out.push(`reasoning ${sum((l) => l.reasoning!)} of ${sum((l) => l.usage.output ?? 0)} output tokens on ${withReasoning.length} rows (inside output, not priced twice)`);
+  }
   if (result.unknownModels.length) out.push(`unknown prices: ${result.unknownModels.join(", ")} (add a price in commons.yaml or pass --input/--output/--cache-read/--cache-write)`);
   return out.join("\n") + "\n";
 }

@@ -266,6 +266,36 @@ test("switchedFrom and compareGroup are written to switched_from and compare_gro
   expect(get(b.requestId)).toEqual({ switched_from: null, compare_group: null });
 });
 
+test("Wave 0: meta.switchReason is written to request_meta.switch_reason only beside a switched_from; otherwise NULL", () => {
+  const { db, store } = setup();
+  const a = store.write(record({ switchedFrom: "m-old", meta: { providerKind: "anthropic", switchReason: "vision" } }));
+  const b = store.write(record({ meta: { providerKind: "anthropic", switchReason: "vision" } })); // no switch: the reason is dropped
+  const c = store.write(record({ switchedFrom: "m-old" }));
+  const get = (id: string) => (db.prepare("select switch_reason from request_meta where request_id = ?").get(id) as { switch_reason: string | null }).switch_reason;
+  expect([get(a.requestId), get(b.requestId), get(c.requestId)]).toEqual(["vision", null, null]);
+});
+
+test("schema 12: a schema-11 db gains request_meta.switch_reason (old rows NULL) and request_gaps: previous end (at + duration_ms) to this at, per conversation by seq", () => {
+  const path = join(mkdtempSync(join(tmpdir(), "commons-v12-")), "commons.db");
+  const v11 = new DatabaseSync(path);
+  migrateTo(v11, 11);
+  v11.exec(`insert into conversations(id, conversation_key, client, first_at, last_at) values ('cv1', 'k', 'other', '2026-12-20T10:00:00Z', '2026-12-20T10:00:00Z');
+    insert into requests(id, conversation_id, seq, at, endpoint, origin, requested_model, served_model, served_provider, stream, duration_ms, cache_read)
+      values ('r1', 'cv1', 1, '2026-12-20T10:00:00.000Z', 'messages', 'client', 'm', 'm', 'p', 0, 1500, 0),
+             ('r2', 'cv1', 2, '2026-12-20T10:00:04.000Z', 'messages', 'client', 'm', 'm', 'p', 0, 1000, 80);
+    insert into request_meta(request_id, run_id, ok, provider_kind) values ('r1', 'legacy', 1, 'anthropic');`);
+  v11.close();
+  const db = openDb(path);
+  expect(db.prepare("select max(version) as v from schema_version").get()).toEqual({ v: 12 });
+  expect(columns(db, "request_meta")).toContain("switch_reason");
+  expect(db.prepare("select switch_reason from request_meta where request_id = 'r1'").get()).toEqual({ switch_reason: null });
+  expect(db.prepare("select request_id, gap_ms, cache_read from request_gaps order by seq").all()).toEqual([
+    { request_id: "r1", gap_ms: null, cache_read: 0 },
+    { request_id: "r2", gap_ms: 2500, cache_read: 80 },
+  ]);
+  db.close();
+});
+
 test("write inserts request_meta in the same transaction: ok, run_id, provider_kind, redactions count; a failing meta insert rolls back the request row", () => {
   const { db, dir, store } = setup();
   const secret = "OWNSECRETVALUE123456";
@@ -306,15 +336,15 @@ test("write inserts conversation_meta once per conversation with project_source 
 
 const columns = (db: DatabaseSync, table: string) => (db.prepare(`pragma table_info(${table})`).all() as { name: string }[]).map((c) => c.name);
 
-test("schema 4: fresh database has the new columns (schema_version now 11); reopening applies nothing", () => {
+test("schema 4: fresh database has the new columns (schema_version now 12); reopening applies nothing", () => {
   const path = join(mkdtempSync(join(tmpdir(), "commons-v4-")), "commons.db");
   const db = openDb(path);
   expect(columns(db, "request_meta")).toEqual(expect.arrayContaining(["tools_offered", "tools_bytes", "system_bytes", "tools_names"]));
   expect(columns(db, "tool_calls")).toEqual(expect.arrayContaining(["result_chars", "result_error"]));
-  expect(db.prepare("select max(version) as v from schema_version").get()).toEqual({ v: 11 });
+  expect(db.prepare("select max(version) as v from schema_version").get()).toEqual({ v: 12 });
   db.close();
   const again = openDb(path);
-  expect(again.prepare("select count(*) as n from schema_version").get()).toEqual({ n: 11 });
+  expect(again.prepare("select count(*) as n from schema_version").get()).toEqual({ n: 12 });
   again.close();
 });
 
@@ -325,7 +355,7 @@ test("schema 5: a database at schema 4 gains route_decisions, rows kept; a fresh
   v4.exec("insert into conversations(id, conversation_key, client, first_at, last_at) values ('cv1', 'k', 'other', '2026-11-01T00:00:00Z', '2026-11-01T00:00:00Z')");
   v4.close();
   const db = openDb(path);
-  expect(db.prepare("select max(version) as v from schema_version").get()).toEqual({ v: 11 });
+  expect(db.prepare("select max(version) as v from schema_version").get()).toEqual({ v: 12 });
   expect(columns(db, "route_decisions")).toEqual(["id", "conversation_id", "at", "tier", "model", "decided_by", "reason", "confidence", "classifier_request_id", "family", "score", "rung", "pool", "pick", "classifier_model", "classifier_prompt", "judgment_id", "provisional", "weighting", "borrowed"]); // + routing ladder schema 6, + Jev router schema 8
   expect(db.prepare("select count(*) as n from conversations").get()).toEqual({ n: 1 });
   db.close();
@@ -414,7 +444,7 @@ test("migration 7 adds turn_key and user_index", () => {
   v6.exec("insert into turns(id, conversation_id, idx, started_seq, prompt_text, status) values ('tn1', 'cv1', 1, 1, 'hi', 'open')");
   v6.close();
   const db = openDb(path);
-  expect(db.prepare("select max(version) as v from schema_version").get()).toEqual({ v: 11 });
+  expect(db.prepare("select max(version) as v from schema_version").get()).toEqual({ v: 12 });
   expect(columns(db, "turns")).toEqual(expect.arrayContaining(["turn_key", "user_index"]));
   expect(db.prepare("select id, turn_key, user_index from turns").all()).toEqual([{ id: "tn1", turn_key: null, user_index: null }]);
   db.close();

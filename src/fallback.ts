@@ -49,7 +49,10 @@ export function reasonOf(status: number | null, unreachable: boolean): FallbackR
   return null;
 }
 
-/** The first candidate that is not the failed model and not cool, in catalog order. */
-export function pickFallback(all: Resolved[], failed: string, cool: Cooldowns, now = Date.now()): Resolved | undefined {
-  return all.find((r) => r.model !== failed && !cool.isCool(r.model, now));
+/** Every candidate that is not the failed model and not cool, in catalog order (Wave 3: the server takes the first hops from it). */
+export function pickFallbacks(all: Resolved[], failed: string, cool: Cooldowns, now = Date.now()): Resolved[] {
+  return all.filter((r) => r.model !== failed && !cool.isCool(r.model, now));
 }
+
+/** The first of `pickFallbacks`. */
+export const pickFallback = (all: Resolved[], failed: string, cool: Cooldowns, now = Date.now()): Resolved | undefined => pickFallbacks(all, failed, cool, now)[0];

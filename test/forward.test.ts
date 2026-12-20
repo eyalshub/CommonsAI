@@ -630,7 +630,7 @@ test("translated non-stream body cut mid-way: the client still gets one head, a 
 
 const ok = (text: string) => ({ status: 200, body: JSON.stringify({ id: "msg_2", type: "message", role: "assistant", model: "fallback-model", content: [{ type: "text", text }], stop_reason: "end_turn", usage: { input_tokens: 3, output_tokens: 2 } }) });
 const fallbackReq = (over: Partial<UpstreamRequest> & { url?: string } = {}) =>
-  req({ fallback: { ...resolved("anthropic"), model: "fallback-model" }, ...over });
+  req({ fallback: [{ ...resolved("anthropic"), model: "fallback-model" }], ...over });
 const fresh = () => { byModel = null; models.length = 0; script = {}; };
 
 test("429 on the first attempt with fallback set: the client gets the fallback's 200 body, servedModel = fallback, attempts = [{ reason rate_limited, status 429, retryAfter '2' }], the mock saw both models once", async () => {
@@ -655,7 +655,7 @@ test("refused connection then 200: attempts [{ reason unreachable, status null }
   fresh();
   script = ok("from b");
   const s = sink();
-  const cap = await forward(fallbackReq({ url: "http://127.0.0.1:1", fallback: { ...resolved("anthropic", base), model: "fallback-model" } }), s);
+  const cap = await forward(fallbackReq({ url: "http://127.0.0.1:1", fallback: [{ ...resolved("anthropic", base), model: "fallback-model" }] }), s);
   expect(models).toEqual(["fallback-model"]);
   expect(s.status).toBe(200);
   expect(cap.status).toBe(200);
@@ -741,5 +741,80 @@ test("no fallback set: a 429 is passed through exactly as before (existing asser
   expect(cap.error).toEqual({ code: "upstream.http_429", owner: "provider", retry: "backoff", status: 429 });
   expect(cap.servedModel).toBe("served-model");
   expect(cap.attempts).toEqual([]);
+  fresh();
+});
+
+// --- Wave 3: non-stream timeout, one retry, two hops, reasoning tokens -----------------------------------------
+
+test("wave 3: a non-stream call with no complete answer within nonStreamTimeoutMs is upstream.unreachable (502); with a fallback the fallback answers", async () => {
+  fresh();
+  script = { ...ok("too slow"), delayMs: 400 };
+  const s = sink();
+  const cap = await forward(req({ nonStreamTimeoutMs: 50 }), s);
+  expect(s.status).toBe(502);
+  expect(cap.error).toMatchObject({ code: "upstream.unreachable", retry: "backoff", message: "no complete answer within 0.05 s" });
+  fresh();
+  byModel = { "served-model": { ...ok("too slow"), delayMs: 400 }, "fallback-model": ok("from b") };
+  const cap2 = await forward(fallbackReq({ nonStreamTimeoutMs: 50 }), sink());
+  expect(cap2.error).toBeNull();
+  expect(cap2.servedModel).toBe("fallback-model");
+});
+
+test("wave 3: retry — a 503 then a 200 on the same model after a 300–800 ms pause: no fallback call, the failed try is in attempts, onAttempt (cooling) not called", async () => {
+  fresh();
+  let calls = 0;
+  const flaky = { status: 503, body: '{"type":"error","error":{"type":"api_error","message":"busy"}}' };
+  byModel = { "fallback-model": ok("from b") };
+  // the mock serves `script` for served-model: switch it to a 200 after the first call
+  script = flaky;
+  const cooled: string[] = [];
+  const t = Date.now();
+  const p = forward(fallbackReq({ retry: true, onAttempt: (a) => cooled.push(a.model) }), sink());
+  const timer = setInterval(() => { if (models.length >= 1 && calls++ === 0) script = ok("second try"); }, 5);
+  const cap = await p;
+  clearInterval(timer);
+  expect(Date.now() - t).toBeGreaterThanOrEqual(290);
+  expect(models).toEqual(["served-model", "served-model"]);
+  expect(cap.servedModel).toBe("served-model");
+  expect(cap.summary.text).toBe("second try");
+  expect(cap.attempts).toEqual([expect.objectContaining({ model: "served-model", reason: "unavailable", status: 503 })]);
+  expect(cooled).toEqual([]);
+});
+
+test("wave 3: retryDelay — no Retry-After → 300–800 ms; '1' → 1000 ms; '0' → the jitter; '2' or garbage → null (no retry, straight to the fallback)", async () => {
+  const { retryDelay } = await import("../src/forward.ts");
+  expect(retryDelay(null, () => 0)).toBe(300);
+  expect(retryDelay(null, () => 1)).toBe(800);
+  expect(retryDelay("1", () => 0)).toBe(1000);
+  expect(retryDelay("0", () => 0.5)).toBe(550);
+  expect(retryDelay("2", () => 0)).toBeNull();
+  expect(retryDelay("soon", () => 0)).toBeNull();
+});
+
+test("wave 3: two hops — the first model and the first hop fail (429 Retry-After 5: no retry), the second hop answers; both failures cooled, in order", async () => {
+  fresh();
+  const busy = { status: 429, body: '{"type":"error","error":{"type":"rate_limit_error","message":"slow"}}', headers: { "retry-after": "5" } };
+  byModel = { "served-model": busy, "hop-1": { status: 502, body: "{}" }, "hop-2": ok("from c") };
+  const cooled: string[] = [];
+  const hops = [{ ...resolved("anthropic"), model: "hop-1" }, { ...resolved("anthropic"), model: "hop-2" }, { ...resolved("anthropic"), model: "hop-3" }];
+  const cap = await forward(req({ fallback: hops, retry: true, onAttempt: (a) => cooled.push(a.model) }), sink());
+  // served-model: Retry-After 5 > 1 s skips the retry; hop-1 has no retry; hop-3 is past MAX_HOPS and never called
+  expect(models).toEqual(["served-model", "hop-1", "hop-2"]);
+  expect(cap.servedModel).toBe("hop-2");
+  expect(cap.summary.text).toBe("from c");
+  expect(cap.attempts.map((a) => [a.model, a.reason])).toEqual([["served-model", "rate_limited"], ["hop-1", "unavailable"]]);
+  expect(cooled).toEqual(["served-model", "hop-1"]);
+});
+
+test("wave 3: reasoning tokens from completion_tokens_details (non-stream and stream) land on usage.reasoning; output keeps the full completion count", async () => {
+  fresh();
+  const usage = { prompt_tokens: 10, completion_tokens: 50, completion_tokens_details: { reasoning_tokens: 30 } };
+  script = { status: 200, body: JSON.stringify({ id: "c", object: "chat.completion", choices: [{ index: 0, message: { role: "assistant", content: "ok" }, finish_reason: "stop" }], usage }) };
+  const cap = await forward(req({ kind: "openai" }), sink());
+  expect(cap.usage).toMatchObject({ input: 10, output: 50, reasoning: 30 });
+  fresh();
+  script = { contentType: "text/event-stream", frames: [chunk({ id: "c", choices: [{ index: 0, delta: { content: "ok" }, finish_reason: "stop" }] }), chunk({ id: "c", choices: [], usage }), chunk("[DONE]")] };
+  const cap2 = await forward(req({ kind: "openai", body: { model: "x", stream: true, messages: [] } }), sink());
+  expect(cap2.usage).toMatchObject({ output: 50, reasoning: 30 });
   fresh();
 });

@@ -23,13 +23,17 @@ export function nextStronger(t: RouteTier): RouteTier | undefined {
   return t === "fast" ? "balanced" : t === "balanced" ? "deep" : undefined;
 }
 
-const DEEP_EN = ["analyze", "analyse", "compare", "comparison", "design", "architecture", "prove", "proof", "plan ", "strategy", "trade-off", "tradeoff", "pros and cons", "in depth", "step by step", "evaluate", "research"];
+const DEEP_EN = ["analyze", "analyse", "compare", "comparison", "design", "architecture", "prove", "proof", "plan", "strategy", "trade-off", "tradeoff", "pros and cons", "in depth", "step by step", "evaluate", "research"];
 const DEEP_HE = ["נתח", "ניתוח", "השווה", "השוואה", "תכנן", "תכנון", "תוכנית", "אסטרטגי", "ארכיטקטורה", "הוכח", "הוכחה", "יתרונות וחסרונות", "לעומק", "שלב אחר שלב", "הערך", "מחקר", "חקור"];
 const CODE_EN = ["code", "function", "bug", "error", "exception", "stack trace", "compile", "script", "regex", "sql", "typescript", "javascript", "python", "refactor", "debug"];
 const CODE_HE = ["קוד", "פונקציה", "באג", "שגיאה", "סקריפט", "תכנות", "דיבאג"];
 const STACK = /(^|\n)\s*(at \S+ \(|Traceback \(most recent call last\)|File "[^"]+", line \d+|\w+Error: )/;
 
-const has = (text: string, words: string[]) => words.some((w) => text.includes(w));
+const has = (text: string, words: string[]) => words.some((w) => text.includes(w)); // Hebrew: substrings, its prefixes (ה, ו, ב, ל) attach to the word
+/** English keywords as whole words (an optional plural s), the edge test `correctionOf` uses: "decode", "barcode", "explanation" no longer match. */
+const words = (list: string[]) => new RegExp(`(?<![a-z0-9])(?:${list.map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|")})s?(?![a-z0-9])`);
+const DEEP_EN_RE = words(DEEP_EN);
+const CODE_EN_RE = words(CODE_EN);
 
 /** The tier the rules give the newest person text; `reason` is the rule's name. Empty or image-only text → balanced. */
 export function rulesTier(text: string, hasDocument: boolean): { tier: RouteTier; reason: string } {
@@ -37,10 +41,10 @@ export function rulesTier(text: string, hasDocument: boolean): { tier: RouteTier
   const low = t.toLowerCase();
   if (hasDocument) return { tier: "deep", reason: "rule:document" };
   if (t.length > 2000) return { tier: "deep", reason: "rule:long" };
-  if (has(low, DEEP_EN) || has(t, DEEP_HE)) return { tier: "deep", reason: "rule:deep_keyword" };
+  if (DEEP_EN_RE.test(low) || has(t, DEEP_HE)) return { tier: "deep", reason: "rule:deep_keyword" };
   if (t.includes("```")) return { tier: "code", reason: "rule:code_block" };
   if (STACK.test(t)) return { tier: "code", reason: "rule:stack_trace" };
-  if (has(low, CODE_EN) || has(t, CODE_HE)) return { tier: "code", reason: "rule:code_keyword" };
+  if (CODE_EN_RE.test(low) || has(t, CODE_HE)) return { tier: "code", reason: "rule:code_keyword" };
   if (!t) return { tier: "balanced", reason: "rule:default" };
   if (t.length < 120) return { tier: "fast", reason: "rule:short" }; // tuned on the fixture: a 168-char Hebrew request for detail is balanced
   return { tier: "balanced", reason: "rule:default" };

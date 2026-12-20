@@ -1,5 +1,26 @@
 import type { Config, Family, ModelEntry, Price, Provider, Rung, Tier } from "./config.ts";
 import type { Discovery } from "./discovery.ts";
+import { readFileSync } from "node:fs";
+
+type LiteLlmEntry = { litellm_provider?: string; input_cost_per_token?: number; output_cost_per_token?: number; cache_read_input_token_cost?: number; cache_creation_input_token_cost?: number };
+let fallback: Map<string, Price> | undefined;
+/** Wave 2: src/model-prices.json, a LiteLLM model_prices-shaped subset (Fireworks, Together), keyed by its full name and by the name without the `<litellm_provider>/` prefix. Read on first use. */
+export function fallbackPrice(model: string): Price | undefined {
+  if (!fallback) {
+    fallback = new Map();
+    const raw = JSON.parse(readFileSync(new URL("./model-prices.json", import.meta.url), "utf8")) as Record<string, LiteLlmEntry>;
+    const perM = (v: number | undefined) => (v === undefined ? undefined : +(v * 1e6).toPrecision(12)); // per token → per Mtok, float noise trimmed
+    for (const [key, e] of Object.entries(raw)) {
+      const price = Object.fromEntries(
+        Object.entries({ in: perM(e.input_cost_per_token), out: perM(e.output_cost_per_token), cache_read: perM(e.cache_read_input_token_cost), cache_write: perM(e.cache_creation_input_token_cost) }).filter(([, v]) => v !== undefined),
+      ) as Price;
+      fallback.set(key, price);
+      const prefix = `${e.litellm_provider}/`;
+      if (e.litellm_provider && key.startsWith(prefix)) fallback.set(key.slice(prefix.length), price);
+    }
+  }
+  return fallback.get(model);
+}
 
 export type Format = "anthropic" | "openai";
 export type Resolved = {
@@ -116,17 +137,18 @@ export class Catalog {
     return this.config.models.some((m) => m.name === model);
   }
 
-  /** A `price:` in the yaml wins (G4); else the discovered price on `provider`, or on each discovering provider in config order. */
+  /** A `price:` in the yaml wins (G4); else the discovered price on `provider`, or on each discovering provider in config order; else the local fallback map (Wave 2). */
   price(model: string, provider?: string): Price | undefined {
     const own = this.config.models.find((m) => m.name === model)?.price;
-    if (own || !this.discovered) return own;
+    if (own) return own;
+    if (!this.discovered) return fallbackPrice(model);
     const { providers } = this.config;
     const names = provider === undefined ? Object.keys(providers).filter((n) => providers[n]!.discover) : [provider];
     for (const p of names) {
       const found = this.discovered.find(p, model);
       if (found && Object.keys(found.price).length) return found.price; // {} would freeze an empty price into a run snapshot
     }
-    return undefined;
+    return fallbackPrice(model);
   }
 
   /** The model takes image input, per a discovering provider's list; unknown (no discovery, not listed) → false. */

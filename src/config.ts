@@ -103,7 +103,7 @@ export const CLASSIFIER_DEFAULTS = {
 } as const;
 
 /**
- * M7 D2: `fallback` (default true) tries one other model of a `pick` alias's tier. M11: smart routing of `commons-auto` chats.
+ * M7 D2: `fallback` (default true) tries one other model of a `pick` alias's tier. Wave 3: one jittered retry first, then up to 2 hops; `non_stream_timeout_ms`. M11: smart routing of `commons-auto` chats.
  * The M11 fields are always set by loadConfig; optional so a hand-built config (tests) keeps today's routing (smart off).
  */
 export type RoutingConfig = {
@@ -126,7 +126,11 @@ export type RoutingConfig = {
   jev?: JevConfig; // Jev router §4: Jev classifies ladder chats first; absent = the ladder classifier only
   tool_worker?: string; // catalog model used during mid-turn tool loops instead of a heavy Rung 3 model
   max_tool_rounds?: number; // circuit breaker: max tool rounds per user turn before forcing synthesis; default 6
+  fallback_retry?: boolean; // Wave 3: one jittered retry of the model itself before the fallback; schema default true, absent (a hand-built config) = off
+  fallback_hops?: number; // Wave 3: 1 or 2 fallback models after the first; schema default 2, absent = 1 (M7)
+  non_stream_timeout_ms?: number; // Wave 3: a non-stream upstream call with no complete answer by then is unreachable (fallback-class); default 120 s
   tool_result_max_chars?: number; // trims new tool outputs in the current turn to prevent context explosion; default 4000
+  cache_cold_ms?: number; // Wave 1: a Jev ladder chat idle longer than this (previous request's end to now) is re-judged from scratch, down too; default 30 min
 };
 
 /** Jev router spec §4: TypeSafe's Jev judges family and complexity; the probability thresholds drive `jevRung`. */
@@ -360,7 +364,7 @@ const schema = z
       .object({
         fallback: z.boolean().default(true),
         smart: z.boolean().default(true),
-        classifier: z.string().min(1).default("deepseek/deepseek-v4-flash"),
+        classifier: z.string().min(1).optional(), // default in superRefine: the first catalog fast model that is not :free
         classifier_timeout_ms: z
           .number()
           .int()
@@ -385,6 +389,10 @@ const schema = z
         tool_worker: z.string().min(1).optional(),
         max_tool_rounds: z.number().int().min(1).default(6),
         tool_result_max_chars: z.number().int().min(500).default(4000),
+        non_stream_timeout_ms: z.number().int().min(1000).default(120_000),
+        fallback_retry: z.boolean().default(true),
+        fallback_hops: z.number().int().min(1).max(2).default(2),
+        cache_cold_ms: z.number().int().min(0).default(30 * 60 * 1000),
         jev: z
           .object({
             key: z.string(), // "" only from an unset $NAME in a read-only command: checked in loadConfig
@@ -400,7 +408,7 @@ const schema = z
             price_in_per_mtok: z.number().nonnegative().default(0.042),
             small_p: z.number().min(0).max(1).default(0.6),
             min_confidence: z.number().min(0).max(1).default(0.5),
-            strong_p: z.number().min(0).max(1).default(0.35),
+            strong_p: z.number().min(0).max(1).default(0.5),
             opener_p: z.number().min(0).max(1).default(0.7),
             turn_checks: z.boolean().default(true),
           })
@@ -534,6 +542,8 @@ const schema = z
         message: "no catalog model with tier fast; set it or disable memory",
       });
     memory.judge_model ??= fast ?? "";
+    // Wave 2: no OpenRouter-only default; a :free model 429s under classifier load, so only when it is the sole fast one. None: rules decide.
+    c.routing.classifier ??= c.models.find((m) => m.tier === "fast" && !m.name.endsWith(":free"))?.name ?? fast;
     memory.reflection_model ??= fast ?? memory.judge_model;
     try {
       new Intl.DateTimeFormat("en", { timeZone: c.timezone });
@@ -742,9 +752,11 @@ trajectory:
   mask_secrets: true
 
 routing:
-  fallback: true          # a tier alias (pick:) tries one other model of the tier on 429, 5xx or no connection
+  fallback: true          # a tier alias (pick:) retries once, then tries up to 2 other models of the tier on 429, 5xx or no connection
+  fallback_retry: true    # one quick retry of the same model (300-800 ms, or a Retry-After up to 1 s) before the fallback
+  fallback_hops: 2        # how many other models of the tier to try after it (1 or 2), always before the first byte
   smart: true             # commons-auto chats (mode: chat) pick a tier from the first message; false = always the alias's pick
-  classifier: deepseek/deepseek-v4-flash   # small model that sizes the first message; rules decide when it fails
+  # classifier: deepseek/deepseek-v4-flash   # small model that sizes the first message (default: the first fast catalog model not :free); rules decide when it fails
   classifier_timeout_ms: 6000   # the first message of a chat waits at most this long for the classifier
   classifier_max_chars: 4000
   # baseline: z-ai/glm-5.3    # savings are measured against this model; default: what commons-auto's pick resolves to
@@ -752,6 +764,8 @@ routing:
   # read_agent_timeout_s: 900   # the app chat marks an @read run with no end after this long as failed (default 900)
   max_tool_rounds: 6            # circuit breaker: max tool rounds per turn before forcing final synthesis
   tool_result_max_chars: 4000   # trims oversized tool results in the active turn without breaking prompt cache
+  non_stream_timeout_ms: 120000 # a non-stream upstream call with no complete answer by then counts as unreachable (retry, then fallback)
+  cache_cold_ms: 1800000        # with jev: a chat idle this long (provider prompt cache cold) is re-judged and may move down
   daily_cap_usd: null     # USD a day; over it new routed chats bind fast (nothing is blocked)
   min_confidence: 0.7     # a "fast" answer below this confidence binds balanced instead
   signals: true           # a regenerate or "that's wrong" turn upgrades the chat once
@@ -771,7 +785,7 @@ routing:
   #   price_in_per_mtok: 0.042   # output is free
   #   small_p: 0.6          # rung 1 when P(level 1) + P(level 2) >= this ...
   #   min_confidence: 0.5   # ... and the complexity confidence is at least this (else rung 2)
-  #   strong_p: 0.35        # rung 3 only when P(level 5) >= this
+  #   strong_p: 0.5         # rung 3 only when P(level 5) >= this and cheap_fails >= 0.6 (else rung 2); small is checked first
   #   opener_p: 0.7         # first message: opener >= this binds a provisional chat/1
   #   turn_checks: true     # judge every new person turn of a bound chat
 

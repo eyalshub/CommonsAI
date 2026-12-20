@@ -182,7 +182,8 @@ async function ask<T>(
   text: string,
   parse: (t: string) => T | null,
 ): Promise<(T & { requestId?: string }) | null> {
-  const model = routing.classifier ?? "deepseek/deepseek-v4-flash";
+  const model = routing.classifier;
+  if (!model) return null; // no fast catalog model to default to: the caller falls back to rules
   const req = {
     model,
     system,

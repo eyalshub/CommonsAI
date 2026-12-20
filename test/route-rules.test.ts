@@ -33,3 +33,13 @@ test("ladderOfTier: fast → chat/1, balanced → chat/2, code → code/2, deep 
   expect(ladderOfTier("code")).toEqual({ family: "code", rung: 2 });
   expect(ladderOfTier("deep")).toEqual({ family: "deep", rung: 3 });
 });
+
+test("rulesTier (Wave 1): English keywords match whole words (plural s allowed), so decode, barcode, explanation and errorless do not", () => {
+  const reason = (t: string) => rulesTier(t, false).reason;
+  for (const t of ["decode this base64 string", "scan the barcode", "an explanation of the planets", "an errorless run"]) expect(reason(t)).toBe("rule:short");
+  expect(reason("fix this bug")).toBe("rule:code_keyword");
+  expect(reason("fix these bugs")).toBe("rule:code_keyword");
+  expect(reason("I got an error")).toBe("rule:code_keyword");
+  expect(reason("make a plan for the week")).toBe("rule:deep_keyword");
+  expect(reason("our plans for q3")).toBe("rule:deep_keyword");
+});

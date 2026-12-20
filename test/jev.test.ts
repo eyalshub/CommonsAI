@@ -5,7 +5,7 @@ import { JEV_PROMPT_VERSION, jevJudge, jevQuestions, jevRung, jevState, parseJev
 const KEY = "k-test-jev-0001";
 const cfg: JevConfig = {
   key: KEY, model: "jev-1.14.0", url: "http://jev.test/v1/systemone", timeout_ms: 1000, max_chars: 6000, context_turns: 4, context_chars: 400,
-  price_in_per_mtok: 0.042, small_p: 0.6, min_confidence: 0.5, strong_p: 0.35, opener_p: 0.7, turn_checks: true,
+  price_in_per_mtok: 0.042, small_p: 0.6, min_confidence: 0.5, strong_p: 0.5, opener_p: 0.7, turn_checks: true,
 };
 const response = (extra: Record<string, unknown> = {}) => ({
   model: "jev-1.14.0",
@@ -23,7 +23,7 @@ const reply = (status: number, body: unknown) => (async () => new Response(JSON.
 
 test("JEV_PROMPT_VERSION is 8 hex chars, pinned", () => {
   expect(JEV_PROMPT_VERSION).toMatch(/^[0-9a-f]{8}$/);
-  expect(JEV_PROMPT_VERSION).toBe("598b3245");
+  expect(JEV_PROMPT_VERSION).toBe("465cab59");
 });
 
 test("jevQuestions: family options in order chat, code, deep; new_task only on later turns; ids family, complexity, opener, cheap_fails", () => {
@@ -107,13 +107,15 @@ const answer = (p: JevAnswer["p"], confidence: number, extra: Partial<JevAnswer>
 });
 
 it.each([
-  [[0, 0, 0.2, 0.4, 0.4], 0.6, 3, "strong"],
-  [[0.5, 0.3, 0.2, 0, 0], 0.8, 1, "small"],
-  [[0.5, 0.3, 0.2, 0, 0], 0.4, 2, "small, unsure"],
-  [[0, 0.1, 0.6, 0.3, 0], 0.9, 2, "middle"],
-  [[0.3, 0.3, 0, 0, 0.4], 0.9, 3, "strong"],
-] as [JevAnswer["p"], number, number, string][])("jevRung: spec §5.1 table: p %j, confidence %s → rung %s (%s)", (p, confidence, rung, why) => {
-  expect(jevRung(answer(p, confidence), cfg)).toEqual({ rung, why });
+  [[0, 0, 0.2, 0.3, 0.5], 0.6, 0.7, 3, "strong"],
+  [[0, 0, 0.2, 0.3, 0.5], 0.6, 0.59, 2, "strong, cheap ok"], // Wave 1: the cheap_fails gate
+  [[0, 0, 0.2, 0.4, 0.4], 0.6, 0.9, 2, "middle"], // Wave 1: below strong_p 0.5 (was rung 3 at 0.35)
+  [[0.5, 0.3, 0.2, 0, 0], 0.8, 0, 1, "small"],
+  [[0.5, 0.3, 0.2, 0, 0], 0.4, 0, 2, "small, unsure"],
+  [[0, 0.1, 0.6, 0.3, 0], 0.9, 0, 2, "middle"],
+  [[0.3, 0.3, 0, 0, 0.4], 0.9, 0.9, 1, "small"], // Wave 1: small is checked before strong
+] as [JevAnswer["p"], number, number, number, string][])("jevRung (Wave 1 order): p %j, confidence %s, cheapFails %s → rung %s (%s)", (p, confidence, cheapFails, rung, why) => {
+  expect(jevRung(answer(p, confidence, { cheapFails }), cfg)).toEqual({ rung, why });
 });
 
 test("jevRung: deep is not forced to rung 3; cheapFails alone never gives rung 3", () => {

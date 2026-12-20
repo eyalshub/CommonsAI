@@ -30,8 +30,8 @@ import {
 } from "./dashboard/spend.ts";
 import { errorBody } from "./errors.ts";
 import type { EventInput } from "./events.ts";
-import { Cooldowns, pickFallback, type Attempt } from "./fallback.ts";
-import { forward, type Captured, type Sink } from "./forward.ts";
+import { Cooldowns, pickFallbacks, type Attempt } from "./fallback.ts";
+import { forward, MAX_HOPS, type Captured, type Sink } from "./forward.ts";
 import { sensePassive } from "./guardrails/passive.ts";
 import {
   conversationIdOf,
@@ -41,7 +41,7 @@ import {
 } from "./identity.ts";
 import { checkClient, RateWindow } from "./client-limits.ts";
 import { matchProfile, uiMemory, type Matched } from "./profiles.ts";
-import type { RecordStore, RequestRecord, TypedError, Usage } from "./record.ts";
+import type { RecordStore, RequestRecord, SwitchReason, TypedError, Usage } from "./record.ts";
 import type { RouteTier } from "./route-rules.ts";
 import { AUTO_ALIAS, readAgentAsked, route as routeModel, unbindFailed } from "./router.ts";
 import { addRunPrice } from "./runs.ts";
@@ -740,6 +740,7 @@ async function handle(
   const routeStart = performance.now();
   let resolved: Resolved | undefined;
   let switchedFrom: string | null = null;
+  let switchReason: SwitchReason | undefined;
   let smartTier: RouteTier | undefined;
   let smartLadder: { family: Family; rung: Rung } | undefined;
   let agentRouted = false; // Stage B1.5: an @read message went to the read agent
@@ -790,7 +791,7 @@ async function handle(
               delta,
             },
           );
-          ({ resolved, switchedFrom } = smart);
+          ({ resolved, switchedFrom, switchReason } = smart);
           smartRan = true;
           smartTier = smart.tier;
           smartLadder =
@@ -798,7 +799,7 @@ async function handle(
               ? { family: smart.family, rung: smart.rung }
               : undefined;
         } else
-          ({ resolved, switchedFrom } = routeModel(
+          ({ resolved, switchedFrom, switchReason } = routeModel(
             deps.store.db,
             deps.catalog,
             {
@@ -822,8 +823,9 @@ async function handle(
             capped,
           })[0];
           if (sees)
-            [switchedFrom, resolved] = [
+            [switchedFrom, switchReason, resolved] = [
               resolved.model,
+              "vision",
               { ...sees, requested: AUTO_ALIAS },
             ];
         }
@@ -884,13 +886,14 @@ async function handle(
         .ofTier(tier, format, chat ? undefined : kind)
         .filter((r) => scope === undefined || r.providerName === scope)
     : []; // /p/<provider>: that provider's models only
-  let fallback: Resolved | undefined;
+  let fallback: Resolved[] = [];
   let skipped: Resolved | undefined;
   if (tier) {
-    const alt = pickFallback(all, resolved.model, cool);
-    if (alt && cool.isCool(resolved.model))
-      [skipped, resolved] = [resolved, alt];
-    else fallback = alt;
+    const alts = pickFallbacks(all, resolved.model, cool);
+    if (alts.length && cool.isCool(resolved.model))
+      [skipped, resolved, ...fallback] = [resolved, ...alts];
+    else fallback = alts;
+    fallback = fallback.slice(0, Math.min(deps.config.routing.fallback_hops ?? 1, MAX_HOPS)); // Wave 3: up to 2 hops
   }
   if (app) app.facts.route(routeFact(deps.store.db, body.model, resolved, smartTier ?? tier ?? null, smartLadder, switchedFrom, smartRan ? identity.conversationId : null));
 
@@ -966,6 +969,8 @@ async function handle(
       signal: ac.signal,
       endpoint: endpoint === "count_tokens" ? "count_tokens" : "messages",
       fallback,
+      retry: tier !== undefined && deps.config.routing.fallback_retry === true, // Wave 3: one jittered retry of the model itself first, where fallback is on
+      nonStreamTimeoutMs: deps.config.routing.non_stream_timeout_ms,
       onAttempt,
       session:
         identity.conversationId === SIDE_CONVERSATION
@@ -974,7 +979,7 @@ async function handle(
     },
     app?.sink ?? res,
   );
-  const served = captured.attempts.length && fallback ? fallback : resolved; // the attempt that answered
+  const served = fallback.find((r) => r.model === captured.servedModel) ?? resolved; // the attempt that answered
   // a bound commons-auto model that answered 400/401/402/403/404 would fail every turn of this chat for 24 h: drop the binding
   const failedStatus = captured.error?.status;
   if (body.model === AUTO_ALIAS && !agentRouted && failedStatus !== undefined) {
@@ -1037,6 +1042,7 @@ async function handle(
         embedMs: ctx?.embedMs ?? null,
         lostRace: ctx?.lostRace ?? false,
         uiMemory: !!chat && uiMemory(body, format),
+        switchReason,
         shape: requestShape(body),
       },
     };

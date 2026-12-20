@@ -67,6 +67,27 @@ test("an uncatalogued model is unknown, excluded from totals, listed in unknownM
   expect(r.unknownModels).toEqual(["mystery-9"]);
 });
 
+test("Wave 2: a direct-provider model with no reported cost, no yaml price, no discovery and no snapshot is priced from src/model-prices.json; one absent there stays unknown", () => {
+  const fw = { ...config, providers: { ...config.providers, fireworks: { kind: "openai" as const, key: "k" } }, models: [...config.models, { name: "accounts/fireworks/models/deepseek-v3", provider: "fireworks", tier: "deep" as const }] };
+  const cat = new Catalog(fw);
+  expect(cat.price("accounts/fireworks/models/deepseek-v3")).toEqual({ in: 0.9, out: 0.9 });
+  const over = { endpoint: "chat_completions" as const, served_model: "accounts/fireworks/models/deepseek-v3", cache_read: null, cache_write: null };
+  const r = priceRequests([row(1, over), row(2, { ...over, served_model: "accounts/fireworks/models/not-listed" })], cat);
+  expect(r.lines[0]!.computed).toBeCloseTo((1000 * 0.9 + 200 * 0.9) / 1e6, 12);
+  expect(r.lines[1]!.unknown).toBe(true);
+  expect(r.unknownModels).toEqual(["accounts/fireworks/models/not-listed"]);
+});
+
+test("Wave 3: reasoning tokens from the stored response are shown on the line and in the table, inside output: the cost is the same as without them", () => {
+  const over = { endpoint: "chat_completions" as const, served_model: "gpt-5-mini", usage_input: 1000, usage_output: 200, cache_read: null, cache_write: null };
+  const withR = row(1, { ...over, response_json: JSON.stringify({ usage: { prompt_tokens: 1000, completion_tokens: 200, completion_tokens_details: { reasoning_tokens: 150 } } }) });
+  const r = priceRequests([withR, row(2, over)], catalog);
+  expect(r.lines.map((l) => l.reasoning)).toEqual([150, null]);
+  expect(r.lines[0]!.computed).toBe(r.lines[1]!.computed);
+  expect(r.agent).toBeCloseTo(2 * (1000 * 0.25 + 200 * 2) / 1e6, 12);
+  expect(renderCostTable(r)).toContain("reasoning 150 of 200 output tokens on 1 rows (inside output, not priced twice)");
+});
+
 test("null usage prices as unknown, not zero", () => {
   const r = priceRequests([row(1, { cache_write: null })], catalog);
   expect(r.lines[0]!.unknown).toBe(true);

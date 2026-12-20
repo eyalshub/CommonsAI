@@ -56,17 +56,19 @@ test("a later request keeps the bound model after the catalog gains a new first-
 test("bound model removed from the catalog → re-pick, switchedFrom = the old name", () => {
   const { db, binding } = setup("claude-sonnet-4", T0);
   const r = route(db, catalog([OPUS]), auto(later(1000)));
-  expect(r).toMatchObject({ resolved: { model: "claude-opus-5" }, switchedFrom: "claude-sonnet-4" });
+  expect(r).toMatchObject({ resolved: { model: "claude-opus-5" }, switchedFrom: "claude-sonnet-4", switchReason: "rebind" });
   expect(binding()).toEqual({ bound_model: "claude-opus-5", bound_at: later(1000) });
 });
 
 test("binding idle 25 h → re-pick; same model → switchedFrom null; other model → switchedFrom set", () => {
   const h25 = later(25 * 3_600_000);
   const same = setup("claude-sonnet-5", T0);
-  expect(route(same.db, catalog([SONNET, OPUS]), auto(h25))).toMatchObject({ resolved: { model: "claude-sonnet-5" }, switchedFrom: null });
+  const kept = route(same.db, catalog([SONNET, OPUS]), auto(h25));
+  expect(kept).toMatchObject({ resolved: { model: "claude-sonnet-5" }, switchedFrom: null });
+  expect(kept.switchReason).toBeUndefined();
   expect(same.binding()).toEqual({ bound_model: "claude-sonnet-5", bound_at: h25 });
   const other = setup("claude-sonnet-5", T0);
-  expect(route(other.db, catalog([OPUS, SONNET]), auto(h25))).toMatchObject({ resolved: { model: "claude-opus-5" }, switchedFrom: "claude-sonnet-5" });
+  expect(route(other.db, catalog([OPUS, SONNET]), auto(h25))).toMatchObject({ resolved: { model: "claude-opus-5" }, switchedFrom: "claude-sonnet-5", switchReason: "ttl_rebind" });
 });
 
 test("unbindFailed: 400/401/402/403/404 from the bound model drop the binding; 429, 500, or another model's failure keep it", () => {
