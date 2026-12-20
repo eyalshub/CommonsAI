@@ -192,16 +192,6 @@ flowchart LR
 
 `npx commons dashboard` prints a one-time link to `http://127.0.0.1:4000/_commons/`. The dashboard reads the database on its own worker thread, through covering indexes only, so it never slows the request path. Any action that calls a model shows its cost estimate and asks first.
 
-<p align="center">
-  <img src="docs/images/dashboard-overview.png" alt="Overview page: spend by day split into agent, side and overhead, and the chat clients side by side" width="900">
-</p>
-<p align="center"><sub><b>Overview</b>: today's spend against the limits, spend by day, and Open WebUI, LibreChat and the agent side by side.</sub></p>
-
-<p align="center">
-  <img src="docs/images/dashboard-cost.png" alt="Cost page: spend by day with known and unknown cost, grouped by model, provider, profile, project or purpose" width="900">
-</p>
-<p align="center"><sub><b>Cost</b>: spend by day, model, provider, client, project or purpose. A request that cannot be priced is counted as unknown, never as $0.</sub></p>
-
 | Pages | What you see |
 |---|---|
 | **Overview · Inbox** | Spend against the limits and metrics over their warning threshold; open flags, new error codes, warnings and memories with no project |
