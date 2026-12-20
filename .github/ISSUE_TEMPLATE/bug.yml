@@ -1,0 +1,14 @@
+name: Bug report
+description: Something does not work as documented
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes: { label: What happened, description: "And what you expected. Do not paste keys; Commons masks them but check." }
+    validations: { required: true }
+  - type: textarea
+    id: repro
+    attributes: { label: Steps to reproduce, description: "The client (Claude Code, Open WebUI, curl), the model name, the command." }
+  - type: input
+    id: version
+    attributes: { label: Version and OS, placeholder: "0.1.0, Windows 11, Node 22.18" }

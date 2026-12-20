@@ -28,7 +28,7 @@ clients:
 - **Side calls.** Titles, tags and follow-ups (a model in `side_models`, or the UI's own task prompts) get no memory and open no turn.
 - **Reaching the host.** Containers reach Commons as `host.docker.internal` (`extra_hosts: host.docker.internal:host-gateway`); Commons itself still listens on loopback only.
 
-A smoke or spike never edits this folder or the running `lcspike`/`owui` containers (see [`docs/development.md`](../../docs/development.md)).
+A smoke or spike never edits this folder or the running `lcspike`/`owui` containers.
 
 ## LibreChat (`127.0.0.1:3080`)
 
@@ -71,7 +71,7 @@ The compose file also runs SearXNG, a local metasearch engine with no API key (`
 - **LibreChat** is configured in `librechat.yaml` (`webSearch`): SearXNG finds, Keenable fetches the pages (an outside service with no key: it sees the URLs it fetches), no reranker. In LibreChat create an agent on the Commons endpoint and turn on its Web Search capability. If LibreChat rejects `searxng:8080` as a private address, put the container's IP (`docker inspect lcspike-searxng-1`) in `allowedAddresses` instead.
 - **Open WebUI** is set in the UI: Admin Settings → Web Search → on, engine `searxng`, query URL `http://host.docker.internal:8888/search?q=<query>`. The globe button under the chat input turns search on for a chat.
 
-Page extraction for Open WebUI's `fetch_url`: service `extract` (trafilatura, `127.0.0.1:8889`), started with `docker compose up -d --build --no-deps extract`. Admin Settings → Web Search → Web Loader Engine `external`, URL `http://host.docker.internal:8889`, API key any non-empty text (the field is required; the service ignores it), URL fetch content limit `30000`. Without it Open WebUI sends the whole page text (one news page was 176k characters). Why and the numbers: `docs/notes/chat-clients.md` § Web search cost.
+Page extraction for Open WebUI's `fetch_url`: service `extract` (trafilatura, `127.0.0.1:8889`), started with `docker compose up -d --build --no-deps extract`. Admin Settings → Web Search → Web Loader Engine `external`, URL `http://host.docker.internal:8889`, API key any non-empty text (the field is required; the service ignores it), URL fetch content limit `30000`. Without it Open WebUI sends the whole page text (one news page was 176k characters).
 
 YouTube / GitHub / V2EX reading: service `reach` (Agent Reach CLI behind an OpenAPI wrapper, `127.0.0.1:8890`), started with `docker compose up -d --build --no-deps reach`. Admin Settings → Integrations → External Tool Servers → add: type OpenAPI, URL `http://host.docker.internal:8890`, auth none. Turn it on per chat under Integrations. Other links get "use fetch_url"; logins are not set up in the container on purpose.
 

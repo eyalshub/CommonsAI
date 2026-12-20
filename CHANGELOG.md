@@ -4,6 +4,14 @@ Notable changes, newest first. Planned work is in [ROADMAP.md](ROADMAP.md).
 
 ## Unreleased
 
+- **Commons App:** the dashboard has a chat of its own, stored per chat, with branches, regenerate and edit, web tools and numbered citations, a tools picker, per-chat tasks, `ask_user` and `@read` runs that outlive the tab. Each reply shows its route, memory and cost.
+- **Signal redesign:** the dashboard has an icon rail, grouped pages with tabs, Dusk and Daylight themes and self-hosted fonts.
+- **First run:** `serve` needs no `init` and no key; the dashboard asks for one, tests it and saves it to `.env`.
+- **MCP:** the `/tools` set is also served over MCP at `/tools/mcp`, off until enabled.
+- **Memory:** a rejected state with quotes and 30-day expiry; reflection keeps exact dates and numbers; the embedding connection stays warm while you are active.
+- **Routing:** switch reasons, a cache-cold re-judge, retry and two hops.
+- **Agent Spaces (first stage):** a space is a folder of agents and skills the app chat can run in, with its own memory project.
+- **Repository page:** the README quick start now follows the real first run (`npx commons serve`, the dashboard setup dialog, `.env`), says where keys go, and lists the Commons App; added CONTRIBUTING, issue forms and a pull request template.
 - **Per-client budgets:** each client profile can set `limits: { daily_usd, rpm }`. Over its daily budget a client gets 403 `client_spend_cap`; over its rate, 429 `client_rate_limit` with `Retry-After`. The global cap still applies to everyone.
 
 ## 0.1.0 · 2026-12-10
@@ -23,7 +31,6 @@ The first tagged release: everything built from October to December 2026, listed
 
 - **Jev router:** TypeSafe's Jev decides a chat's first message and checks every turn; the ladder classifier, then the free rules, are its fallbacks. Off until `routing.jev` is set.
 - **Guardrail Atlas, first part:** refusal detection and the `guardrails:` config section, not yet wired into the request path.
-- **Outside agents:** OpenClaw beside Commons, in a Docker sandbox with no network; a read-only agent over project clones, reachable as `openclaw/read` or with `@read` from any chat.
 - **Open WebUI stability:** a forced final answer after the tool-round cap, so long tool loops end with an answer.
 - **Routing ladder (M11 v2):** a classifier gives each chat a family (chat, code, deep) and a 1–5 complexity; the chat binds a random model of the matching rung and may move up one rung. Reflection grades the outcome, `commons judge` re-grades a sample with a strong model, and the Routing page shows savings, regret and agreement.
 - **Chef agent:** cited cookbook tools on `/tools` (`dish_lookup`, `pantry_match`, `cookbook_read`) and an Open WebUI preset.

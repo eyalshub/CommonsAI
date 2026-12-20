@@ -14,6 +14,7 @@ Where Commons stands, milestone by milestone. A milestone starts from a need see
 | M7 | Reliability and memory safety: tier fallback, web results withheld from reflection, memory byte budget, Claude Code `SessionEnd` hook |
 | M7.5 | Tool server `/tools`: web read, search and subtitles for any client |
 | M10 | Memory search v2: hybrid vector + BM25, dedup, chunked reflection, `eval-retrieval` |
+| Commons App | The dashboard chat: chat store, tools and citations, tasks, `@read` runs, first-run key setup, the Signal redesign |
 | M10.5 | Stable base: daily spend warning and hard cap, per-project memory opt-out, `serve` at logon, daily database backup |
 
 ## Closing
@@ -24,11 +25,11 @@ Where Commons stands, milestone by milestone. A milestone starts from a need see
 | M11 Cost-aware routing | Chat sizing by classifier with one upgrade, the routing ladder (family + difficulty → rung), savings and regret on the Routing page, `commons judge` | A short paid live check |
 | Jev router | Jev decides first messages and checks every turn, with the ladder and the rules as fallbacks | Off until `routing.jev` is configured |
 | Chef agent | Cited cookbook tools on `/tools` and an Open WebUI preset | Acceptance on the real corpus |
-| Outside agents | OpenClaw beside Commons: sandboxed, Commons as its only provider, a read-only agent live | The write agent, with approval and a branch return |
-| Per-client budgets | A daily USD cap and a requests-per-minute cap on each client profile, beside the global cap | Hermes as the first client to use them |
+| Per-client budgets | A daily USD cap and a requests-per-minute cap on each client profile, beside the global cap | A first client using them |
 
 ## In progress
 
+- **Agent Spaces:** spaces of agents and skills for the app chat. The first stage (files, API, Spaces page, chat in a space, skills on demand) is built; knowledge, delegation and budgets come later.
 - **Guardrail Atlas:** refusal and over-refusal rates per model, category and language. Refusal detection is built; its tables and dashboard are next.
 - **Open WebUI tuning:** fewer tools per request by model preset, measured against the baseline.
 

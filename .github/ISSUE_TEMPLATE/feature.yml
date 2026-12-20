@@ -1,0 +1,11 @@
+name: Idea or provider request
+description: A feature, a provider or a client you need
+labels: [enhancement]
+body:
+  - type: textarea
+    id: building
+    attributes: { label: What are you building, description: "The goal comes before the feature." }
+    validations: { required: true }
+  - type: textarea
+    id: need
+    attributes: { label: What you need from Commons, description: "A provider, a route, a metric. What stopped you from using it?" }

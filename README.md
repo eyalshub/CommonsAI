@@ -10,6 +10,7 @@
   <img alt="Node" src="https://img.shields.io/badge/node-%E2%89%A5%2022.18-3c873a">
   <img alt="TypeScript" src="https://img.shields.io/badge/TypeScript-no%20build%20step-3178c6">
   <img alt="Dependencies" src="https://img.shields.io/badge/runtime%20deps-2-blue">
+  <a href="https://github.com/eyalshub/commons-/releases"><img alt="Release" src="https://img.shields.io/github/v/release/eyalshub/commons-"></a>
   <img alt="License" src="https://img.shields.io/badge/license-MIT-lightgrey">
 </p>
 
@@ -17,12 +18,17 @@ Commons runs on your machine, between your chat UIs and agents and the model pro
 
 <p align="center">
   <a href="#quick-start">Quick start</a> ·
+  <a href="#where-your-keys-go">Your keys</a> ·
   <a href="#how-it-works">How it works</a> ·
   <a href="#model-selection">Model selection</a> ·
   <a href="#dashboard">Dashboard</a> ·
   <a href="#documentation">Documentation</a> ·
-  <a href="ROADMAP.md">Roadmap</a>
+  <a href="ROADMAP.md">Roadmap</a> ·
+  <a href="SECURITY.md">Security</a> ·
+  <a href="CONTRIBUTING.md">Contributing</a>
 </p>
+
+Built for one person or a small setup that already pays for model APIs and wants to see, control and reuse what goes through them: run it, point Claude Code, a chat UI or any OpenAI-compatible client at `localhost:4000`, and open the dashboard.
 
 ## What it does
 
@@ -33,38 +39,51 @@ Commons runs on your machine, between your chat UIs and agents and the model pro
 | **Memory** | Project-scoped memories, added by hand or drawn from finished conversations by the reflection worker. Injected into the newest user message, never into `system`, so the provider's prompt cache survives. Hybrid vector and keyword search; a judge reconciles conflicts, and a memory is superseded, never overwritten. |
 | **Routing** | `commons-auto` picks a model in one of two ways. By default, a small DeepSeek classifier sizes the first message, locks the conversation to a tier (`fast`, `balanced`, `code`, `deep`), allows one upgrade later and reports the saving. Alternatively, an optional Jev router decides first messages and checks every turn, with the classifier as its fallback. If a model answers 429 or 5xx, or cannot be reached, the next model of its tier answers automatically. See [Model selection](#model-selection). |
 | **Any model** | Claude Code on any OpenAI-compatible model (OpenRouter, DeepSeek, Ollama) through Anthropic ↔ OpenAI translation, streaming and tool use included. A provider's whole model list can be discovered and served at `/p/<provider>/v1`. |
+| **Commons App** | A chat built into the dashboard, no other UI to install: branches, regenerate and edit, web search with numbered citations, a tools picker, per-chat tasks, `@read` for the coding agent, and for each reply what Commons did (route, memory, cost) with a link to its record. |
 | **Dashboard** | `/_commons/`: spend, conversations, memory, routing, errors and evaluations, on its own reader thread. See [Dashboard](#dashboard). |
-| **Evaluation** | `compare` runs one prompt or recorded request on several models; `eval` re-runs flagged requests and the benchmark set; `baseline` and `baseline diff` snapshot the engine's metrics and compare two snapshots; `judge` re-grades routing outcomes; `eval-retrieval` scores memory search. promptfoo suites run through the gateway. |
-| **Tool server** | `/tools`, an OpenAPI tool server that always requires a client token. Web tools (`reach_read`, `reach_search`, `reach_subtitle`) and the chef's cookbook tools (`dish_lookup`, `pantry_match`, `cookbook_read`); each family is off until enabled. |
-| **Coding agent** | OpenClaw beside Commons: a read-only agent over your project clones, in a Docker sandbox with no network, its model calls recorded by Commons. |
+| **Evaluation** | `compare` runs one prompt or recorded request on several models; `eval` re-runs flagged requests and the benchmark set; `baseline` and `baseline diff` snapshot the engine's metrics and compare two snapshots; `judge` re-grades routing outcomes; `eval-retrieval` scores memory search. |
+| **Tool server** | `/tools`, an OpenAPI tool server that always requires a client token. Web tools (`reach_read`, `reach_search`, `reach_subtitle`) and the chef's cookbook tools (`dish_lookup`, `pantry_match`, `cookbook_read`); each family is off until enabled. The same tools are also offered over MCP at `/tools/mcp` (`tools.mcp.enabled`, same client tokens). |
 | **Chef agent** | An Open WebUI model preset that answers cooking questions from a local recipe corpus through the cookbook tools, citing every recipe and page it uses. |
 | **Health** | Memory sensors count every day whether turns are detected, reflections run and embeddings work; an alert shows as a banner on every dashboard page. |
 | **Operations** | `serve` at logon (Windows scheduled task), a daily online backup of the database with the newest N kept, "Allow more today" over the spend cap from the dashboard, and per-project opt-out of reflection (`memory.skip_projects`). |
 
 ## Quick start
 
-Requires Node ≥ 22.18, which runs TypeScript directly: there is no build step.
-
-| What you need | |
-|---|---|
-| **Required** | Node ≥ 22.18, npm, and one provider key (OpenRouter, Anthropic or OpenAI) |
-| **Optional** | Docker with SearXNG, the extractor and voice (`deploy/chat-uis/`); the `:8890` reach service; Ollama for local models; the Windows-only scripts (`serve` at logon, the launcher, the shortcuts) |
+**Requires** Node ≥ 22.18 (it runs TypeScript directly: no build step) and npm. **Optional:** Docker for the SearXNG, extractor and voice helpers (`deploy/chat-uis/`), Ollama for local models, and the Windows-only scripts (`serve` at logon, the one-click launcher). You need **one provider key** (OpenRouter, Anthropic or OpenAI) to talk to a hosted model, or Ollama to use none.
 
 ```bash
 git clone https://github.com/eyalshub/commons-.git commons && cd commons
 npm install
-
-export OPENROUTER_API_KEY=...    # or ANTHROPIC_API_KEY / OPENAI_API_KEY: export it first, then init
-npx commons init                 # writes commons.yaml from the example; never overwrites
-npx commons serve                # http://localhost:4000, loopback only; --port 4100 or `port:` in commons.yaml to change it
+npx commons serve        # http://localhost:4000, loopback only; --port 4100 or `port:` in commons.yaml to change it
 ```
 
-`init` only configures the providers whose key is in the environment, and warns if there is none. `serve` stops before opening the port if a referenced key is missing, names the variable, and prints the base URLs to set in your clients. On startup it fetches the model list from each provider that has `discover: true` (OpenRouter in the example), so it makes that one call before you send anything. Then:
+That is the whole install. **The first run sets itself up:**
+
+1. `serve` writes a default `commons.yaml` next to you if there is none, and starts even with no key.
+2. It prints a one-time **dashboard link**. Open it: the setup dialog asks for a provider and a key, tests the key with one call, and saves it. **Skip** keeps only a local Ollama.
+3. The key goes to `.env` in this folder (owner-only, never echoed or logged), the provider is switched on in the default `commons.yaml`, and the config reloads without a restart.
+
+Then point a client at it and check that it answers:
 
 ```bash
-npx commons cost --last          # what the last conversation cost, request by request
-npx commons dashboard            # a fresh one-time link to the dashboard
+curl http://localhost:4000/v1/models      # the models Commons can serve
+curl http://localhost:4000/v1/chat/completions -H "content-type: application/json" \
+  -d "{\"model\": \"<a name from the list>\", \"messages\": [{\"role\": \"user\", \"content\": \"hello\"}]}"
+npx commons cost --last   # what that conversation cost, request by request
+npx commons dashboard     # a fresh one-time link to the dashboard (the chat app is there too)
 ```
+
+For Claude Code: `ANTHROPIC_BASE_URL=http://localhost:4000`; for anything OpenAI-compatible: `OPENAI_BASE_URL=http://localhost:4000/v1`.
+
+### Where your keys go
+
+| Way | Use it when |
+|---|---|
+| **The setup dialog** (default) | First run: paste the key in the dashboard; it is written to `.env` for you |
+| **`.env` file** in the folder you run `serve` from | You prefer a file: `cp .env.example .env`, fill in `OPENROUTER_API_KEY`, `ANTHROPIC_API_KEY` and/or `OPENAI_API_KEY` |
+| **Shell variable** | Scripts and servers: `export OPENROUTER_API_KEY=...`. A variable set in the shell wins over `.env` |
+
+`commons.yaml` only names a key as `$NAME`; the value is never in it. Both `.env` and `commons.yaml` are in `.gitignore`, so they are never committed. If a key that `commons.yaml` references is missing, `serve` stops before opening the port and names the variable. On startup it fetches the model list from each provider with `discover: true` (OpenRouter in the default), so it makes that one call before you send anything. `npx commons init` still exists to write `commons.yaml` ahead of time from the keys already in your environment; it never overwrites.
 
 ## How it works
 
@@ -94,11 +113,6 @@ flowchart LR
     PV["Anthropic · OpenRouter<br/>OpenAI · Ollama"]
   end
 
-  subgraph agent["🛠️ Coding agent"]
-    direction TB
-    OC["<b>OpenClaw</b><br/>Docker sandbox, no network<br/>read-only project clones"]
-  end
-
   subgraph web["🌐 Internet access"]
     direction TB
     SX["<b>SearXNG</b><br/>web search"]
@@ -110,8 +124,6 @@ flowchart LR
 
   OW & LC & CC --> GW
   GW --> PV
-  GW -- "model openclaw/read" --> OC
-  OC -- "its own model calls" --> GW
   OW -. "tool calls" .-> TL
   OW -. "web search" .-> SX
   OW -. "open a link" .-> EX
@@ -125,7 +137,7 @@ flowchart LR
   class OW,LC,CC client
   class GW,TL,RW,DS core
   class DB store
-  class PV,OC ext
+  class PV ext
   class SX,EX,NET net
 ```
 
@@ -145,12 +157,11 @@ flowchart LR
   class B,F guard
 ```
 
-The spend guard runs before routing, so a refused request pays for no classifier or Jev call. Every step is bounded and fails open: Commons never makes a request slower without limit or pricier than a plain passthrough. The full path is in [`docs/architecture.md`](docs/architecture.md).
+The spend guard runs before routing, so a refused request pays for no classifier or Jev call. Every step is bounded and fails open: Commons never makes a request slower without limit or pricier than a plain passthrough.
 
 - **Clients.** Each client has its own token. A chat UI (`mode: chat`) gets per-chat conversations, turns and memory; an agent (`mode: agent`) passes through byte for byte apart from the model choice and the memory block.
 - **Memory loop.** When a conversation goes quiet, the reflection worker reads it and saves what is worth remembering; the next request gets it back in step 4.
 - **Dashboard.** It reads the database on its own worker thread, through covering indexes only, so it never slows the request path.
-- **Coding agent.** OpenClaw runs beside Commons as a provider: pick the model `openclaw/read` in a chat (or, with `routing.read_agent` set, tag a message `@read` under `commons-auto`) and a read-only agent answers questions about your projects from a Docker sandbox with no network. Its own model calls come back through Commons, so they are recorded and priced like any other.
 - **Internet access.** Open WebUI searches the web through a local SearXNG and turns links into clean article text with a local extractor. The `/tools` server gives any client with a token web read, search and YouTube subtitles. Results of web tools are withheld from reflection, so a fetched page cannot write itself into memory.
 
 ## Model selection
@@ -188,6 +199,18 @@ flowchart LR
 - **Measured.** Reflection grades each routed chat as done, partial or failed; `commons judge` re-grades a sample with a strong model and reports how often the two agree. The Routing page shows the saving against the default model, the regret, and each model's score as success − λ × cost.
 - **Scope.** This applies to chat clients. Agents such as Claude Code get the alias's tier model, with fallback.
 
+## Measured on real use
+
+Commons measures itself: `commons baseline` snapshots the engine's metrics over a date range and `baseline diff` compares two snapshots. These are the maintainer's own traffic, as three windows of 30 days or less. They are **observations, not a controlled experiment**: the mix of work differs between windows, and routing was one of several changes in them.
+
+| Window | Conversations | Turns | Cost per turn, p50 | Cost per turn, p95 | Cost per conversation, p50 | Cost per conversation, p95 |
+|---|---:|---:|---:|---:|---:|---:|
+| 2026-10-21 → 2026-11-15 (before cost-aware routing) | 38 | 67 | $0.0038 | $0.031 | $0.0013 | $0.134 |
+| 2026-11-11 → 2026-12-10 (routing and memory on) | 137 | 262 | $0.0064 | $0.264 | $0.0124 | $1.016 |
+| 2026-11-17 → 2026-12-16 (v0.1.0, `v0-1-initial`) | 128 | 294 | $0.0044 | $0.205 | $0.0101 | $0.554 |
+
+Between the last two windows the median turn got 31% cheaper and the 95th-percentile conversation 45% cheaper. The first window is a different, smaller kind of use and is not comparable with the others. Turns or conversations with an unpriced row are left out of the percentiles, never counted as $0. The error rate in the snapshots (12.0% to 15.1%) is almost all client probes for routes Commons does not serve (`/api/tags`, `/props`); since then they are counted apart and no longer in `error_rate`. Reproduce it on your own traffic: `npx commons baseline --range 30d --label mine`, then `npx commons baseline diff <a> <b>`.
+
 ## Dashboard
 
 `npx commons dashboard` prints a one-time link to `http://127.0.0.1:4000/_commons/`. The dashboard reads the database on its own worker thread, through covering indexes only, so it never slows the request path. Any action that calls a model shows its cost estimate and asks first.
@@ -201,13 +224,17 @@ flowchart LR
 | **Errors · Tools** | Errors, refusals and auth events by code; tool calls, error rates, result sizes and tools offered per request |
 | **Compare · Annotations & eval · Settings** | Side-by-side model runs, flagged requests and their re-runs, providers, clients and engine runs |
 
+<p align="center"><img alt="Overview: spend, clients side by side" src="assets/screenshots/overview.png" width="48%"> <img alt="Conversations with cost, errors and flags" src="assets/screenshots/traffic-routing.png" width="48%"></p>
+<p align="center"><img alt="Cost by day, model, provider and project" src="assets/screenshots/cost.png" width="48%"></p>
+
 <sub>Screenshots use generated demo data.</sub>
 
 ## Clients
 
 | Client | API | Setup |
 |---|---|---|
-| **Open WebUI** | OpenAI | The daily chat UI. A ready Docker setup with SearXNG web search, page extraction, and voice (local Whisper speech-to-text, edge-tts text-to-speech with Hebrew voices): [`deploy/chat-uis/`](deploy/chat-uis/README.md) |
+| **Commons App** | OpenAI | The chat built into the dashboard (`npx commons dashboard`): nothing to install, uses the same keys |
+| **Open WebUI** | OpenAI | Optional chat UI. A ready Docker setup with SearXNG web search, page extraction, and voice (local Whisper speech-to-text, edge-tts text-to-speech with Hebrew voices): [`deploy/chat-uis/`](deploy/chat-uis/README.md) |
 | **LibreChat** | OpenAI | Parked: the first chat UI. Its config and compose services are kept in the same folder, stopped |
 | **Claude Code** | Anthropic | `ANTHROPIC_BASE_URL=http://localhost:4000`. Needs an API key login, not a claude.ai subscription |
 | **Any other client** | Anthropic or OpenAI | `http://localhost:4000` or `http://localhost:4000/v1` |
@@ -264,15 +291,25 @@ spend:
 - **Unknown stays unknown.** Missing usage is `NULL`; a request that cannot be priced has unknown cost, never $0.
 - **No silent loss.** A failed reflection counts as a failure, never as "nothing to remember".
 
+## Updating
+
+```bash
+git pull
+npm install          # only changes anything when package-lock.json changed
+```
+
+Then restart `serve` (stop it, run `npx commons serve` again; if you used the Windows logon task, restart that task). The database migrates itself to the new schema when `serve` opens it, and your `commons.yaml`, `.env` and data folder are never touched by a pull. Read [CHANGELOG.md](CHANGELOG.md) first when a release lists a breaking change, and set `backup.dir` in `commons.yaml` if you want a copy of the database before you upgrade: `serve` then writes one daily.
+
+New options are added to [`commons.example.yaml`](commons.example.yaml); a `commons.yaml` written by an older version keeps working, and its missing options take their defaults.
+
 ## Documentation
 
 | | |
 |---|---|
-| [Architecture](docs/architecture.md) | How the system fits together, the request path step by step |
-| [Modules](docs/modules/README.md) | One page per module: exports, decisions, tests, known limits |
-| [How it is built](docs/development.md) | Spec, plan, staged build, independent review, module page |
 | [Roadmap](ROADMAP.md) | What is done, closing, in progress and next |
 | [Changelog](CHANGELOG.md) | What changed, month by month |
+| [Contributing](CONTRIBUTING.md) | Set up, the three checks, what a pull request needs |
+| [Updating](#updating) | Pull, install, restart |
 | [Security](SECURITY.md) | The security model and how to report a vulnerability |
 | [Chat UIs](deploy/chat-uis/README.md) | The Open WebUI and LibreChat setup |
 
@@ -297,11 +334,14 @@ src/              the gateway: server, routing, forwarding, catalog, recording, 
   guardrails/     refusal detection (in progress)
 ui/               the dashboard (Preact + htm, vendored, no build)
 deploy/chat-uis/  Open WebUI, LibreChat and SearXNG setup
-deploy/agents/    outside agents run beside Commons (OpenClaw)
-evals/promptfoo/  model-selection suites run through the gateway
 test/ fixtures/   vitest suites and invented recorded traffic
-docs/             architecture, one page per module, how it is built
 ```
+
+## Help and feedback
+
+- **Questions, ideas, a provider you need:** open an [issue](https://github.com/eyalshub/commons-/issues/new/choose); say what you are building and what stopped you.
+- **A vulnerability:** [SECURITY.md](SECURITY.md), privately.
+- **A change:** [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Limits
 

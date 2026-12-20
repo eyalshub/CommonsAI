@@ -35,3 +35,12 @@ src/tools/openwebui/tel_aviv_weather/
 evals/datasets/*_results.json
 # Eval outputs: local paths, raw answers, and a copy of the run config
 evals/results/
+
+# Local agent state and third-party benchmark downloads: never published
+.claude/
+evals/datasets/
+
+# Not published: internal docs, outside-agent setups and model evals
+docs/
+evals/
+deploy/agents/

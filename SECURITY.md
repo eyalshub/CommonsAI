@@ -11,7 +11,7 @@ Commons holds your provider keys and records your conversations, so its security
 - **Dashboard access.** A one-time link is swapped for a session cookie; the Host header is pinned. The link's token is in `<data_dir>/dashboard.token`, readable only by your user: anyone who can read that file can open the dashboard.
 - **Tool server.** `/tools` always requires a client token, whatever `require_token` says.
 - **Bounded spending.** A daily hard cap refuses new requests (403 `spend_cap`); dashboard actions that call a model have their own daily cap and ask first.
-- **Untrusted text.** Web tool results are withheld from reflection, so fetched pages never become memories. The OpenClaw agent runs in a Docker sandbox with no network and read-only project clones.
+- **Untrusted text.** Web tool results are withheld from reflection, so fetched pages never become memories.
 
 ## Out of scope
 
