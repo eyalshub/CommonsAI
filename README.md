@@ -16,10 +16,16 @@
   <a href="#install">Install</a> ·
   <a href="#what-you-get">What you get</a> ·
   <a href="#updating">Updating</a> ·
+  <a href="BENCHMARKS.md">Benchmarks</a> ·
   <a href="ROADMAP.md">Roadmap</a> ·
   <a href="SECURITY.md">Security</a> ·
   <a href="CONTRIBUTING.md">Contributing</a>
 </p>
+
+- **Memory that keeps the cache.** What it remembers goes into the newest message, so the provider's prompt cache stays warm: **86% of input tokens came from cache** over the last measured 30 days ([all measurements, dated](BENCHMARKS.md)).
+- **Every call recorded and priced.** SQLite plus JSONL, secrets masked, unknown cost shown as unknown, a daily cap and per-client budgets.
+- **A cheaper model when it is enough.** `commons-auto` picks a model per chat, falls back on 429 and 5xx, and grades its own choices.
+- **Local and honest.** Loopback only, your keys, two runtime dependencies, and a plain list of [what is not proven yet](#memory-in-detail).
 
 Commons runs on your machine, between your chat UIs and agents and the model providers you pay. Every request passes through one place, so Commons can record it, price it, add what it remembers, pick the model and fall back when a provider fails. Your keys and data stay on your machine; only the calls to your providers leave it.
 
@@ -27,8 +33,7 @@ Commons runs on your machine, between your chat UIs and agents and the model pro
 
 A common way to add memory is to rewrite the system prompt, which changes the start of every request and throws away the provider's prompt cache. Commons adds what it remembers to the **newest user message** instead, so the cached prefix stays byte-identical: a replayed conversation keeps the same cache-read share (`test/replay.test.ts`). When a fact changes, the old memory is **superseded, never overwritten**, and a judge model decides whether two notes are the same, distinct or in conflict. Details are [below](#memory-in-detail).
 
-<p align="center"><img alt="The Commons dashboard: spend and clients side by side" src="assets/screenshots/overview.png" width="80%"></p>
-<p align="center"><sub>Demo data.</sub></p>
+<p align="center"><img alt="The Commons dashboard (seeded demo data): spend and clients side by side" src="assets/screenshots/overview.png" width="80%"></p>
 
 ## Install
 
@@ -104,7 +109,7 @@ Every step is bounded and fails open: Commons never makes a request slower witho
 - **When the judge fails.** It has a deadline (5 s by default). If it is silent or its answer cannot be read, Commons falls back to distance rules and never decides `conflict` by guess; a failed reflection counts as a failure, never as "nothing to remember".
 - **What is stored, and how to see it.** Memories are masked before they are written, scoped to a project (plus global preferences), and live in the SQLite file in `data_dir` (`~/.commons`). Inspect and edit them in the dashboard's Memory page or with `npx commons memory list | show | search | add | delete | restore`.
 - **Untrusted input.** Results of web tools are withheld from reflection, so a fetched page cannot write itself into memory. Commons is single-user and loopback-only: it is not built to keep several people's memories apart ([SECURITY.md](SECURITY.md)).
-- **What is not proven yet.** The cache guarantee is a test, not a published benchmark, and memory quality (conflict handling, retrieval) has no public numbers yet; see the [roadmap](ROADMAP.md).
+- **What is not proven yet.** The cache guarantee is a test (`test/replay.test.ts`), not a published benchmark, and memory quality on real conversations (conflict handling, retrieval recall) has no number yet. What was measured, including a review in which 15 of 20 stored memories were wrong, is in [BENCHMARKS.md](BENCHMARKS.md); the plan is in the [roadmap](ROADMAP.md).
 
 ## Clients
 
@@ -144,13 +149,23 @@ Then restart `serve`. The database migrates itself when `serve` opens it; your `
 
 `commons baseline` snapshots the engine's metrics over a date range; `baseline diff` compares two. These are the maintainer's own traffic, as three windows of 30 days or less: **observations, not a controlled experiment** (the mix of work differs between windows).
 
-| Window | Conversations | Turns | Cost per turn, p50 | p95 | Cost per conversation, p50 | p95 |
-|---|---:|---:|---:|---:|---:|---:|
-| 2026-10-21 → 11-15 (before cost-aware routing) | 38 | 67 | $0.0038 | $0.031 | $0.0013 | $0.134 |
-| 2026-11-11 → 12-10 (routing and memory on) | 137 | 262 | $0.0064 | $0.264 | $0.0124 | $1.016 |
-| 2026-11-17 → 12-16 (v0.1.0) | 128 | 294 | $0.0044 | $0.205 | $0.0101 | $0.554 |
+| Window | Conversations | Turns | Cost per turn, p50 | p95 | Cost per conversation, p50 | p95 | Cache-read share |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| 2026-10-21 → 11-15 (before cost-aware routing) | 38 | 67 | $0.0038 | $0.031 | $0.0013 | $0.134 | 71.2% |
+| 2026-11-11 → 12-10 (routing and memory on) | 137 | 262 | $0.0064 | $0.264 | $0.0124 | $1.016 | 86.1% |
+| 2026-11-17 → 12-16 (v0.1.0) | 128 | 294 | $0.0044 | $0.205 | $0.0101 | $0.554 | 86.2% |
 
 Between the last two windows the median turn got 31% cheaper and the 95th-percentile conversation 45% cheaper. The first window is a smaller, different kind of use. Rows with unknown cost are left out of the percentiles, never counted as $0. Measure your own: `npx commons baseline --range 30d --label mine`.
+
+Other measurements, each with its date and what it does not show ([full write-up](BENCHMARKS.md)):
+
+| Date | Measured | Result |
+|---|---|---|
+| 2026-10-26 | Memory retrieval on a synthetic 12-case set | Recall 0.727 → 0.909, MRR 0.65 → 0.783 after hybrid search and dedup |
+| 2026-11-26 | Hand review of all 20 stored memories | 15 wrong (75%); the store was reset, and an admission check was designed from the causes |
+| 2026-12-20 | Request-path embedding, 163 retrievals | 58% scored by cosine; a connection idle for 10+ minutes timed out 76% of the time; fixed by keeping it warm (effect not yet measured) |
+| 2026-12-17 | MT-Bench through the router | No number published: the judge failed its calibration (5 of 6) |
+| 2026-12-21 | Replaying 20 agent steps on a cheaper model | Same tool in 3 of 20; gate not met, so no downgrade |
 
 ## Security and privacy
 
