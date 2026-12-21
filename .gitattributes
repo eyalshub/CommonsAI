@@ -2,3 +2,4 @@ ui/vendor/*.js -text
 Dockerfile text eol=lf
 compose.yaml text eol=lf
 .dockerignore text eol=lf
+spaces-library/** text eol=lf
