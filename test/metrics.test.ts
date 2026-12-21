@@ -401,9 +401,9 @@ test("every metric: n/a with a reason on an empty db; group=version splits by en
     "abandoned_turn_share", "agent_input_tokens_p50", "agent_input_tokens_p95", "agent_spend_usd", "base_overhead_tokens_p50", "below_floor_share", "cache_breaks", "cache_read_share", "candidates_admitted", "candidates_extracted",
     "client_ttfb_ms_p95", "commons_added_ms_p95", "context_ms_p95", "context_status_split", "conversation_splits", "cost_per_conversation_usd_p50", "cost_per_conversation_usd_p95",
     "cost_per_turn_usd_p50", "cost_per_turn_usd_p95", "dashboard_api_ms_p95", "embed_success_rate", "embed_timeout_rate", "error_rate", "first_message_collisions", "flag_rate", "injected_per_turn",
-    "judge_ms_p95", "judge_silent_rate", "memory_baseline_win_rate", "memory_correction_rate", "memory_yield", "model_spend_share", "overhead_spend_usd", "oversized_tool_results", "promote_failures", "redactions_per_day",
+    "judge_ms_p95", "judge_silent_rate", "memory_baseline_win_rate", "memory_correction_rate", "memory_yield", "model_spend_share", "outbound_masked_requests_per_day", "overhead_spend_usd", "oversized_tool_results", "pii_requests_per_day", "promote_failures", "redactions_per_day",
     "reflection_failure_rate", "reflections_run", "requests_per_turn_p50", "requests_per_turn_p95", "save_outcome_mix", "searches_per_turn_p95", "side_spend_usd", "stale_open_turns", "switch_rate",
-    "tool_calls_by_name", "tool_def_share", "tool_error_rate", "tool_result_chars_p95", "tool_unused_share", "tools_offered_mean", "translation_fault_rate", "turns_detected",
+    "tool_calls_by_name", "tool_def_share", "tool_error_rate", "tool_result_chars_p95", "tool_result_secret_requests_per_day", "tool_unused_share", "tools_offered_mean", "translation_fault_rate", "turns_detected",
     "unassigned_queue", "unjoined_tool_call_share", "unknown_cost_rows", "upstream_ttfb_ms_p50", "upstream_ttfb_ms_p95",
   ]);
   for (const [name, f] of Object.entries(METRICS)) {
@@ -445,6 +445,22 @@ test("memory_baseline_win_rate over the latest version's verdicts only: better/a
   expect(m(db, "memory_baseline_win_rate")).toEqual({ value: 1 / 3, groups: { better: 1 / 3, worse: 2 / 3, extra_input_tokens: 275 }, warn: true });
   db.prepare("update eval_results set passed = 1 where annotation_id in ('y2', 'y3')").run();
   expect(METRICS.memory_baseline_win_rate!(db, R)).toEqual({ value: 1, groups: { better: 1, worse: 0, extra_input_tokens: 275 }, warn: false });
+});
+
+test("Outbound hardening: the three outbound metrics count requests per day, rows without the column are left out, secrets and personal data stay separate", () => {
+  const db = build();
+  for (const n of ["outbound_masked_requests_per_day", "pii_requests_per_day", "tool_result_secret_requests_per_day"]) expect(m(db, n)).toEqual({ value: null, reason: expect.any(String) });
+  const set = db.prepare("update request_meta set outbound_masked = ?, pii_json = ?, tool_result_secrets = ?, pii_skipped = ? where request_id = ?");
+  set.run(2, '{"il_id":1}', 0, 0, "a1"); // Oct 1: a masked key and one personal-data hit
+  set.run(0, null, 3, 0, "lc1"); // Oct 1: clean user text, three secrets in a tool result
+  set.run(0, null, 0, 1, "ow1"); // Oct 1: the PII scan was skipped (too large)
+  set.run(4, '{"email":1}', 0, 0, "p1"); // Sep 28: outside the range
+  const days = Object.fromEntries(["01", "02", "03", "04", "05", "06", "07"].map((d) => [`2026-10-${d}`, 0]));
+  const one = { value: 1 / 7, groups: { ...days, "2026-10-01": 1 } };
+  expect(METRICS.outbound_masked_requests_per_day!(db, R)).toEqual(one);
+  expect(METRICS.pii_requests_per_day!(db, R)).toEqual(one);
+  expect(METRICS.tool_result_secret_requests_per_day!(db, R)).toEqual(one);
+  expect(METRICS.pii_requests_per_day!(db, R, "profile").groups).toEqual({ agent: 1 / 7, librechat: 0, openwebui: 0 });
 });
 
 test("§5 redactions_per_day: Σ request_meta.redactions per local day over the range, NULL (legacy) rows left out; promote_failures counts memory.promote_failed, never maintenance.failed", () => {
@@ -494,7 +510,7 @@ test("every metric equals its stage 3a value on the seeded metrics db (no defini
       Object.fromEntries((["none", "version", "profile", "model", "project"] as const).map((g) => [g, metric(db, n, r, g === "none" ? undefined : g)]))]))]));
   const now = JSON.parse(JSON.stringify(all(build())));
   // the two metrics added by the M6 closing fixes and memory Stage 1's five sensors did not exist then (their own tests compute them by hand)
-  const later = ["promote_failures", "redactions_per_day", "turns_detected", "reflections_run", "candidates_extracted", "candidates_admitted", "embed_success_rate"];
+  const later = ["outbound_masked_requests_per_day", "pii_requests_per_day", "tool_result_secret_requests_per_day", "promote_failures", "redactions_per_day", "turns_detected", "reflections_run", "candidates_extracted", "candidates_admitted", "embed_success_rate"];
   for (const r of Object.values(now) as Record<string, unknown>[]) for (const n of later) delete r[n];
   const golden = JSON.parse(readFileSync("test/fixtures/metrics-stage3a.json", "utf8"));
   // the one change: stale_open_turns reads open turns only (stage 3c), so a group key with no open turn is absent where it showed 0

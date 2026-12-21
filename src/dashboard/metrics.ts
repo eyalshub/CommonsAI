@@ -43,7 +43,17 @@ const DAY = 86_400_000;
 const na = (reason: string): Out => ({ value: null, reason });
 const ratio = (n: number, d: number) => (d ? n / d : null);
 const sum = (xs: number[]) => xs.reduce((s, x) => s + x, 0);
-const mean = (xs: number[]) => (xs.length ? sum(xs) / xs.length : null);
+
+const outboundPerDay = (scanned: (r: Row) => boolean, hit: (r: Row) => boolean, none: string): Def => ({
+  rows: (_, w, read) => read(requestRows, w).filter(scanned),
+  reduce: (rows, { w }) => {
+    if (!rows.length) return na(none);
+    const days: Record<string, number> = {};
+    for (let d = w.from; d <= w.to; d = addDays(d, 1)) days[d] = 0;
+    for (const r of rows) if (hit(r)) days[todayIn(w.tz, new Date(r.at))]! += 1;
+    return { value: sum(Object.values(days)) / w.days, groups: days };
+  },
+});const mean = (xs: number[]) => (xs.length ? sum(xs) / xs.length : null);
 const round = (n: number) => Math.round(n * 1e9) / 1e9;
 const count = <T>(xs: T[], f: (x: T) => boolean) => xs.filter(f).length;
 const sha = (s: string) => createHash("sha256").update(s).digest("hex");
@@ -597,6 +607,11 @@ const DEFS: Record<string, Def> = {
       return { value: sum(Object.values(days)) / w.days, groups: days };
     },
   },
+  // Outbound hardening Stage A: requests per local day where an outbound sensor saw something. A request counts once, not per occurrence (the history is resent every
+  // turn); a row without the column (older, or the sensor off) stays out. Secrets and personal data are separate metrics and never added together.
+  outbound_masked_requests_per_day: outboundPerDay((r) => r.outbound_masked !== null, (r) => r.outbound_masked > 0, "no request with an outbound masking count in range"),
+  pii_requests_per_day: outboundPerDay((r) => r.pii_skipped !== null, (r) => r.pii_json !== null, "no request scanned for personal data in range"),
+  tool_result_secret_requests_per_day: outboundPerDay((r) => r.tool_result_secrets !== null, (r) => r.tool_result_secrets > 0, "no request with a tool-result secret count in range"),
   promote_failures: {
     // §5 Maintenance: the error event of a failed promotion; its maintenance.failed twin is the same failure (evidence.md §6). n/a with no pass recorded
     rows: (db, w) => db.prepare(`select ev.code, e.version, e.config_hash as config, null as model, null as profile, null as project from events ev left join engine_runs e on e.id = ev.run_id
