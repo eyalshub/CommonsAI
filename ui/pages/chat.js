@@ -5,7 +5,7 @@
 // page is shown. `#/chat?new=1` clears it; `#/chat?model=<name>` (the palette) sets the model; both are then dropped from the hash.
 import { Component } from "../vendor/preact.module.js";
 import { html } from "../lib/view.js";
-import { get, post, postStream } from "../lib/api.js";
+import { get, post, postStream, uploadFile } from "../lib/api.js";
 import { Dialog } from "../components/dialog.js";
 import { History } from "../components/history.js";
 import { t } from "../lib/i18n.js";
@@ -15,13 +15,15 @@ import { emptyReply, failReply, reduceReply, stopReply } from "../lib/chat/reduc
 import { Copy, renderMarkdown } from "../lib/chat/markdown.js";
 import { leafFrom } from "../lib/chat/tree.js";
 import { IMAGES_MAX, readImage, safeImage } from "../lib/chat/image.js";
+import { DOC_MAX, docAccept, docChips, docChipView, isDocFile } from "../lib/chat/doc.js";
 import { chatsChanged } from "../lib/chat/history.js";
 import { appWarning, displayPath, footerModel, httpHref, langOf, newChatId, replyText, runView, searchWarning, servedModel, stopKey, toolsFor, toolSummary } from "../lib/chat/view.js";
 
 /** @typedef {import("../lib/chat/view.js").Msg} Msg */
 /** @typedef {import("../lib/chat/reducer.js").Reply} Reply */
 /** @typedef {{ type: "image", data_url: string }} ImagePart */
-/** @typedef {{ type: "text", text: string } | ImagePart} SentPart */
+/** @typedef {{ type: "doc", file_id: string }} DocPart */
+/** @typedef {{ type: "text", text: string } | ImagePart | DocPart} SentPart */
 
 export const FLAG_LABELS = ["bad_answer", "wrong_model", "slow", "too_expensive", "good_example", "other"];
 
@@ -40,6 +42,8 @@ const thread = {
   /** @type {{ id: string, title: string, status: string }[]} the tasks the model keeps for this chat */ tasks: [],
   /** @type {ImagePart[]} the images of the message being written */ images: [],
   /** @type {string} why the last picked or pasted file was refused */ imageError: "",
+  /** @type {import("../lib/chat/doc.js").DocEntry[]} the documents of the message being written, uploaded as they are picked */ docs: [],
+  /** @type {Map<string, string>} file names by file id, for the messages of this chat */ fileNames: new Map(),
   /** @type {import("../lib/chat/view.js").Run | null} the chat's newest @read run */ run: null,
   /** @type {ReturnType<typeof setTimeout> | null} the next read while an agent works */ poll: null,
   /** @type {{ requestId: string, label: string, note: string, busy: boolean, error: string } | null} the Flag dialog */ flag: null,
@@ -77,8 +81,8 @@ function resetTo(id) {
   if (thread.poll) clearTimeout(thread.poll);
   thread.poll = null;
   thread.run = null;
-  Object.assign(thread, { chatId: id, conversationId: "", stored: [], leaf: null, pending: null, facts: new Map(), mems: [], tasks: [], editing: null, flag: null, loading: false, loadError: null, ctrl: null });
-  if (id === null) Object.assign(thread, { draft: "", images: [], imageError: "" });
+  Object.assign(thread, { chatId: id, docs: [], fileNames: new Map(), conversationId: "", stored: [], leaf: null, pending: null, facts: new Map(), mems: [], tasks: [], editing: null, flag: null, loading: false, loadError: null, ctrl: null });
+  if (id === null) Object.assign(thread, { draft: "", images: [], imageError: "" }); // docs and file names are reset above, for every chat
   caches.clear();
 }
 
@@ -112,6 +116,7 @@ async function refresh(chatId) {
       void loadTools();
     }
     thread.leaf = leafFrom(b.messages, thread.leaf);
+    for (const f of Array.isArray(b.files) ? b.files : []) thread.fileNames.set(f.id, f.name);
     thread.run = b.run ?? null;
     thread.tasks = Array.isArray(b.tasks) ? b.tasks : [];
     if (thread.poll) clearTimeout(thread.poll);
@@ -160,7 +165,7 @@ async function run({ parentId, parts }) {
   const reply = /** @type {Msg & { role: "assistant" }} */ ({ id: `live${++seq}`, role: "assistant", reply: emptyReply() });
   thread.editing = null;
   thread.leaf = parentId;
-  thread.pending = [...(parts ? [/** @type {Msg} */ ({ id: `live${++seq}`, role: "user", text: parts.map((p) => (p.type === "text" ? p.text : "")).join(""), images: parts.flatMap((p) => (p.type === "image" ? [p.data_url] : [])) })] : []), reply];
+  thread.pending = [...(parts ? [/** @type {Msg} */ ({ id: `live${++seq}`, role: "user", text: parts.map((p) => (p.type === "text" ? p.text : "")).join(""), images: parts.flatMap((p) => (p.type === "image" ? [p.data_url] : [])), docs: parts.flatMap((p) => (p.type === "doc" ? [{ name: thread.fileNames.get(p.file_id) ?? p.file_id }] : [])) })] : []), reply];
   const names = toolsFor({ search: thread.search, picked: thread.picked }).filter((n) => thread.toolList?.tools.some((x) => x.name === n));
   const body = { chat_id: chatId, model: thread.model, parent_id: parentId, ...(parts ? { parts } : {}), ...(thread.spaceId ? { space_id: thread.spaceId } : {}), ...(names.length ? { tools: names } : {}) };
   const ctrl = (thread.ctrl = new AbortController());
@@ -198,10 +203,35 @@ function go(id) {
   notify();
 }
 
-/** Adds picked or pasted files to the message being written, up to four; the first refusal is shown. @param {File[]} files */
+/** Uploads a document to this chat now; its chip shows reading, then ready or why it was refused. @param {File} file */
+async function addDoc(file) {
+  const entry = /** @type {import("../lib/chat/doc.js").DocEntry} */ ({ name: file.name, state: "uploading" });
+  thread.docs = [...thread.docs, entry];
+  const chatId = (thread.chatId ??= newChatId());
+  notify();
+  try {
+    const r = await uploadFile(chatId, file);
+    if (thread.chatId !== chatId || !thread.docs.includes(entry)) return; // the chat changed or the chip was removed meanwhile
+    Object.assign(entry, { state: "ready", file_id: r.id, name: r.name, kind: r.kind, bytes: r.bytes, chars: r.chars, pages: r.pages, tokens_est: r.tokens_est });
+    thread.fileNames.set(r.id, r.name);
+  } catch (e) {
+    Object.assign(entry, { state: "failed", error: /** @type {{ code?: string }} */ (e).code ?? "" });
+  }
+  notify();
+}
+
+/** Adds picked, dropped or pasted files to the message being written: images (up to four) and documents (up to three, uploaded at once); the first refusal is shown. @param {File[]} files */
 async function addImages(files) {
   thread.imageError = "";
   for (const f of files) {
+    if (isDocFile(f)) {
+      if (thread.docs.length >= DOC_MAX) {
+        thread.imageError = t("chat.docsMax", { n: DOC_MAX });
+        break;
+      }
+      void addDoc(f);
+      continue;
+    }
     if (thread.images.length >= IMAGES_MAX) {
       thread.imageError = t("chat.imagesMax", { n: IMAGES_MAX });
       break;
@@ -452,7 +482,7 @@ function editor(m) {
   const send = () => {
     const text = ed.text;
     const orig = thread.stored.find((x) => x.id === m.id);
-    const kept = orig?.parts.filter((p) => p.type === "image") ?? [];
+    const kept = orig?.parts.filter((p) => p.type === "image" || p.type === "doc") ?? [];
     if ((text.trim() || kept.length) && !busy() && orig) void run({ parentId: orig.parent_id, parts: [...(text.trim() ? [{ type: /** @type {const} */ ("text"), text }] : []), ...kept] });
   };
   return html`<article key=${m.id} class="msg msg-user msg-edit" aria-label=${t("chat.you")}>
@@ -480,6 +510,7 @@ export function threadView(msgs) {
     if (thread.editing?.id === m.id) return editor(m);
     return html`<article key=${m.id} class="msg msg-user" dir="auto" lang=${langOf(m.text ?? "")} aria-label=${t("chat.you")}>
       ${thumbs(m.images)}
+      ${docChips(m.docs)}
       ${m.text ? html`<p>${m.text}</p>` : null}
       ${m.redact ? secretBadge(m.redact) : null}
       ${m.nav || m.canEdit
@@ -565,9 +596,10 @@ export class Chat extends Component {
     };
     this.submit = () => {
       const text = thread.draft;
-      if ((!text.trim() && !thread.images.length) || thread.ctrl) return;
-      const parts = [...(text.trim() ? [{ type: /** @type {const} */ ("text"), text }] : []), ...thread.images];
-      Object.assign(thread, { draft: "", images: [], imageError: "" });
+      const docs = thread.docs.flatMap((d) => (d.state === "ready" && d.file_id ? [{ type: /** @type {const} */ ("doc"), file_id: d.file_id }] : []));
+      if ((!text.trim() && !thread.images.length && !docs.length) || thread.ctrl || thread.docs.some((d) => d.state === "uploading")) return;
+      const parts = [...(text.trim() ? [{ type: /** @type {const} */ ("text"), text }] : []), ...thread.images, ...docs];
+      Object.assign(thread, { draft: "", images: [], docs: [], imageError: "" });
       this.pinned = true;
       this.setState({ draft: "", live: "" });
       void run({ parentId: thread.leaf, parts });
@@ -579,6 +611,15 @@ export class Chat extends Component {
     this.onPaste = (/** @type {ClipboardEvent} */ e) => {
       const files = [...(e.clipboardData?.files ?? [])].filter((f) => f.type.startsWith("image/"));
       if (!files.length) return; // plain text pastes as usual
+      e.preventDefault();
+      void addImages(files);
+    };
+    this.onDragOver = (/** @type {DragEvent} */ e) => {
+      if (e.dataTransfer?.types.includes("Files")) e.preventDefault(); // allow the drop
+    };
+    this.onDrop = (/** @type {DragEvent} */ e) => {
+      const files = [...(e.dataTransfer?.files ?? [])];
+      if (!files.length) return;
       e.preventDefault();
       void addImages(files);
     };
@@ -663,7 +704,7 @@ export class Chat extends Component {
 
   render() {
     const { draft, model, app, live } = this.state;
-    const shown = [...displayPath(thread.stored, thread.leaf, thread.conversationId, thread.facts), ...(thread.pending ?? [])];
+    const shown = [...displayPath(thread.stored, thread.leaf, thread.conversationId, thread.facts, thread.fileNames), ...(thread.pending ?? [])];
     const warning = appWarning(app);
     const agent = busy() ? null : runView(thread.run, shown.at(-1)?.id ?? null, Date.now());
     const hasSearch = !!thread.toolList?.tools.some((x) => x.group === "search");
@@ -695,14 +736,15 @@ export class Chat extends Component {
       <${Dialog} open=${!!thread.flag} label=${t("chat.flag")} onClose=${() => { thread.flag = null; notify(); }}>
         ${thread.flag ? flagForm(thread.flag) : null}
       <//>
-      <form class="composer" onSubmit=${this.onSubmit}>
+      <form class="composer" onSubmit=${this.onSubmit} onDragOver=${this.onDragOver} onDrop=${this.onDrop}>
         <textarea ref=${this.onRef} class="textarea" dir="auto" rows="2" aria-label=${t("chat.input")} placeholder=${t("chat.placeholder")} value=${draft} onInput=${this.onInput} onKeyDown=${this.onKey} onPaste=${this.onPaste}></textarea>
         ${thread.images.length
           ? html`<div class="msg-images composer-images">${thread.images.map((im, i) => html`<span key=${i} class="thumb"><img class="msg-img" src=${im.data_url} alt=${t("chat.imageAlt", { n: i + 1 })} /><button type="button" class="btn btn-icon btn-ghost thumb-x" aria-label=${t("chat.removeImage", { n: i + 1 })} onClick=${() => { thread.images = thread.images.filter((_, j) => j !== i); notify(); }}>×</button></span>`)}</div>`
           : null}
+        ${thread.docs.length ? html`<div class="composer-docs" aria-live="polite">${thread.docs.map((d) => docChipView(d, () => { thread.docs = thread.docs.filter((x) => x !== d); notify(); }))}</div>` : null}
         ${thread.imageError ? html`<p class="error" role="alert">${thread.imageError}</p>` : null}
         <div class="composer-bar">
-          <label class="btn btn-ghost attach"><input type="file" class="sr-only" accept="image/png,image/jpeg,image/gif,image/webp" multiple onChange=${this.onPick} />${t("chat.attach")}</label>
+          <label class="btn btn-ghost attach"><input type="file" class="sr-only" accept=${docAccept} multiple onChange=${this.onPick} />${t("chat.attach")}</label>
           ${hasSearch ? html`<button type="button" class="btn btn-ghost" aria-pressed=${String(thread.search)} title=${t("chat.searchTitle")} onClick=${() => { thread.search = !thread.search; notify(); }}>${t("chat.search")}</button>` : null}
           ${picker.length
             ? html`<details class="tools-picker"><summary>${t("chat.tools")}${thread.picked.size ? ` (${thread.picked.size})` : ""}</summary>
@@ -715,7 +757,7 @@ export class Chat extends Component {
           </select>
           ${busy()
             ? html`<button type="button" class="btn" title=${t("chat.stopTitle")} onClick=${this.stop}>${t("chat.stop")}</button>`
-            : html`<button type="submit" class="btn btn-primary" disabled=${!draft.trim() && !thread.images.length}>${t("chat.send")}</button>`}
+            : html`<button type="submit" class="btn btn-primary" disabled=${(!draft.trim() && !thread.images.length && !thread.docs.some((d) => d.state === "ready")) || thread.docs.some((d) => d.state === "uploading")}>${t("chat.send")}</button>`}
         </div>
       </form>
       </div>

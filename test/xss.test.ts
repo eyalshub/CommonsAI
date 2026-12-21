@@ -387,6 +387,7 @@ describe("XSS through the markdown renderer", () => {
 
 import { Chat, tasksPanel, threadView } from "../ui/pages/chat.js";
 import { html } from "../ui/lib/view.js";
+import { docChipView } from "../ui/lib/chat/doc.js";
 
 describe("XSS through the chat", () => {
   test("a user message and every reply field holding markup render only as text; message wrappers are dir auto", () => {
@@ -425,6 +426,13 @@ describe("XSS through the chat", () => {
     expect(new Set(names).size).toBe(2);
     expect(texts(threadView(msgs)).some((x) => x.text === "short ask")).toBe(true);
     expect(nodes.some((n) => n.props.title === "short ask")).toBe(false);
+  });
+
+  test("a file name with markup renders as text in a sent message and in the composer chip", () => {
+    const evil = "<img src=x onerror=alert(1)>.pdf";
+    expectTextOnly(threadView([{ id: "u1", role: "user", text: "see", docs: [{ name: evil }] } as any]), [evil]);
+    expectTextOnly(docChipView({ name: evil, kind: "pdf", bytes: 10, tokens_est: 5, state: "ready" }, () => {}), [evil]);
+    expectTextOnly(docChipView({ name: evil, state: "failed", error: "scanned" }, () => {}), [evil]);
   });
 
   test("the page renders in node (no DOM in the constructor) with a labelled composer", () => {

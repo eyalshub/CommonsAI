@@ -8,7 +8,7 @@ import { pathTo, siblings } from "./tree.js";
 /** @typedef {import("./reducer.js").Reply} Reply */
 /** A message as the page shows it. `nav` is its versions (`n` of `m`, with the neighbours' ids), `actions` what the page may do with it. */
 /** @typedef {{ n: number, m: number, prev: string | null, next: string | null }} Nav */
-/** @typedef {{ id: string, role: "user", text: string, images?: string[], redact?: number, nav?: Nav, canEdit?: boolean } | { id: string, role: "assistant", reply: Reply, requestId?: string | null, redact?: number, nav?: Nav, canRegen?: string }} Msg */
+/** @typedef {{ id: string, role: "user", text: string, images?: string[], docs?: { name: string }[], redact?: number, nav?: Nav, canEdit?: boolean } | { id: string, role: "assistant", reply: Reply, requestId?: string | null, redact?: number, nav?: Nav, canRegen?: string }} Msg */
 /** @typedef {{ present: boolean, project: string, openwebui: { present: boolean, project: string | null }, shared: boolean | null }} AppState */
 
 /** A reply's text parts joined (reasoning and errors left out). @param {Reply} r */
@@ -101,7 +101,7 @@ const URL_SAFE = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789
 /** A new chat id for this tab, fitting the engine's `chat_id` (`/^[A-Za-z0-9_-]{8,64}$/`). */
 export const newChatId = () => "tab_" + Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => URL_SAFE[b & 63]).join("");
 
-/** @typedef {{ id: string, parent_id: string | null, role: "user" | "assistant", parts: ({ type: "text", text: string } | { type: "image", data_url: string } | { type: "tool", id: string, name: string, args: string, ok: boolean, summary: string, ms: number, sources?: import("./reducer.js").Source[] })[], model: string | null, status: "done" | "stopped" | "error", redact_count: number, request_id: string | null }} Stored */
+/** @typedef {{ id: string, parent_id: string | null, role: "user" | "assistant", parts: ({ type: "text", text: string } | { type: "image", data_url: string } | { type: "doc", file_id: string } | { type: "tool", id: string, name: string, args: string, ok: boolean, summary: string, ms: number, sources?: import("./reducer.js").Source[] })[], model: string | null, status: "done" | "stopped" | "error", redact_count: number, request_id: string | null }} Stored */
 
 /** The tool calls and sources of a stored reply, as the reducer would have built them from `commons.tool` events. @param {Stored["parts"]} parts @returns {{ tools: import("./reducer.js").ToolCall[], sources: import("./reducer.js").Source[] }} */
 export function storedTools(parts) {
@@ -115,9 +115,9 @@ export function storedTools(parts) {
 /**
  * The branch ending at `leaf` as page messages. A reply streamed in this tab keeps its footer facts (`facts` by message id); one read back
  * from the store shows its model and the record link only. The last reply offers Regenerate, from the user message before it.
- * @param {Stored[]} stored @param {string | null} leaf @param {string} conversationId @param {Map<string, Reply>} facts @returns {Msg[]}
+ * @param {Stored[]} stored @param {string | null} leaf @param {string} conversationId @param {Map<string, Reply>} facts @param {Map<string, string>} [names] file names by file id @returns {Msg[]}
  */
-export function displayPath(stored, leaf, conversationId, facts) {
+export function displayPath(stored, leaf, conversationId, facts, names = new Map()) {
   const path = pathTo(stored, leaf);
   return path.map((m, i) => {
     const sibs = siblings(stored, m);
@@ -125,7 +125,7 @@ export function displayPath(stored, leaf, conversationId, facts) {
     const nav = sibs.length > 1 ? { n: at + 1, m: sibs.length, prev: sibs[at - 1]?.id ?? null, next: sibs[at + 1]?.id ?? null } : undefined;
     const text = m.parts.map((p) => (p.type === "text" ? p.text : "")).join("");
     const redact = m.redact_count || undefined; // the badge counts what the store masked in this message
-    if (m.role === "user") return { id: m.id, role: "user", text, images: m.parts.flatMap((p) => (p.type === "image" ? [p.data_url] : [])), redact, canEdit: true, ...(nav ? { nav } : {}) };
+    if (m.role === "user") return { id: m.id, role: "user", text, images: m.parts.flatMap((p) => (p.type === "image" ? [p.data_url] : [])), docs: m.parts.flatMap((p) => (p.type === "doc" ? [{ name: names.get(p.file_id) ?? p.file_id }] : [])), redact, canEdit: true, ...(nav ? { nav } : {}) };
     /** @type {Reply} */
     const reply = facts.get(m.id) ?? {
       status: m.status,

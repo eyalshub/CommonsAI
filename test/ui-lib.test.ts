@@ -16,6 +16,7 @@ import { ICON_NAMES, icon } from "../ui/lib/icons.js";
 import { bar, line, scale, sparkline, stackedBar } from "../ui/lib/chart.js";
 import { textOf, walk } from "./helpers/vnodes.ts";
 import { newSpaceIdOf, proposalIdOf, toolCards } from "../ui/pages/chat.js";
+import { DOC_EXTENSIONS, docAccept, docChip, isDocFile, refusalText } from "../ui/lib/chat/doc.js";
 import { createBody, defaultWizardModel, grantRows, modelChoices, proposalModel, skillNameOf, skillRows, skillTemplate, slugOf, spaceListModel } from "../ui/pages/spaces.js";
 import { parseSkillFile } from "../src/spaces.ts";
 
@@ -1798,4 +1799,33 @@ test("a finished propose_new_space call shows NewSpaceCard outside the collapsed
   expect(nodes.some(card)).toBe(true);
   const trace = nodes.find((n) => n.type === "details")!;
   expect(walk(trace).some(card)).toBe(false); // inside a closed <details> the button stays hidden
+});
+
+describe("documents in the composer (Stage 1, Task 4)", () => {
+  test("isDocFile decides by extension; docAccept lists images and the extensions", () => {
+    expect(isDocFile({ name: "A.PDF" } as File)).toBe(true);
+    expect(isDocFile({ name: "notes.md" } as File)).toBe(true);
+    expect(isDocFile({ name: "x.exe" } as File)).toBe(false);
+    expect(isDocFile({ name: "pdf" } as File)).toBe(false);
+    for (const e of DOC_EXTENSIONS) expect(docAccept).toContain(e);
+    expect(docAccept).toContain("image/png");
+  });
+
+  test("docChip: uploading, ready and failed, with the meta line", () => {
+    expect(docChip({ name: "a.docx", state: "uploading" })).toEqual({ label: "a.docx", meta: "", state: "uploading", reason: "" });
+    expect(docChip({ name: "a.docx", kind: "docx", bytes: 41_000, tokens_est: 3200, state: "ready" })).toEqual({ label: "a.docx", meta: "docx · 41 KB · ~3.2k tokens", state: "ready", reason: "" });
+    expect(docChip({ name: "b.txt", kind: "txt", bytes: 900, tokens_est: 250, state: "ready" }).meta).toBe("txt · 900 B · ~250 tokens");
+    expect(docChip({ name: "c.pdf", kind: "pdf", bytes: 2_500_000, pages: 12, tokens_est: 52000, state: "ready" }).meta).toBe("pdf · 2.5 MB · 12 pages · ~52k tokens");
+    expect(docChip({ name: "d.pdf", state: "failed", error: "scanned" })).toMatchObject({ state: "failed", reason: t("doc.refused.scanned") });
+    expect(docChip({ name: "e", state: "failed", error: "weird" }).reason).toBe(t("doc.refused.failed"));
+  });
+
+  test("every refusal code has a text in both languages", () => {
+    for (const code of ["too_big", "too_many", "too_long", "unsupported", "corrupt", "encrypted", "scanned", "pdf_unavailable", "empty"]) {
+      const key = refusalText(code);
+      expect(EN[key as keyof typeof EN], key).toBeTruthy();
+      expect(HE[key as keyof typeof HE], key).toBeTruthy();
+    }
+    expect(refusalText("nope")).toBe("doc.refused.failed");
+  });
 });

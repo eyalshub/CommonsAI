@@ -34,6 +34,24 @@ export async function post(path, body) {
   return answer(await fetch(`${API}${path}`, { method: "POST", credentials: "same-origin", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }));
 }
 
+/** @param {Uint8Array} bytes */
+function base64(bytes) {
+  let bin = "";
+  for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return btoa(bin);
+}
+
+/** Uploads a file to a chat (`POST chat/files`): the 201 body `{ id, name, kind, bytes, chars, pages, tokens_est }`, or an Error with `code` when the server refuses it (422). @param {string} chatId @param {File} file */
+export async function uploadFile(chatId, file) {
+  const data_base64 = base64(new Uint8Array(await file.arrayBuffer()));
+  const res = await fetch(`${API}chat/files`, { method: "POST", credentials: "same-origin", headers: { "content-type": "application/json" }, body: JSON.stringify({ chat_id: chatId, name: file.name, mime: file.type, data_base64 }) });
+  if (res.status === 422) {
+    const b = await res.json().catch(() => null);
+    throw Object.assign(new Error(b?.error?.message ?? "refused"), { code: String(b?.error?.code ?? "") });
+  }
+  return answer(res);
+}
+
 /** POST and hand back the event stream; any other answer is an error read as in `post`. @param {string} path @param {unknown} body @param {AbortSignal} signal @returns {Promise<ReadableStream<Uint8Array>>} */
 export async function postStream(path, body, signal) {
   const res = await fetch(`${API}${path}`, { method: "POST", credentials: "same-origin", headers: { "content-type": "application/json" }, body: JSON.stringify(body), signal });
