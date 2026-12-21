@@ -12,6 +12,7 @@ import { AUTO_ALIAS, readAgentAsked } from "../router.ts";
 import { ApiError, parse } from "./api.ts";
 import { asks, ASK_TIMEOUT_MS, withPing } from "./ask.ts";
 import { ARCHITECT_ID, effectiveTools, formatSpaceManifest, listSkills, loadSpace, readSkill, SPACE_ID, SpaceGrants, spacesRoot, spaceProject, type AgentFile, type Space, type SpaceDef } from "../spaces.ts";
+import { checkDocs } from "./files.ts";
 import { chatSystem, runRounds, ToolFrameFilter, type Refusal, type RoundResult } from "./chat-loop.ts";
 import { SECURITY, type DashboardDeps } from "./http.ts";
 import { logOf } from "./own.ts";
@@ -21,6 +22,7 @@ const TEXT_MAX = 200_000;
 /** 4 images of 5 MB and the text, with room for JSON; every other API route keeps its 1 MB. */
 export const CHAT_BODY_LIMIT = 21 * 1024 * 1024;
 const PartBody = z.discriminatedUnion("type", [
+  z.object({ type: z.literal("doc"), file_id: z.string().regex(/^[A-Za-z0-9_-]{8,64}$/) }).strict(), // a file uploaded to this chat (POST /chat/files); checked in the route
   z.object({ type: z.literal("text"), text: z.string().max(200_000) }).strict(),
   z.object({ type: z.literal("image"), data_url: z.string().max(5_000_000, "an image is at most 5 MB").regex(/^data:image\/(png|jpeg|gif|webp);base64,[A-Za-z0-9+/=]*$/, "an image is a png, jpeg, gif or webp data URL") }).strict(),
 ]);
@@ -41,7 +43,7 @@ export const ChatBody = z
   .strict()
   .refine((b) => b.parts !== undefined || b.parent_id !== null, { message: "regenerate needs the user message's id", path: ["parent_id"] })
   .refine((b) => (b.parts ?? []).filter((p) => p.type === "image").length <= IMAGES_MAX, { message: `at most ${IMAGES_MAX} images`, path: ["parts"] })
-  .refine((b) => !b.parts || b.parts.some((p) => p.type === "image" || p.text.trim() !== ""), { message: "the message is empty", path: ["parts"] }) // no empty paid call
+  .refine((b) => !b.parts || b.parts.some((p) => p.type === "image" || p.type === "doc" || p.text.trim() !== ""), { message: "the message is empty", path: ["parts"] }) // no empty paid call
   .refine((b) => (b.parts ?? []).reduce((n, p) => n + (p.type === "text" ? p.text.length : 0), 0) <= TEXT_MAX, { message: "a message is at most 200,000 characters of text", path: ["parts"] });
 
 /** A space chat's system message: the app's own (date, citation rule), then the lead agent's prompt, then the line that makes the space win on a conflict. */
@@ -64,16 +66,26 @@ export const THREAD_BYTES = 20 * 1024 * 1024;
  * The OpenAI messages for a branch (stored, so masked) plus the new user parts (as typed); a reply with no text is left out.
  * Only the newest messages that fit THREAD_MAX and THREAD_BYTES go (the last one always), starting with a user message.
  */
-export function threadMessages(branch: ChatMessage[], extra?: Part[]): { role: string; content: string | object[] }[] {
+export function threadMessages(branch: ChatMessage[], extra?: Part[], files?: Map<string, { name: string; pages: number | null; text: string }>): { role: string; content: string | object[] }[] {
   // tool parts stay in the store: the reply text carries what the tools taught
   const plain = (parts: Part[]) => parts.filter((p): p is Exclude<Part, { type: "tool" }> => p.type !== "tool");
+  // a file is the user's data inside <document>; the closing tag in its text is neutralised so it cannot end the block early
+  const docBlocks = (parts: Part[]) =>
+    parts
+      .flatMap((p) => (p.type === "doc" ? [files?.get(p.file_id)] : []))
+      .flatMap((f, i) => (f ? [`<document n="${i + 1}" name="${f.name.replace(/["<]/g, "_")}"${f.pages !== null ? ` pages="${f.pages}"` : ""}>\n${f.text.replace(/<\/document/gi, "<\\/document")}\n</document>`] : []))
+      .join("\n\n");
   const all = [...branch.map((m) => ({ role: m.role, parts: plain(m.parts) })), ...(extra ? [{ role: "user" as const, parts: plain(extra) }] : [])]
     .filter((m) => m.role === "user" || textOf(m.parts) !== "")
-    .map((m) =>
-      m.parts.some((p) => p.type === "image")
-        ? { role: m.role, content: m.parts.map((p) => (p.type === "text" ? { type: "text", text: p.text } : { type: "image_url", image_url: { url: p.data_url } })) }
-        : { role: m.role, content: textOf(m.parts) },
-    );
+    .map((m) => {
+      const docs = docBlocks(m.parts);
+      if (m.parts.some((p) => p.type === "image")) {
+        const content = m.parts.flatMap((p): object[] => (p.type === "text" ? [{ type: "text", text: p.text }] : p.type === "image" ? [{ type: "image_url", image_url: { url: p.data_url } }] : []));
+        return { role: m.role, content: docs ? [{ type: "text", text: docs }, ...content] : content };
+      }
+      const typed = textOf(m.parts);
+      return { role: m.role, content: docs && typed ? `${docs}\n\n${typed}` : docs || typed };
+    });
   // shortcut: the oldest messages drop past the caps; upgrade when a summarised context exists
   let start = all.length;
   for (let bytes = 2; start > 0 && all.length - start < THREAD_MAX; start--) {
@@ -196,7 +208,10 @@ export async function chatRoute(deps: DashboardDeps, req: IncomingMessage, res: 
     const refused = b.tools.find((n) => !effective.includes(n));
     if (refused !== undefined) throw new ApiError(400, `tools: ${refused} is not approved in this space`);
   }
-  const messages = threadMessages(parent ? chats.branch(parent.id) : [], b.parts);
+  checkDocs(deps, chats, b.chat_id, b.parts);
+  const branch = parent ? chats.branch(parent.id) : [];
+  const docIds = [...branch.flatMap((m) => m.parts), ...(b.parts ?? [])].flatMap((p) => (p.type === "doc" ? [p.file_id] : []));
+  const messages = threadMessages(branch, b.parts, chats.filesOf(b.chat_id, docIds));
   // an @read message goes to the agent (the router's own test), which has its own tools and a run record (§10a)
   const readAgent = deps.config.routing.read_agent;
   const agentRun = !space && b.model === AUTO_ALIAS && !!readAgent && deps.catalog.has(readAgent) && readAgentAsked({ messages });
@@ -305,7 +320,7 @@ export async function chatRoute(deps: DashboardDeps, req: IncomingMessage, res: 
 
   try {
     const result = await runRounds({
-      messages: [{ role: "system", content: space ? spaceSystem(space.lead, chatSystem({ search: tools.some((x) => x.group === "search"), now: new Date() }), [manifest, skillsBlock(skills)]) : chatSystem({ search: tools.some((x) => x.group === "search"), now: new Date() }) }, ...messages],
+      messages: [{ role: "system", content: space ? spaceSystem(space.lead, chatSystem({ search: tools.some((x) => x.group === "search"), now: new Date(), docs: docIds.length > 0 }), [manifest, skillsBlock(skills)]) : chatSystem({ search: tools.some((x) => x.group === "search"), now: new Date(), docs: docIds.length > 0 }) }, ...messages],
       tools,
       maxRounds: deps.config.routing.max_tool_rounds ?? 6,
       client: matched.name,

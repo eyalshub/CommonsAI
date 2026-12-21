@@ -2,7 +2,7 @@ import { randomBytes } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import type { TypedError } from "./record.ts";
 
-export type EventKind = "error" | "refusal" | "maintenance" | "auth" | "dashboard.timing" | "dashboard.slow_query" | "reflection" | "discovery" | "fallback" | "hook" | "tool" | "route" | "sensor" | "guardrail"; // sensor: memory Stage 1c alerts (dashboard/sensors.ts); guardrail: a refusal or block (guardrails/passive.ts)
+export type EventKind = "error" | "refusal" | "maintenance" | "auth" | "dashboard.timing" | "dashboard.slow_query" | "reflection" | "discovery" | "fallback" | "hook" | "tool" | "route" | "sensor" | "guardrail" | "document"; // sensor: memory Stage 1c alerts (dashboard/sensors.ts); guardrail: a refusal or block (guardrails/passive.ts); document: an attached file read or refused (dashboard/files.ts; kind, sizes and codes only, never a name or text)
 export type EventInput = {
   kind: EventKind;
   code?: string;

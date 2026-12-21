@@ -5,8 +5,10 @@ export type RefusalCode = "too_big" | "too_many" | "too_long" | "unsupported" | 
 
 /** A file we will not read, with a code the chat shows (never a bare Error). */
 export class Refusal extends Error {
-  constructor(readonly code: RefusalCode, detail?: string) {
+  readonly code: RefusalCode; // no parameter property: node's type stripping refuses it
+  constructor(code: RefusalCode, detail?: string) {
     super(detail ? `${code}: ${detail}` : code);
+    this.code = code;
   }
 }
 

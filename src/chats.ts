@@ -5,6 +5,7 @@ import type { DatabaseSync } from "node:sqlite";
 export type Part =
   | { type: "text"; text: string }
   | { type: "image"; data_url: string }
+  | { type: "doc"; file_id: string } // a file attached in this chat (schema 16); its text lives in chat_files
   // a tool call the engine ran for this reply (written by the engine only; the result text is not kept, just a summary and the sources)
   | { type: "tool"; id: string; name: string; args: string; ok: boolean; summary: string; ms: number; sources?: { n: number; url: string; title: string }[] };
 /** One @read run of the agent (schema 10). */
@@ -12,6 +13,8 @@ export type RunRow = { id: string; parent_id: string | null; request_id: string 
 /** One task of a chat (schema 11). */
 export type TaskRow = { id: string; title: string; status: "open" | "done" };
 export const TASKS_MAX = 100;
+/** One attached file without its text (schema 16). */
+export type FileRow = { id: string; chat_id: string; name: string; kind: string; bytes: number; chars: number; pages: number | null; sha256: string; created_at: string };
 export type ChatRow = { id: string; conversation_id: string; title: string | null; created_at: string; updated_at: string; last_model: string | null; space_id: string | null };
 export type ChatMessage = {
   id: string; chat_id: string; parent_id: string | null; role: "user" | "assistant"; parts: Part[]; redact_count: number;
@@ -163,6 +166,31 @@ export class ChatStore {
     return n ? (this.db.prepare("select id, title, status from chat_tasks where id = ?").get(id) as TaskRow) : undefined;
   }
 
+  /** Stores an attached file's text, masked first; the same chat and sha256 return the existing row. `chars` is the masked text's length. */
+  addFile(f: { chat_id: string; name: string; kind: string; bytes: number; chars: number; pages: number | null; sha256: string; text: string }, now = new Date().toISOString()): FileRow {
+    const cols = "id, chat_id, name, kind, bytes, chars, pages, sha256, created_at";
+    const have = this.db.prepare(`select ${cols} from chat_files where chat_id = ? and sha256 = ?`).get(f.chat_id, f.sha256) as FileRow | undefined;
+    if (have) return have;
+    const text = this.mask(f.text).text;
+    const row: FileRow = { id: `fl_${randomBytes(9).toString("hex")}`, chat_id: f.chat_id, name: f.name, kind: f.kind, bytes: f.bytes, chars: text.length, pages: f.pages, sha256: f.sha256, created_at: now };
+    this.db.prepare("insert into chat_files(id, chat_id, name, kind, bytes, chars, pages, sha256, text, created_at) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)").run(row.id, row.chat_id, row.name, row.kind, row.bytes, row.chars, row.pages, row.sha256, text, now);
+    return row;
+  }
+
+  /** A file of this chat with its text; null for an unknown id or one of another chat. */
+  getFile(chatId: string, id: string): (FileRow & { text: string }) | null {
+    return (this.db.prepare("select id, chat_id, name, kind, bytes, chars, pages, sha256, created_at, text from chat_files where chat_id = ? and id = ?").get(chatId, id) as (FileRow & { text: string }) | undefined) ?? null;
+  }
+
+  /** The files among `ids` that belong to this chat; an id of another chat is simply absent. */
+  filesOf(chatId: string, ids: string[]): Map<string, { name: string; pages: number | null; text: string }> {
+    const out = new Map<string, { name: string; pages: number | null; text: string }>();
+    if (!ids.length) return out;
+    const rows = this.db.prepare(`select id, name, pages, text from chat_files where chat_id = ? and id in (${ids.map(() => "?").join(",")})`).all(chatId, ...ids) as { id: string; name: string; pages: number | null; text: string }[];
+    for (const r of rows) out.set(r.id, { name: r.name, pages: r.pages, text: r.text });
+    return out;
+  }
+
   /** Newest `updated_at` first; `q` matches title substrings literally; the cursor is `updated_at|id` of the last row. */
   list(p: { q?: string; cursor?: string; limit: number }): { items: ChatRow[]; next_cursor: string | null } {
     const where = ["deleted_at is null"];
@@ -195,7 +223,9 @@ export class ChatStore {
   }
 
   remove(id: string, now: string): boolean {
-    return this.db.prepare("update chats set deleted_at = ? where id = ? and deleted_at is null").run(now, id).changes > 0;
+    const gone = this.db.prepare("update chats set deleted_at = ? where id = ? and deleted_at is null").run(now, id).changes > 0;
+    if (gone) this.db.prepare("delete from chat_files where chat_id = ?").run(id);
+    return gone;
   }
 
   setTitleIfEmpty(id: string, title: string): void {
@@ -232,5 +262,6 @@ export class ChatStore {
     this.db.prepare("delete from chat_runs where id = ?").run(runId);
     if (userMessageId) this.db.prepare("delete from chat_messages where id = ?").run(userMessageId);
     this.db.prepare("delete from chats where id = ? and not exists (select 1 from chat_messages where chat_id = ?) and not exists (select 1 from chat_runs where chat_id = ?)").run(chatId, chatId, chatId);
+    this.db.prepare("delete from chat_files where chat_id = ? and not exists (select 1 from chats where id = ?)").run(chatId, chatId);
   }
 }
