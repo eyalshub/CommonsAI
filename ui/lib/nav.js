@@ -15,6 +15,12 @@ export const GROUPS = [
   { id: "settings", label: "group.settings", short: "group.settings", icon: "settings", pages: ["settings"] },
 ];
 
+/** Page key → its icon in ui/lib/icons.js: one distinct shape per page (a test checks they differ). @type {Record<string, string>} */
+export const PAGE_ICONS = {
+  chat: "ask", spaces: "spaces", overview: "overview", inbox: "inbox", conversations: "conversations", memories: "memories", reflection: "reflection", cost: "cost",
+  routing: "routing", models: "models", errors: "errors", tools: "tools", compare: "compare", annotations: "annotations", settings: "settings",
+};
+
 /** Page key → string-table key. @type {Record<string, string>} */
 export const PAGE_TITLES = Object.fromEntries(["chat", "spaces", "overview", "inbox", "conversations", "memories", "reflection", "cost", "routing", "models", "errors", "tools", "compare", "annotations", "settings"].map((k) => [k, `page.${k}`]));
 
@@ -62,10 +68,10 @@ export function badgeMap(counts, alerts) {
 /**
  * The tabs above a page: its group's pages, when the group has more than one; none otherwise.
  * @param {string} current
- * @returns {{ label: string, items: { key: string, label: string, href: string, current: boolean }[] }}
+ * @returns {{ label: string, items: { key: string, label: string, icon: string, href: string, current: boolean }[] }}
  */
 export function groupTabs(current) {
   const g = GROUPS.find((x) => x.pages.includes(current));
   if (!g || g.pages.length < 2) return { label: "", items: [] };
-  return { label: t(g.label), items: g.pages.map((key) => ({ key, label: t(PAGE_TITLES[key] ?? key), href: link(key), current: key === current })) };
+  return { label: t(g.label), items: g.pages.map((key) => ({ key, label: t(PAGE_TITLES[key] ?? key), icon: PAGE_ICONS[key] ?? "", href: link(key), current: key === current })) };
 }

@@ -93,7 +93,7 @@ export function spendToday(d) {
   const allow = async (e) => {
     e.preventDefault();
     const usd = Number(new FormData(/** @type {HTMLFormElement} */ (e.currentTarget)).get("usd"));
-    if (!(usd > 0) || !confirm(`Allow ${money(usd)} more spend today (${d.day})? Requests stop again once it is spent.`)) return;
+    if (!(usd > 0) || !confirm(t("overview.allowConfirm", { usd: money(usd), day: d.day }))) return;
     try {
       await post("spend/allow", { usd });
     } catch (err) {

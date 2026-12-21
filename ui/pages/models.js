@@ -118,7 +118,7 @@ export function view(d, tz) {
 /** One compare group: the figures side by side, then each answer with its bodies on demand (exported for the XSS test). @param {any} g @param {string} tz */
 export function groupView(g, tz) {
   return html`<p><a href=${link("models")}>← Models</a></p>
-    <h1>${`Compare group ${g.id}`}</h1>
+    <h1>${t("models.groupTitle", { id: g.id })}</h1>
     ${table(compareTable(g.requests))}
     <h2>${t("models.flagsOnThisGroup")}</h2>
     ${table({

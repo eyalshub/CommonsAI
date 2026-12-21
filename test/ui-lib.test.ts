@@ -5,12 +5,12 @@ import { dayBuckets, dayRange, localDay, localMidnight, metricText, money, when 
 import { readState, route, writeState } from "../ui/lib/url.js";
 import { nextTheme, THEMES } from "../ui/lib/theme.js";
 import { EN, t } from "../ui/lib/i18n.js";
-import { GROUPS, PAGE_TITLES, badgeMap, groupTabs, railModel } from "../ui/lib/nav.js";
+import { GROUPS, PAGE_ICONS, PAGE_TITLES, badgeMap, groupTabs, railModel } from "../ui/lib/nav.js";
 import { Rail } from "../ui/components/rail.js";
 import { Header } from "../ui/components/header.js";
 import { dateLine, trendChip, trendTone } from "../ui/lib/signal.js";
 import { table } from "../ui/lib/view.js";
-import { ICON_NAMES } from "../ui/lib/icons.js";
+import { ICON_NAMES, icon } from "../ui/lib/icons.js";
 import { bar, line, scale, sparkline, stackedBar } from "../ui/lib/chart.js";
 import { textOf, walk } from "./helpers/vnodes.ts";
 import { grantRows, skillNameOf, skillRows, skillTemplate, slugOf, spaceListModel } from "../ui/pages/spaces.js";
@@ -868,6 +868,16 @@ describe("rail", () => {
     expect(GROUPS[0]!.pages).toEqual(["chat"]);
     expect(GROUPS.at(-1)!.id).toBe("settings");
     for (const g of GROUPS) expect(ICON_NAMES, g.icon).toContain(g.icon);
+  });
+
+  test("every page has its own icon, drawn differently from every other page and from the group icons it is not the face of", () => {
+    expect(Object.keys(PAGE_ICONS).sort()).toEqual(Object.keys(PAGE_TITLES).sort());
+    const shape = (n: string) => (icon(n) as any).props.children.props.d as string;
+    const shapes = Object.values(PAGE_ICONS).map(shape);
+    for (const n of Object.values(PAGE_ICONS)) expect(ICON_NAMES, n).toContain(n);
+    expect(new Set(shapes).size).toBe(shapes.length);
+    for (const g of GROUPS) if (g.pages.length === 1) expect(g.icon, g.id).toBe(PAGE_ICONS[g.pages[0]!]);
+    expect(groupTabs("errors").items.every((i) => i.icon === PAGE_ICONS[i.key])).toBe(true);
   });
 
   test("railModel: the current page marks its group, which links to its first page", () => {

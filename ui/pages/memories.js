@@ -112,7 +112,7 @@ export class Preview extends Dialog {
       return html`<div class="action" role="group" aria-label="Preview search: confirm"><p dir="auto">${confirmText("preview", { input: { q, project } })}</p>
         ${estimateView(est, estError)}
         <${ErrorBox} error=${error} />
-        <button type="button" onClick=${this.run} disabled=${busy || !est || !!est.refusal}>${busy ? "Searching…" : "Yes, search"}</button> <button type="button" onClick=${this.cancel}>${t("memories.cancel")}</button></div>`;
+        <button type="button" onClick=${this.run} disabled=${busy || !est || !!est.refusal}>${busy ? t("memories.searching") : t("memories.yesSearch")}</button> <button type="button" onClick=${this.cancel}>${t("memories.cancel")}</button></div>`;
     return html`${form}<${ErrorBox} error=${error} /><p class="muted" dir="auto">${`For "${q}" in ${project ? `project ${project}` : "global memories only"}:`}</p>${table(previewTable(items ?? []))}`;
   }
 }

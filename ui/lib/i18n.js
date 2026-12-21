@@ -2,6 +2,22 @@
 // The string table: every label the shell shows goes through t(). English only for now; a second language is a second table.
 /** @type {Record<string, string>} */
 export const EN = {
+  "reflection.runTitle": "Reflection run {id}",
+  "models.groupTitle": "Compare group {id}",
+  "annotations.runTitle": "Eval run {id}",
+  "annotations.notInLatest": "Not in the latest {n} eval runs. Run eval above evaluates this flag on the current engine.",
+  "cost.knownBy": "Known cost by {group}",
+  "overview.allowConfirm": "Allow {usd} more spend today ({day})? Requests stop again once it is spent.",
+  "conversation.resultIn": "result in {id}",
+  "conversation.noResultJoined": "no result joined",
+  "conversation.loadNext": "Load the next 50 requests",
+  "inbox.noNewCodes": "No error, refusal or auth code appeared for the first time in {week}. A code never seen before this week lands here.",
+  "inbox.baselineSample": "memory_baseline sample for {week}",
+  "memory.working": "Working…",
+  "memory.yesDo": "Yes, {action}",
+  "memory.opener": "{label}…",
+  "memories.searching": "Searching…",
+  "memories.yesSearch": "Yes, search",
   "overview.allowMoreTodayUsd": "Allow more today (USD)",
   "empty.noFlagMatchesFlag": "No flag matches. Flag a request, conversation, memory or reflection run from its page; flags wait here and in the Inbox.",
   "empty.noEvalRunYet": "No eval run yet. Run eval below (or commons eval) runs every open flag on the current engine.",

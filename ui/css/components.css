@@ -30,6 +30,8 @@
 
 .tabs { display: flex; gap: var(--sp-1); border-block-end: 1px solid var(--c-line); }
 .tabs > * { padding: var(--sp-2) var(--sp-3); color: var(--c-muted); text-decoration: none; border: 0; background: transparent; font: inherit; cursor: pointer; border-block-end: 2px solid transparent; margin-block-end: -1px; }
+.tabs > * { display: inline-flex; align-items: center; gap: var(--sp-2); }
+.tabs .icon { inline-size: 18px; block-size: 18px; }
 .tabs > *:hover { color: var(--c-fg); }
 .tabs > [aria-selected="true"], .tabs > [aria-current="page"] { color: var(--c-fg); font-weight: 600; border-block-end-color: var(--c-accent); }
 

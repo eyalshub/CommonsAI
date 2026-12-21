@@ -64,7 +64,7 @@ export function view(cost, tz) {
       [t("label.agentKnown"), money(s.agent)], [t("label.sideModelsKnown"), money(s.side)], [t("label.commonsOverheadKnown"), money(s.overhead)], [t("label.rowsOfUnknownCost"), num(s.unknown_rows)],
     ])}
     <ul class="legend">${series.map((x, i) => html`<li><span class=${`key s${i}`}></span>${x.name}</li>`)}</ul>
-    ${figure(stackedBar({ title: `Known cost by ${cost.group}`, labels, series, format: money }))}
+    ${figure(stackedBar({ title: t("cost.knownBy", { group: cost.group }), labels, series, format: money }))}
     ${table(costTable(cost.groups, cost.group))}
     <p>Saved by routing ${typeof cost.saved_usd === "number" ? money(cost.saved_usd) : "n/a"} · <a href=${link("routing", null)}>Routing →</a></p>
     <h2>${t("cost.unknownCost")}</h2>

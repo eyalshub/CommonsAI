@@ -391,7 +391,7 @@ export class Act extends Dialog {
     const { step, input, busy, result, error, est, estError } = this.state;
     const spending = SPENDING.has(action);
     const label = LABELS[action] ?? action;
-    if (step === "closed") return html`<button type="button" onClick=${this.open}>${`${label}…`}</button>`;
+    if (step === "closed") return html`<button type="button" onClick=${this.open}>${t("memory.opener", { label })}</button>`;
     if (step === "form")
       return html`<form class="action filters row" onSubmit=${this.review} aria-label=${label}>${this.fields()}
         <button type="submit">${t("memory.review")}</button> <button type="button" onClick=${this.close}>${t("memory.cancel")}</button></form>`;
@@ -400,7 +400,7 @@ export class Act extends Dialog {
         <p dir="auto">${confirmText(action, { memory, chain, input, id, kind })}</p>
         ${spending ? estimateView(est, estError) : null}
         <${ErrorBox} error=${error} />
-        <button type="button" onClick=${this.confirm} disabled=${busy || (spending && (!est || !!est.refusal))}>${busy ? "Working…" : `Yes, ${label.toLowerCase()}`}</button> <button type="button" onClick=${this.close}>${t("memory.cancel")}</button>
+        <button type="button" onClick=${this.confirm} disabled=${busy || (spending && (!est || !!est.refusal))}>${busy ? t("memory.working") : t("memory.yesDo", { action: label.toLowerCase() })}</button> <button type="button" onClick=${this.close}>${t("memory.cancel")}</button>
       </div>`;
     return html`<div class="action" role="status">
       <p>${`${label}: done. The server answered:`}</p>

@@ -129,7 +129,7 @@ export function requestView(r, tz, marked = quiet) {
 /** A tool call joined to the request that carried its result. @param {any} tc */
 export const toolView = (tc) => html`<details class="request">
   <summary><span class="mono" dir="auto">${tc.name}</span><span class="mono">${tc.tool_use_id}</span>
-    <span>${tc.result_request_id ? `result in ${tc.result_request_id}` : "no result joined"}</span></summary>
+    <span>${tc.result_request_id ? t("conversation.resultIn", { id: tc.result_request_id }) : t("conversation.noResultJoined")}</span></summary>
   <div class="inner">
     ${facts([[t("label.calledIn"), tc.request_id], [t("label.resultRequest"), tc.result_request_id]])}
     <h4>${t("conversation.arguments")}</h4>${parsed(tc.arguments_json) ?? empty(t("empty.noneRecorded"))}
@@ -255,7 +255,7 @@ export class Conversation extends Component {
       </section>`)}
       ${d.unturned.length ? html`<section class="turn"><h3>${t("conversation.outsideTurns")}</h3><p class="muted">Side calls, Commons' own calls, count_tokens and failed requests.</p>${d.unturned.map(view)}</section>` : null}
       <${ErrorBox} error=${error} />
-      ${d.next ? html`<p><button type="button" onClick=${this.more} disabled=${loading}>${loading ? "Loading…" : "Load the next 50 requests"}</button></p>` : null}
+      ${d.next ? html`<p><button type="button" onClick=${this.more} disabled=${loading}>${loading ? t("view.loading") : t("conversation.loadNext")}</button></p>` : null}
       ${d.route_decisions.length ? html`<h2>${t("conversation.routingDecisions")}</h2>${table(routeDecisionsModel(d.route_decisions, tz))}` : null}
       <h2>${t("conversation.toolCalls")}</h2>
       ${d.tool_calls.length ? d.tool_calls.map(toolView) : empty(t("empty.noToolCallIn"))}

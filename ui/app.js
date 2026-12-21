@@ -7,6 +7,7 @@ import { browserTz } from "./lib/format.js";
 import { get } from "./lib/api.js";
 import { t } from "./lib/i18n.js";
 import { badgeMap, groupTabs, railModel } from "./lib/nav.js";
+import { icon } from "./lib/icons.js";
 import { Palette } from "./components/palette.js";
 import { Rail } from "./components/rail.js";
 import { Header } from "./components/header.js";
@@ -168,7 +169,7 @@ class App extends Component {
       <${Rail} items=${railModel(r.page, badgeMap(this.state.badges, this.state.alerts.length))} expanded=${expanded} open=${open} themeLabel=${themeLabel} onPalette=${this.openPalette} onTheme=${this.cycleTheme} onLabels=${this.toggleLabels} />
       <${Palette} open=${this.state.palette} onClose=${this.closePalette} models=${this.state.models} onModel=${this.onModel} />
       <${SetupDialog} open=${this.state.setup} onDone=${this.setupDone} onSkip=${this.skipSetup} onClose=${this.closeSetup} />
-      <main id="main" tabindex="-1" inert=${open || undefined}>${r.page === "chat" ? null : html`<${Header} tz=${tz} now=${new Date()} onPalette=${this.openPalette} />`}${alertBanner(this.state.alerts)}${tabs.items.length ? html`<nav class="tabs group-tabs" aria-label=${t("tabs.label", { group: tabs.label })}>${tabs.items.map((i) => html`<a key=${i.key} href=${i.href} aria-current=${i.current ? "page" : undefined}>${i.label}</a>`)}</nav>` : null}${page ? html`<${page.view} key=${this.state.hash} id=${r.id} state=${r.state} tz=${tz} />` : html`<h1>${t("app.notFound")}</h1><p class="empty">${t("app.notFoundBody", { page: r.page })}</p>`}</main>`;
+      <main id="main" tabindex="-1" inert=${open || undefined}>${r.page === "chat" ? null : html`<${Header} tz=${tz} now=${new Date()} onPalette=${this.openPalette} />`}${alertBanner(this.state.alerts)}${tabs.items.length ? html`<nav class="tabs group-tabs" aria-label=${t("tabs.label", { group: tabs.label })}>${tabs.items.map((i) => html`<a key=${i.key} href=${i.href} aria-current=${i.current ? "page" : undefined}>${icon(i.icon)}${i.label}</a>`)}</nav>` : null}${page ? html`<${page.view} key=${this.state.hash} id=${r.id} state=${r.state} tz=${tz} />` : html`<h1>${t("app.notFound")}</h1><p class="empty">${t("app.notFoundBody", { page: r.page })}</p>`}</main>`;
   }
 }
 

@@ -39,7 +39,7 @@ export function inboxSections(inbox, tz) {
       table: {
         columns: [t("col.code"), t("col.owner"), t("col.kind"), t("col.firstSeen"), t("col.lastSeen"), t("col.count")],
         rows: inbox.new_error_codes.map((/** @type {any} */ e) => ({ key: `${e.code}|${e.owner}|${e.kind}`, cells: [e.code, e.owner ?? "—", e.kind, whenCell(e.first_at, tz), whenCell(e.last_at, tz), { text: num(e.count), cls: "num" }] })),
-        empty: `No error, refusal or auth code appeared for the first time in ${inbox.week}. A code never seen before this week lands here.`,
+        empty: t("inbox.noNewCodes", { week: inbox.week }),
       },
     },
     {
@@ -75,7 +75,7 @@ export function inboxSections(inbox, tz) {
       },
     },
     {
-      key: "baseline_sample", title: `memory_baseline sample for ${inbox.week}`,
+      key: "baseline_sample", title: t("inbox.baselineSample", { week: inbox.week }),
       table: {
         columns: [t("col.request"), t("col.conversation"), t("col.at"), t("col.injectedMemories")],
         rows: inbox.baseline_sample.map((/** @type {any} */ r) => ({ key: r.request_id, href: link("conversations", r.conversation_id), cells: [r.request_id, conv(r.conversation_id), whenCell(r.at, tz), r.memory_ids.join(", ")] })),

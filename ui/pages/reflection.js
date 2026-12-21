@@ -85,7 +85,7 @@ export function runView(d, tz, reload) {
   const r = d.run;
   const range = { conversation_id: r.conversation_id, from_turn: String(r.from_turn), to_turn: String(r.to_turn) };
   return html`<p><a href=${link("reflection")}>← Reflection</a></p>
-    <h1>${`Reflection run ${r.id}`}</h1>
+    <h1>${t("reflection.runTitle", { id: r.id })}</h1>
     ${facts([
       [t("label.conversation"), html`<a href=${link("conversations", r.conversation_id)}>${r.conversation_id}</a>`], [t("label.at"), when(r.at, tz)], [t("label.turns"), `${r.from_turn}–${r.to_turn} (${num(r.turns)})`],
       [t("label.returned"), num(r.memories_returned)], [t("label.savedUnchangedFailed"), `${num(r.saved)} / ${num(r.unchanged)} / ${num(r.failed)}`], [t("label.outcome"), outcomeOf(r)],

@@ -170,7 +170,7 @@ const answersView = (answers) =>
 export function evalRunView(d, tz, reload) {
   const r = d.run;
   return html`<p><a href=${link("annotations")}>← Annotations & eval</a></p>
-    <h1>${`Eval run ${r.id}`}</h1>
+    <h1>${t("annotations.runTitle", { id: r.id })}</h1>
     ${facts([[t("label.at"), when(r.at, tz)], [t("label.engineVersion"), r.version ?? "unknown"], [t("label.source"), r.source], [t("label.cases"), num(r.cases)], [t("label.passed"), num(r.passed)]])}
     ${d.results.length ? d.results.map((/** @type {any} */ res) => {
       const o = outcomeOf(res);
@@ -205,7 +205,7 @@ export function annotationView(a, runs, tz, reload) {
     ${table({
       columns: [t("col.evalRun"), t("col.at"), t("col.engineVersion"), t("col.outcome"), t("col.why")],
       rows: history.map(({ run, x }) => ({ key: run.id, href: link("annotations", run.id), cells: [run.id, whenCell(run.at, tz), run.version ?? "unknown", outcomeOf(x).short, outcomeOf(x).why ?? "—"] })),
-      empty: `Not in the latest ${RUNS} eval runs. Run eval above evaluates this flag on the current engine.`,
+      empty: t("annotations.notInLatest", { n: RUNS }),
     })}`;
 }
 
