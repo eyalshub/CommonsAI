@@ -1,7 +1,12 @@
 // @ts-check
+import { HE } from "./i18n-he.js";
 // The string table: every label the shell shows goes through t(). English only for now; a second language is a second table.
 /** @type {Record<string, string>} */
 export const EN = {
+  "rail.language": "Language",
+  "lang.button": "Language: {lang}",
+  "lang.en": "English",
+  "lang.he": "Hebrew",
   "confirm.each": " each",
   "confirm.times": "{n} × ",
   "confirm.out": " / {n} out",
@@ -405,9 +410,6 @@ export const EN = {
   "col.table": "Table",
   "col.rows": "Rows",
   "col.bytes": "Bytes",
-  "col.spacesColName": "spaces.col.name",
-  "col.spacesColDescription": "spaces.col.description",
-  "col.spacesColStatus": "spaces.col.status",
   "col.tool": "Tool",
   "col.calls": "Calls",
   "col.resultP95Chars": "Result p95 (chars)",
@@ -757,6 +759,12 @@ export const EN = {
 
 /** The text for a key, `{name}` filled from vars. A missing key returns itself, so a gap shows. @param {string} key @param {Record<string, string | number>} [vars] */
 export function t(key, vars) {
-  const s = EN[key] ?? key;
+  const s = (lang === "he" ? HE[key] : undefined) ?? EN[key] ?? key; // a key Hebrew lacks falls back to English
   return vars ? s.replace(/\{(\w+)\}/g, (m, n) => (n in vars ? String(vars[n]) : m)) : s;
 }
+
+/** The language `t` answers in: "en" (the default, so node tests read English) or "he"; set by lib/lang.js. @type {"en" | "he"} */
+let lang = "en";
+/** @param {string} l */
+export const setLang = (l) => { lang = l === "he" ? "he" : "en"; };
+export const getLang = () => lang;

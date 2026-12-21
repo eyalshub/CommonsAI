@@ -8,6 +8,7 @@ import { get } from "./lib/api.js";
 import { t } from "./lib/i18n.js";
 import { badgeMap, groupTabs, railModel } from "./lib/nav.js";
 import { icon } from "./lib/icons.js";
+import { applyLang, nextLang, savedLang } from "./lib/lang.js";
 import { Palette } from "./components/palette.js";
 import { Rail } from "./components/rail.js";
 import { Header } from "./components/header.js";
@@ -35,30 +36,31 @@ import { Settings } from "./pages/settings.js";
 
 /** @type {{ key: string, title: string, view: (p: PageProps) => any }[]} */
 export const PAGES = [
-  { key: "chat", title: t("page.chat"), view: (p) => html`<${Chat} ...${p} />` },
-  { key: "spaces", title: t("page.spaces"), view: (p) => html`<${Spaces} id=${p.id} />` },
-  { key: "overview", title: t("page.overview"), view: Overview },
-  { key: "inbox", title: t("page.inbox"), view: Inbox },
-  { key: "conversations", title: t("page.conversations"), view: (p) => (p.id === null ? html`<${Conversations} ...${p} />` : html`<${Conversation} id=${p.id} tz=${p.tz} />`) },
-  { key: "memories", title: t("page.memories"), view: (p) => (p.id === null ? html`<${Memories} ...${p} />` : html`<${Memory} ...${p} id=${p.id} />`) },
-  { key: "reflection", title: t("page.reflection"), view: Reflection },
-  { key: "cost", title: t("page.cost"), view: Cost },
-  { key: "routing", title: t("page.routing"), view: Routing },
-  { key: "models", title: t("page.models"), view: Models },
-  { key: "errors", title: t("page.errors"), view: Errors },
-  { key: "tools", title: t("page.tools"), view: Tools },
-  { key: "compare", title: t("page.compare"), view: Compare },
-  { key: "annotations", title: t("page.annotations"), view: Annotations },
-  { key: "settings", title: t("page.settings"), view: Settings },
+  { key: "chat", title: "page.chat", view: (p) => html`<${Chat} ...${p} />` },
+  { key: "spaces", title: "page.spaces", view: (p) => html`<${Spaces} id=${p.id} />` },
+  { key: "overview", title: "page.overview", view: Overview },
+  { key: "inbox", title: "page.inbox", view: Inbox },
+  { key: "conversations", title: "page.conversations", view: (p) => (p.id === null ? html`<${Conversations} ...${p} />` : html`<${Conversation} id=${p.id} tz=${p.tz} />`) },
+  { key: "memories", title: "page.memories", view: (p) => (p.id === null ? html`<${Memories} ...${p} />` : html`<${Memory} ...${p} id=${p.id} />`) },
+  { key: "reflection", title: "page.reflection", view: Reflection },
+  { key: "cost", title: "page.cost", view: Cost },
+  { key: "routing", title: "page.routing", view: Routing },
+  { key: "models", title: "page.models", view: Models },
+  { key: "errors", title: "page.errors", view: Errors },
+  { key: "tools", title: "page.tools", view: Tools },
+  { key: "compare", title: "page.compare", view: Compare },
+  { key: "annotations", title: "page.annotations", view: Annotations },
+  { key: "settings", title: "page.settings", view: Settings },
 ];
 
 const tz = browserTz();
+applyLang(savedLang()); // before render, like the theme
 applyTheme(savedTheme()); // before render; the CSP forbids an inline script in index.html
 const SKIP_KEY = "commons.setupSkipped"; // Skip (a local Ollama): not asked again in this browser
 const skipped = () => { try { return localStorage.getItem(SKIP_KEY) === "1"; } catch { return false; } };
 const RAIL_KEY = "commons.rail"; // "labels": the rail shows its labels on wide screens
 const savedLabels = () => { try { return localStorage.getItem(RAIL_KEY) === "labels"; } catch { return false; } };
-const THEME_NAMES = { system: t("theme.system"), light: t("theme.light"), dark: t("theme.dark") };
+const THEME_KEYS = { system: "theme.system", light: "theme.light", dark: "theme.dark" }; // keys, not words: the language can change after load
 
 /** @typedef {{ code: string, message: string }} SensorAlert */
 
@@ -74,11 +76,11 @@ export function alertBanner(alerts) {
   </div>`;
 }
 
-/** @extends {Component<{}, { hash: string, alerts: SensorAlert[], badges: { inbox: number, errors_7d: number } | null, expanded: boolean, open: boolean, theme: string, palette: boolean, models: string[], setup: boolean }>} */
+/** @extends {Component<{}, { hash: string, alerts: SensorAlert[], badges: { inbox: number, errors_7d: number } | null, expanded: boolean, open: boolean, theme: string, lang: string, palette: boolean, models: string[], setup: boolean }>} */
 class App extends Component {
   constructor() {
     super();
-    this.state = { hash: location.hash, alerts: [], badges: null, expanded: savedLabels(), open: false, theme: savedTheme(), palette: false, models: [], setup: false };
+    this.state = { hash: location.hash, alerts: [], badges: null, expanded: savedLabels(), open: false, theme: savedTheme(), lang: savedLang(), palette: false, models: [], setup: false };
     // fetched on load and on every route change; a failed fetch keeps the last answer (the page shows its own error)
     this.loadAlerts = () => {
       get("sensors").then((b) => this.setState({ alerts: b.alerts ?? [] }), () => {});
@@ -133,6 +135,11 @@ class App extends Component {
       this.setState({ open: !this.state.open }, () => {
         if (this.state.open) /** @type {HTMLElement | null} */ (document.querySelector("#nav .rail-item"))?.focus();
       });
+    this.cycleLang = () => {
+      const lang = nextLang(this.state.lang);
+      applyLang(lang);
+      this.setState({ lang });
+    };
     this.cycleTheme = () => {
       const theme = nextTheme(this.state.theme);
       applyTheme(theme);
@@ -156,17 +163,17 @@ class App extends Component {
   render() {
     const r = route(this.state.hash);
     const page = PAGES.find((p) => p.key === r.page);
-    document.title = `${page?.title ?? t("app.notFound")} · ${t("app.brand")}`;
+    document.title = `${page ? t(page.title) : t("app.notFound")} · ${t("app.brand")}`;
     const { expanded, open, theme } = this.state;
     const tabs = groupTabs(r.page);
-    const themeLabel = t("theme.button", { theme: THEME_NAMES[/** @type {keyof typeof THEME_NAMES} */ (theme)] ?? theme });
+    const themeLabel = t("theme.button", { theme: t(THEME_KEYS[/** @type {keyof typeof THEME_KEYS} */ (theme)] ?? "theme.system") });
     return html`<a class="skip" href="#main" onClick=${skip}>${t("app.skip")}</a>
       <div class="topbar">
         <button type="button" id="nav-toggle" class="btn btn-icon btn-ghost" aria-expanded=${String(open)} aria-controls="nav" aria-label=${t("nav.menu")} onClick=${this.toggleOpen}>☰</button>
         <span class="brand">${t("app.brand")}</span>
       </div>
       ${open ? html`<div class="scrim" onClick=${this.toggleOpen}></div>` : null}
-      <${Rail} items=${railModel(r.page, badgeMap(this.state.badges, this.state.alerts.length))} expanded=${expanded} open=${open} themeLabel=${themeLabel} onPalette=${this.openPalette} onTheme=${this.cycleTheme} onLabels=${this.toggleLabels} />
+      <${Rail} items=${railModel(r.page, badgeMap(this.state.badges, this.state.alerts.length))} expanded=${expanded} open=${open} themeLabel=${themeLabel} onPalette=${this.openPalette} onTheme=${this.cycleTheme} langLabel=${t("lang.button", { lang: t(this.state.lang === "he" ? "lang.he" : "lang.en") })} onLang=${this.cycleLang} onLabels=${this.toggleLabels} />
       <${Palette} open=${this.state.palette} onClose=${this.closePalette} models=${this.state.models} onModel=${this.onModel} />
       <${SetupDialog} open=${this.state.setup} onDone=${this.setupDone} onSkip=${this.skipSetup} onClose=${this.closeSetup} />
       <main id="main" tabindex="-1" inert=${open || undefined}>${r.page === "chat" ? null : html`<${Header} tz=${tz} now=${new Date()} onPalette=${this.openPalette} />`}${alertBanner(this.state.alerts)}${tabs.items.length ? html`<nav class="tabs group-tabs" aria-label=${t("tabs.label", { group: tabs.label })}>${tabs.items.map((i) => html`<a key=${i.key} href=${i.href} aria-current=${i.current ? "page" : undefined}>${icon(i.icon)}${i.label}</a>`)}</nav>` : null}${page ? html`<${page.view} key=${this.state.hash} id=${r.id} state=${r.state} tz=${tz} />` : html`<h1>${t("app.notFound")}</h1><p class="empty">${t("app.notFoundBody", { page: r.page })}</p>`}</main>`;

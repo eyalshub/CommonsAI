@@ -6,7 +6,7 @@ import { post } from "../lib/api.js";
 import { t } from "../lib/i18n.js";
 import { Dialog } from "./dialog.js";
 
-const PROVIDERS = [["openrouter", t("setup.provider.openrouter")], ["anthropic", t("setup.provider.anthropic")], ["openai", t("setup.provider.openai")]];
+const PROVIDERS = [["openrouter", "setup.provider.openrouter"], ["anthropic", "setup.provider.anthropic"], ["openai", "setup.provider.openai"]]; // label keys, read at render
 
 /** @extends {Component<{ open: boolean, onDone: () => void, onSkip: () => void, onClose: () => void }, { provider: string, key: string, busy: boolean, error: string }>} */
 export class SetupDialog extends Component {
@@ -35,7 +35,7 @@ export class SetupDialog extends Component {
         <h2>${t("setup.title")}</h2>
         <p>${t("setup.body")}</p>
         <label>${t("setup.provider")}
-          <select class="select" value=${provider} onChange=${this.onProvider}>${PROVIDERS.map(([p, label]) => html`<option key=${p} value=${p}>${label}</option>`)}</select>
+          <select class="select" value=${provider} onChange=${this.onProvider}>${PROVIDERS.map(([p, label]) => html`<option key=${p} value=${p}>${t(label)}</option>`)}</select>
         </label>
         <label>${t("setup.key")}
           <input class="input" type="password" dir="ltr" autocomplete="off" spellcheck="false" required value=${key} onInput=${this.onKey} />

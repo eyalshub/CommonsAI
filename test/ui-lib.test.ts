@@ -4,7 +4,9 @@ import { describe, expect, test } from "vitest";
 import { dayBuckets, dayRange, localDay, localMidnight, metricText, money, when } from "../ui/lib/format.js";
 import { readState, route, writeState } from "../ui/lib/url.js";
 import { nextTheme, THEMES } from "../ui/lib/theme.js";
-import { EN, t } from "../ui/lib/i18n.js";
+import { EN, getLang, setLang, t } from "../ui/lib/i18n.js";
+import { HE } from "../ui/lib/i18n-he.js";
+import { nextLang } from "../ui/lib/lang.js";
 import { GROUPS, PAGE_ICONS, PAGE_TITLES, badgeMap, groupTabs, railModel } from "../ui/lib/nav.js";
 import { Rail } from "../ui/components/rail.js";
 import { Header } from "../ui/components/header.js";
@@ -828,6 +830,28 @@ describe("string table", () => {
     expect(t("app.notFoundBody", { page: "x" })).toBe('No page "x". Pick one on the left.');
     expect(t("no.such.key")).toBe("no.such.key");
     expect(t("theme.button", { theme: "Dark" })).toBe("Theme: Dark");
+  });
+
+  test("the Hebrew table has every EN key, no other, and the only {placeholders} that EN has (a plural form may drop {n})", () => {
+    expect(Object.keys(HE).sort()).toEqual(Object.keys(EN).sort());
+    const holes = (s: string) => [...s.matchAll(/\{(\w+)\}/g)].map((m) => m[1]).sort();
+    for (const k of Object.keys(EN)) for (const h of holes(HE[k]!)) expect(holes(EN[k]!), k).toContain(h);
+    for (const k of Object.keys(HE)) expect(HE[k]!.trim(), k).not.toBe("");
+  });
+
+  test("t answers in the set language, falls back to English for a key Hebrew lacks, and the default is English", () => {
+    expect(getLang()).toBe("en");
+    expect(nextLang("en")).toBe("he");
+    expect(nextLang("he")).toBe("en");
+    try {
+      setLang("he");
+      expect(t("common.apply")).toBe(HE["common.apply"]);
+      expect(t("memory.yesDo", { action: "x" })).toBe("כן, x");
+      expect(t("no.such.key")).toBe("no.such.key");
+    } finally {
+      setLang("en");
+    }
+    expect(t("common.apply")).toBe("Apply");
   });
 
   test("every t() key used in ui/ exists in EN", () => {

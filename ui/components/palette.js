@@ -8,7 +8,7 @@ import { paletteItems } from "../lib/palette.js";
 import { Dialog } from "./dialog.js";
 
 /** The pages in rail order (Chat first). */
-const PAGES = GROUPS.flatMap((g) => g.pages).map((key) => ({ key, label: t(PAGE_TITLES[key] ?? key) }));
+const PAGE_KEYS = GROUPS.flatMap((g) => g.pages);
 
 /** @extends {Component<{ models: string[], query?: string, onClose: () => void, onModel: (name: string) => void }, { query: string, at: number }>} */
 class Body extends Component {
@@ -16,7 +16,7 @@ class Body extends Component {
   constructor(props) {
     super(props);
     this.state = { query: props.query ?? "", at: 0 };
-    this.items = () => paletteItems(this.state.query, { pages: PAGES, models: this.props.models });
+    this.items = () => paletteItems(this.state.query, { pages: PAGE_KEYS.map((key) => ({ key, label: t(PAGE_TITLES[key] ?? key) })), models: this.props.models });
     this.run = (/** @type {import("../lib/palette.js").PaletteItem | undefined} */ item) => {
       if (!item) return;
       this.props.onClose();

@@ -2,10 +2,11 @@
 // Signal view models: pure, tested in node (test/ui-lib.test.ts "signal header", "trend chip"). Later stages add KPI cards and Needs you here.
 import { DIRECTION } from "./direction.js";
 import { pct } from "./format.js";
+import { getLang } from "./i18n.js";
 
 /** The header's date line in the browser's time zone, the zone named after it: "Thursday 17 December 2026 · Asia/Jerusalem". @param {Date} now @param {string} tz */
 export function dateLine(now, tz) {
-  const day = new Intl.DateTimeFormat("en-GB", { weekday: "long", day: "numeric", month: "long", year: "numeric", timeZone: tz }).format(now);
+  const day = new Intl.DateTimeFormat(getLang() === "he" ? "he-IL" : "en-GB", { weekday: "long", day: "numeric", month: "long", year: "numeric", timeZone: tz }).format(now);
   return `${day} · ${tz}`;
 }
 

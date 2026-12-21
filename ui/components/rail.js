@@ -20,10 +20,10 @@ const button = (ic, label, short, onClick, expanded, extra = {}) =>
   html`<button type="button" class="rail-item" aria-label=${label} onClick=${onClick} ...${extra}>${icon(ic)}${name(label, short, expanded)}</button>`;
 
 /**
- * @param {{ items: import("../lib/nav.js").RailItem[], expanded: boolean, open: boolean, themeLabel: string,
+ * @param {{ items: import("../lib/nav.js").RailItem[], expanded: boolean, open: boolean, themeLabel: string, langLabel?: string, onLang?: () => void,
  *   onPalette: () => void, onTheme: () => void, onLabels: () => void }} p
  */
-export function Rail({ items, expanded, open, themeLabel, onPalette, onTheme, onLabels }) {
+export function Rail({ items, expanded, open, themeLabel, langLabel, onPalette, onTheme, onLang, onLabels }) {
   const wide = expanded || open; // the drawer always shows labels
   const settings = items.find((i) => i.id === "settings");
   return html`<nav id="nav" class=${`rail${expanded ? " expanded" : ""}${open ? " open" : ""}`} aria-label=${t("nav.label")}>
@@ -32,6 +32,7 @@ export function Rail({ items, expanded, open, themeLabel, onPalette, onTheme, on
     <div class="rail-foot">
       ${button("search", t("nav.searchTitle"), t("rail.search"), onPalette, wide)}
       ${button("theme", themeLabel, t("rail.theme"), onTheme, wide)}
+      ${onLang ? button("language", langLabel ?? t("rail.language"), t("rail.language"), onLang, wide) : null}
       ${button("labels", expanded ? t("rail.hideLabels") : t("rail.showLabels"), expanded ? t("rail.hideLabels") : t("rail.showLabels"), onLabels, wide, { "aria-expanded": String(expanded), "aria-controls": "nav", class: "rail-item rail-labels" })}
       <ul class="rail-list">${settings ? item(settings, wide) : null}</ul>
     </div>
