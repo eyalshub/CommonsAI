@@ -112,69 +112,81 @@ export function estimateText(e) {
     else groups.set(k, { p, n: 1 });
   }
   const calls = [...groups.values()].map(({ p, n }) => {
-    const each = n > 1 ? " each" : "";
-    return `${n > 1 ? `${n} × ` : ""}${p.call} on ${p.model} (${num(p.input_tokens)} in${p.output_tokens ? ` / ${num(p.output_tokens)} out` : ""} tokens${each}, ${p.usd === null ? "no price" : `${money(p.usd)}${each}`})`;
+    const each = n > 1 ? t("confirm.each") : "";
+    return t("confirm.call", {
+      times: n > 1 ? t("confirm.times", { n }) : "", call: p.call, model: p.model, input: num(p.input_tokens),
+      output: p.output_tokens ? t("confirm.out", { n: num(p.output_tokens) }) : "", each, price: p.usd === null ? t("confirm.noPrice") : `${money(p.usd)}${each}`,
+    });
   });
   const head = e.refusal
-    ? `It will be refused before any call: ${e.refusal}.`
-    : e.parts.length ? `Estimated cost: at most ${e.total_usd === null ? "unknown" : money(e.total_usd)} (input at 3 characters a token, the whole output budget).` : "No model call: nothing to call (no embedder or judge set up, or no case that calls one), so this costs $0.00.";
-  return `${head}${calls.length ? ` Calls: ${calls.join("; ")}.` : ""} Dashboard actions spent ${money(e.spent_today)} today of the ${money(e.cap)} daily cap (dashboard.daily_spend_cap_usd).`;
+    ? t("confirm.refused", { reason: e.refusal })
+    : e.parts.length ? t("confirm.cost", { total: e.total_usd === null ? t("confirm.unknown") : money(e.total_usd) }) : t("confirm.noCall");
+  return `${head}${calls.length ? t("confirm.calls", { list: calls.join("; ") }) : ""}${t("confirm.spent", { spent: money(e.spent_today), cap: money(e.cap) })}`;
 }
 /** @param {any} input */
-const target = (input) => (input.global ? "global (every project reads it)" : `project ${input.project}`);
+const target = (input) => (input.global ? t("confirm.targetGlobal") : t("confirm.targetProject", { project: input.project }));
 
 /**
- * What an action will do and what it may cost, before it asks (§7.2).
+ * What an action will do and what it may cost, before it asks (§7.2). Every sentence is a string-table entry with {placeholders}; an optional part is its own entry.
  * @param {string} action @param {{ memory?: any, chain?: any[], input?: any, id?: string | null, kind?: string }} ctx
  */
 export function confirmText(action, ctx) {
   const m = ctx.memory;
   const input = ctx.input ?? {};
   const linked = (ctx.chain ?? []).filter((r) => m && r.superseded_by === m.id).length;
-  const values = `${linked} older or scheduled value${linked === 1 ? "" : "s"}`;
+  const values = t(linked === 1 ? "confirm.valuesOne" : "confirm.valuesMany", { n: linked });
+  const id = ctx.id ?? input.conversation_id;
   switch (action) {
     case "add":
-      return `Saves "${input.title}" as a ${input.kind} in ${target(input)}${input.valid_from ? ` from ${input.valid_from}` : ""}, through the same path as commons memory add (source dashboard): it is compared with that project's memories and the global ones, then created, merged into a similar one, superseding a conflicting one, or scheduled. It calls the embedding model (when memory.embedding is set) and, when a similar memory exists, the judge up to 3 times.`;
+      return t("confirm.add", { title: input.title, kind: input.kind, target: target(input), from: input.valid_from ? t("confirm.from", { date: input.valid_from }) : "" });
     case "correct": {
-      const what = input.valid_from
-        ? `Corrects this memory from ${input.valid_from}: if that date is after today the new value is scheduled from ${input.valid_from} and this one stays live until then, otherwise it supersedes this value now.`
-        : "Supersedes this memory with the corrected value (source correction).";
-      return `${what} The old value stays as a superseded row you can restore from this page; kind, project and confidence stay. It calls the embedding model once when memory.embedding is set.`;
+      const what = input.valid_from ? t("confirm.correctFrom", { date: input.valid_from }) : t("confirm.correctNow");
+      return t("confirm.correct", { what });
     }
-    case "move": {
-      const to = input.global ? "global" : String(input.project);
-      return `Moves this memory from ${m?.project ?? "global"} to ${to}${linked ? `, with its ${values}` : ""}.${input.global ? " A global memory is read by every project: this is how a personal chat memory is promoted (D3)." : ""} No model call. Undo: move it back.`;
-    }
+    case "move":
+      return t("confirm.move", {
+        from: m?.project ?? t("confirm.global"), to: input.global ? t("confirm.global") : String(input.project), linked: linked ? t("confirm.withValues", { values }) : "",
+        promote: input.global ? t("confirm.promote") : "",
+      });
     case "delete":
-      return `Deletes this memory${linked ? ` and its ${values}` : ""} (${1 + linked} row${linked ? "s" : ""}); search and injection stop seeing ${linked ? "them" : "it"} now. It can be undone: Undelete on this page, or commons memory restore ${m?.id ?? ctx.id}, brings ${linked ? "them" : "it"} back as ${linked ? "they" : "it"} were. No model call.`;
+      return t("confirm.delete", {
+        linked: linked ? t("confirm.andValues", { values }) : "", rows: `${1 + linked} ${t(linked ? "confirm.rows" : "confirm.row")}`,
+        them: t(linked ? "confirm.them" : "confirm.it"), id: m?.id ?? ctx.id, were: t(linked ? "confirm.they" : "confirm.it"),
+      });
     case "restore":
-      return `Swaps this older value back in as the live value of ${m?.superseded_by}; the value live now becomes a superseded row in its place, restorable the same way. No model call.`;
+      return t("confirm.restore", { id: m?.superseded_by });
     case "undelete":
-      return `Brings back ${ctx.id} and the rows deleted with it, as they were before the delete (source dashboard). No model call.`;
+      return t("confirm.undelete", { id: String(ctx.id) });
     case "flag":
-      return `Adds an open flag "${input.label}" on this ${(ctx.kind ?? "memory").replace("_", " ")}${input.ref_id ? ` naming memory ${input.ref_id}` : ""}${input.note ? ` with the note "${input.note}"` : ""}; it waits in the Inbox until it is resolved. No model call.`;
+      return t("confirm.flag", {
+        label: input.label, kind: (ctx.kind ?? "memory").replace("_", " "), ref: input.ref_id ? t("confirm.flagRef", { id: input.ref_id }) : "",
+        note: input.note ? t("confirm.withNote", { note: input.note }) : "",
+      });
     case "preview":
-      return `Runs the request path's search for this text in ${input.project ? `project ${input.project}` : "global memories only"} and shows what would be injected and what fell below the floor; nothing is saved. It calls the embedding model once when memory.embedding is set.`;
+      return t("confirm.preview", { scope: input.project ? t("confirm.targetProject", { project: input.project }) : t("confirm.globalOnly") });
     case "run":
-      return `Reflects conversation ${ctx.id ?? input.conversation_id} now, exactly as commons reflect --now: it un-parks it, reads the turns not yet reflected, calls the reflection model (once more with a nudge if the reply does not parse), saves what it returns (each save may call the judge and the embedding model), then runs maintenance (promotions and expiries). Refused while the worker holds this conversation.`;
+      return t("confirm.run", { id });
     case "dry_run": {
-      const range = input.from_turn || input.to_turn ? `turns ${input.from_turn || "1"} to ${input.to_turn || "the last"}` : "the turns not yet reflected";
-      return `Builds the transcript of ${range} of conversation ${ctx.id ?? input.conversation_id} and calls the reflection model with the current prompt, once more with a nudge if the reply does not parse. Shows the items it returns; saves nothing, writes no run.`;
+      const range = input.from_turn || input.to_turn ? t("confirm.turnsRange", { from: input.from_turn || "1", to: input.to_turn || t("confirm.theLast") }) : t("confirm.notYetReflected");
+      return t("confirm.dryRun", { range, id });
     }
     case "compare": {
-      const body = input.body === "forwarded" ? "rebuilt forwarded body (with its memory blocks)" : "client's recorded body";
-      return `Sends the ${body} of request ${ctx.id ?? input.request_id} to ${modelsOf(input).join(", ") || "the models you name"}, one call each, and records each answer in the request's conversation (purpose dashboard.compare) as one compare group to read side by side.${input.annotation_id ? ` The group is stored on flag ${input.annotation_id}.` : ""} An OpenAI body to an Anthropic-only model is refused (commons.format_mismatch).`;
+      const body = t(input.body === "forwarded" ? "confirm.bodyForwarded" : "confirm.bodyRecorded");
+      return t("confirm.compare", {
+        body, id: ctx.id ?? input.request_id, models: modelsOf(input).join(", ") || t("confirm.modelsYouName"),
+        stored: input.annotation_id ? t("confirm.storedOnFlag", { id: input.annotation_id }) : "",
+      });
     }
     case "eval":
-      return `Runs the eval (§13 step 5) of ${ctx.id ? `flag ${ctx.id}` : `every ${input.status ?? "open"} flag`} on the current engine and keeps one result per case under this engine version: missed or wrong memory by a preview search (one embedding call), memory_wrong by a dry run and the judge, memory_baseline by two calls on the served model (with and without memory, shown blind as A and B), bad_answer / slow / too_expensive / wrong_model by a compare on the rebuilt body. Baseline and compare cases wait for your verdict.`;
+      return t("confirm.eval", { scope: ctx.id ? t("confirm.flagId", { id: ctx.id }) : t("confirm.everyFlag", { status: input.status ?? "open" }) });
     case "benchmark_review":
-      return `Sends the top 10 benchmark candidates of the last 30 days, one at a time, to ${input.model || "measure.review_model"} (masked turn texts and tool names only, cut to measure.review_max_chars) and records a verdict for each, shown beside the candidate. Spends: the estimate below is an upper bound. Nothing is added to the set.`;
+      return t("confirm.benchmarkReview", { model: input.model || "measure.review_model" });
     case "benchmark_add":
-      return `Adds request ${ctx.id} to the benchmark set as an open case${input.note ? ` with the note "${input.note}"` : ""}; commons eval --label benchmark re-sends it on the current engine. Already marked: nothing changes. No model call.`;
+      return t("confirm.benchmarkAdd", { id: String(ctx.id), note: input.note ? t("confirm.withNote", { note: input.note }) : "" });
     case "benchmark_remove":
-      return `Removes case ${ctx.id} from the benchmark set (the mark is set to wont_fix, so past runs keep their results). No model call. Undo: add the request again.`;
+      return t("confirm.benchmarkRemove", { id: String(ctx.id) });
     case "resolve":
-      return `Marks flag ${ctx.id} ${input.status ?? "resolved"}${input.resolution ? ` with "${input.resolution}"` : ""}. No model call. Undo: resolve it again as open.`;
+      return t("confirm.resolve", { id: String(ctx.id), status: input.status ?? "resolved", resolution: input.resolution ? t("confirm.withNote", { note: input.resolution }) : "" });
   }
   return action;
 }
