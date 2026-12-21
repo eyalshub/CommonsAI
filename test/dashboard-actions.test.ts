@@ -611,6 +611,16 @@ test("spaces/propose refuses a bad request before any model call", async () => {
   expect(c.mock.calls.length).toBe(calls);
 });
 
+test("spaces/propose is refused by the daily cap before any model call", async () => {
+  const c = await start({ web: {} });
+  c.config.dashboard.daily_spend_cap_usd = 0;
+  const calls = c.mock.calls.length;
+  const r = await c.post("/spaces/propose", { description: "A reading list space", model: "claude-haiku-4-5", id: "fresh" });
+  expect(r.status).toBe(409);
+  expect(JSON.stringify(r.body)).toContain("daily_spend_cap_usd");
+  expect(c.mock.calls.length).toBe(calls);
+});
+
 test("spaces/propose: an unreadable model reply is 502 wizard.unparseable after two calls, recorded as wizard.propose", async () => {
   const c = await start({ web: {} });
   const calls = c.mock.calls.length;

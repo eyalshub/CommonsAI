@@ -41,7 +41,7 @@ test("proposeSpace: a good reply is validated and the requested id wins over the
   const { ask } = stub(reply());
   const p = await proposeSpace(ask, req);
   expect(p).toMatchObject({ calls: 1, model: "m1", cost_usd: 0.01, summary: "One lead.", assumptions: ["English answers"], check: { ok: true, errors: [] } });
-  expect((parseYaml(p.files.spaceYaml) as { id: string }).id).toBe("mine");
+  expect((parseYaml(p.files.space_yaml) as { id: string }).id).toBe("mine"); // the answer uses the field name POST /spaces accepts
   expect(p.files.agents.map((a) => a.name)).toEqual(["lead"]);
 });
 
@@ -71,6 +71,18 @@ test("proposeSpace: one retry that quotes the failure, then success; two failure
   await expect(proposeSpace(bad.ask, req)).rejects.toMatchObject({ status: 502, code: "wizard.unparseable" });
   expect(bad.sent).toHaveLength(2);
   expect(new WizardError(502, "x")).toBeInstanceOf(Error);
+});
+
+test("a reply cut off by the token limit is 502 wizard.truncated after one call, no retry", async () => {
+  for (const stopReason of ["max_tokens", "length"]) {
+    let n = 0;
+    const ask: Ask = async () => {
+      n++;
+      return { text: '{"summary": "cut', model: "m1", costUsd: 0.05, stopReason };
+    };
+    await expect(proposeSpace(ask, req)).rejects.toMatchObject({ status: 502, code: "wizard.truncated" });
+    expect(n).toBe(1);
+  }
 });
 
 test("proposeSpace does not repair a bad proposal: errors come back in check", async () => {

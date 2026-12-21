@@ -4,8 +4,8 @@ import { parse as parseYaml, stringify as stringifyYaml } from "yaml";
 import { z } from "zod";
 import { LIBRARY, parseAgentFile, validateProposedSpace, type ProposedSpace, type SpaceCheck } from "./spaces.ts";
 
-export type Proposal = { summary: string; assumptions: string[]; files: ProposedSpace; check: SpaceCheck; model: string; cost_usd: number | null; calls: number };
-export type Ask = (system: string, user: string) => Promise<{ text: string; model: string; costUsd: number | null }>;
+export type Proposal = { summary: string; assumptions: string[]; files: { space_yaml: string; agents: { name: string; content: string }[] }; check: SpaceCheck; model: string; cost_usd: number | null; calls: number };
+export type Ask = (system: string, user: string) => Promise<{ text: string; model: string; costUsd: number | null; stopReason?: string | null }>;
 
 export class WizardError extends Error {
   status: number;
@@ -81,10 +81,11 @@ export async function proposeSpace(ask: Ask, req: { description: string; id: str
     calls++;
     model = r.model;
     if (r.costUsd !== null) cost = (cost ?? 0) + r.costUsd;
+    if (r.stopReason === "max_tokens" || r.stopReason === "length") throw new WizardError(502, "wizard.truncated"); // a retry would hit the same limit: no second paid call
     try {
       const p = parseProposal(r.text);
       const files: ProposedSpace = { spaceYaml: withId(p.space_yaml, req.id), agents: p.agents };
-      return { summary: p.summary, assumptions: p.assumptions, files, check: validateProposedSpace(files, req.id), model, cost_usd: cost, calls };
+      return { summary: p.summary, assumptions: p.assumptions, files: { space_yaml: files.spaceYaml, agents: files.agents }, check: validateProposedSpace(files, req.id), model, cost_usd: cost, calls };
     } catch (e) {
       failure = (e as Error).message;
     }

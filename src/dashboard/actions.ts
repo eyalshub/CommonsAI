@@ -306,7 +306,7 @@ export function writeRoutes(deps: DashboardDeps): Route[] {
       charge([call, call]); // the retry is a second call
       const ask: Ask = async (system, user) => {
         const r = await complete(ownCalls(deps), { model: p.model, system, user, maxTokens: WIZARD_MAX_TOKENS, purpose: "wizard.propose", timeoutMs: 120_000 });
-        return { text: r.text, model: r.model, costUsd: r.costUsd };
+        return { text: r.text, model: r.model, costUsd: r.costUsd, stopReason: r.stopReason };
       };
       try {
         return await proposeSpace(ask, { description: p.description, id: p.id });

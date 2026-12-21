@@ -156,6 +156,7 @@ test("POST spaces, spaces/:id/file, spaces/:id/grants: no session 401, another O
     ["/spaces", { id: "cook", name: "n", description: "", template: "blank" }],
     ["/spaces/cook/file", { path: "space.yaml", text: "x", expect: null }],
     ["/spaces/cook/grants", { tool: "search_web", granted: true }],
+    ["/spaces/propose", { description: "A reading list", model: "claude-haiku-4-5", id: "fresh" }],
     ["/spaces/cook/skills/metric/delete", {}],
   ];
   for (const [p, b] of cases) {
