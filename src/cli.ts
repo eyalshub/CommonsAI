@@ -197,7 +197,7 @@ function serve(): void {
   const warm = embedProvider?.key ? keepWarm(embedProvider.url ?? "https://api.openai.com/v1", embedProvider.key) : undefined;
   const requestEmbed = embedding ? requestEmbedOf(own, embedding) : null;
   const context = {
-    db, store: new MemoryStore(db, (t: string) => store.mask(t), undefined, today(config)), limit: config.memory.inject_limit, budgetBytes: config.memory.inject_budget_bytes, timeoutMs: 1800, log,
+    db, store: new MemoryStore(db, (t: string) => store.mask(t), undefined, today(config)), limit: config.memory.inject_limit, budgetBytes: config.memory.inject_budget_bytes, timeoutMs: 3000, log,
     embedOf: warm && requestEmbed ? (text: string, conversationId?: string) => (warm.touch(), requestEmbed(text, conversationId)) : requestEmbed,
     today: today(config), timezone: config.timezone,
   };
@@ -553,7 +553,7 @@ async function evaluate(): Promise<void> {
     // the request path's context deps, as serve builds them; preview embeddings are recorded in cv_commons
     const own = { catalog, store: records, conversationId: COMMONS_CONVERSATION, log: sink.log, outbound: outboundOf(config) };
     const context: ContextDeps = {
-      db, store: new MemoryStore(db, (t) => records.mask(t), undefined, today(config)), limit: config.memory.inject_limit, budgetBytes: config.memory.inject_budget_bytes, timeoutMs: 1800, log: sink.log,
+      db, store: new MemoryStore(db, (t) => records.mask(t), undefined, today(config)), limit: config.memory.inject_limit, budgetBytes: config.memory.inject_budget_bytes, timeoutMs: 3000, log: sink.log,
       embedOf: embedding ? requestEmbedOf(own, embedding) : null, today: today(config), timezone: config.timezone,
     };
     const reflect = workerDeps(config, records, sink, runId).reflect;
@@ -593,7 +593,7 @@ async function evalRetrieval(): Promise<void> {
     const embedding = config.memory.embedding;
     const own = { catalog: new Catalog(config), store: records, conversationId: COMMONS_CONVERSATION, log: sink.log, outbound: outboundOf(config) };
     const context: ContextDeps = {
-      db, store: new MemoryStore(db, (t) => records.mask(t), undefined, today(config)), limit: config.memory.inject_limit, budgetBytes: config.memory.inject_budget_bytes, timeoutMs: 1800, log: sink.log,
+      db, store: new MemoryStore(db, (t) => records.mask(t), undefined, today(config)), limit: config.memory.inject_limit, budgetBytes: config.memory.inject_budget_bytes, timeoutMs: 3000, log: sink.log,
       embedOf: embedding ? requestEmbedOf(own, embedding) : null, today: today(config), timezone: config.timezone,
     };
     const r = await retrievalEval({ db, context }, { setPath: flags.set });
