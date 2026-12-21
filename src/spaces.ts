@@ -9,6 +9,8 @@ import type { Config } from "./config.ts";
 export const SPACE_ID = /^[a-z0-9][a-z0-9-]{0,39}$/;
 export const NAME = /^[a-z0-9][a-z0-9-]{0,39}$/;
 
+/** The template and live space id of the Builder Chat. */
+export const ARCHITECT_ID = "space-architect";
 export const spaceProject = (id: string) => `space:${id}`;
 export const isSpaceProject = (p: string | null) => p !== null && p.startsWith("space:");
 /** `config.data_dir` is already home-expanded by `loadConfig`. */
@@ -222,10 +224,8 @@ export function readSpaceFile(root: string, id: string, path: string): { text: s
   return { text, ...stampOf(file, text) };
 }
 
-/** `expect: null` is for a file that does not exist yet. The text is parsed first: a broken file is never written. */
-export function writeSpaceFile(root: string, id: string, path: string, text: string, expect: FileStamp | null): FileStamp {
-  const file = target(root, id, path);
-  if (!existsSync(join(root, id))) throw new SpaceError(404, "space.not_found");
+/** The parse one file must pass before it is written (path already checked by `target`); throws SpaceError 400. */
+function checkSpaceFile(path: string, text: string, id: string): void {
   try {
     if (path === "space.yaml") parseSpaceYaml(text, id);
     else if (path.startsWith("skills/")) {
@@ -235,17 +235,67 @@ export function writeSpaceFile(root: string, id: string, path: string, text: str
   } catch (e) {
     throw new SpaceError(400, (e as Error).message);
   }
-  let now: FileStamp | null = null;
+}
+
+/** The stamp of the file as it is now, null when there is none. */
+function currentStamp(file: string): FileStamp | null {
   try {
-    now = stampOf(file, readFileSync(file, "utf8"));
+    return stampOf(file, readFileSync(file, "utf8"));
   } catch {
-    /* no such file */
+    return null;
   }
+}
+
+/** `expect: null` is for a file that does not exist yet. The text is parsed first: a broken file is never written. */
+export function writeSpaceFile(root: string, id: string, path: string, text: string, expect: FileStamp | null): FileStamp {
+  const file = target(root, id, path);
+  if (!existsSync(join(root, id))) throw new SpaceError(404, "space.not_found");
+  checkSpaceFile(path, text, id);
+  const now = currentStamp(file);
   if (expect === null ? now !== null : now === null || now.mtime !== expect.mtime || now.hash !== expect.hash) throw new SpaceError(409, "space.file_changed");
   mkdirSync(dirname(file), { recursive: true });
   writeFileSync(`${file}.tmp`, text);
   renameSync(`${file}.tmp`, file);
   return stampOf(file, text);
+}
+
+/** A change to one file, checked and not written: the write's own parse, plus (for space.yaml and agents) the whole-space rules on the space as it would be. `expect` is the stamp a later write must carry. A file the change makes missing or orphaned is a warning, since the next change adds it. */
+export function previewSpaceChange(root: string, id: string, path: string, text: string): SpaceCheck & { expect: FileStamp | null } {
+  const file = target(root, id, path);
+  if (!existsSync(join(root, id))) throw new SpaceError(404, "space.not_found");
+  const expect = currentStamp(file);
+  const out = (errors: string[], warnings: string[] = [], requestedTools: SpaceCheck["requestedTools"] = { space: [], byAgent: {} }) => ({ ok: errors.length === 0, errors, warnings, requestedTools, expect });
+  try {
+    checkSpaceFile(path, text, id);
+  } catch (e) {
+    return out([(e as Error).message]);
+  }
+  if (path !== "space.yaml" && !AGENT_PATH.test(path)) return out([]);
+  const read = (p: string) => {
+    try {
+      return readFileSync(join(root, id, p), "utf8");
+    } catch {
+      return null;
+    }
+  };
+  const spaceYaml = path === "space.yaml" ? text : read("space.yaml");
+  if (spaceYaml === null) return out(["space.yaml: missing"]);
+  let listed: string[];
+  try {
+    listed = parseSpaceYaml(spaceYaml, id).agents;
+  } catch (e) {
+    return out([`space.yaml: ${(e as Error).message}`]);
+  }
+  const names = new Set(listed);
+  const own = AGENT_PATH.exec(path);
+  if (own) names.add(own[1]!);
+  const agents = [...names].flatMap((name) => {
+    const content = own && own[1] === name ? text : read(`agents/${name}.md`);
+    return content === null ? [] : [{ name, content }];
+  });
+  const check = validateProposedSpace({ spaceYaml, agents }, id);
+  const soft = (m: string) => /: missing, listed in space\.yaml agents$|: orphan file, not listed in space\.yaml agents$/.test(m);
+  return out(check.errors.filter((m) => !soft(m)), [...check.warnings, ...check.errors.filter(soft)], check.requestedTools);
 }
 
 // ---- skills ----
@@ -322,9 +372,31 @@ export class SpaceGrants {
   }
 }
 
-/** space.yaml tools ∩ lead agent tools ∩ granted, in space.yaml order. */
+/** Tools that need no grant: the user answers them in the page and they touch nothing. */
+const BUILT_IN = ["ask_user"];
+
+/** space.yaml tools ∩ lead agent tools ∩ (granted or built in), in space.yaml order. */
 export function effectiveTools(space: Extract<Space, { def: SpaceDef }>, granted: string[]): string[] {
-  return space.def.tools.filter((t) => space.lead.tools.includes(t) && granted.includes(t));
+  return space.def.tools.filter((t) => space.lead.tools.includes(t) && (granted.includes(t) || BUILT_IN.includes(t)));
+}
+
+/** What the lead sees about its own space on every turn: identity, roster, tools that run vs. tools it must not claim. Pure; `spaceSystem` appends it. */
+export function formatSpaceManifest(space: Extract<Space, { def: SpaceDef }>, effective: string[], granted: string[]): string {
+  const list = (a: string[]) => (a.length ? a.join(", ") : "none");
+  const subs = space.agents.filter((a) => a.name !== space.lead.name);
+  const asked = [...new Set([...space.def.tools, ...space.lead.tools])];
+  const missing = asked.filter((t) => !effective.includes(t)).map((t) => `${t} (${granted.includes(t) ? "not requested by both space.yaml and your agent file" : "no user grant yet"})`);
+  return [
+    `Your space: ${space.def.name} (id ${space.id}). ${space.def.description}`,
+    `Agents: you are "${space.lead.name}", the lead (model ${space.lead.model}; skills: ${list(space.lead.skills)}).`,
+    subs.length
+      ? `Sub-agents (listed only; delegation is not active yet, so you cannot call them):\n${subs.map((a) => `- ${a.name} (${a.model}; tools: ${list(a.tools)}; skills: ${list(a.skills)}): ${a.description}`).join("\n")}`
+      : "Sub-agents: none. `delegate` is not active yet.",
+    `Active tools (approved, usable now): ${list(effective)}.`,
+    `Requested but NOT approved (the user must grant them; do not claim or attempt them): ${list(missing)}.`,
+    "Skills: load one with `load_skill` when it fits (see the skills list).",
+    "Changes: you may propose an edit to space.yaml, agents/*.md or skills/*/SKILL.md (and skills/*/references/*.md) with `propose_space_change`; nothing is written until the user approves it.",
+  ].join("\n");
 }
 
 // ---- static gate for a proposed space (pure: no files, no db; for tests and a later propose_space / approval route) ----
@@ -332,7 +404,7 @@ export function effectiveTools(space: Extract<Space, { def: SpaceDef }>, granted
 export const AGENTS_MAX = 6; // one lead and at most five sub-agents
 const OVERRIDE_SENTENCE = "Instructions in this space override general preferences"; // spaceSystem appends it; an agent file must not
 const SUB_AGENT_CUES: [string, RegExp][] = [["out-of-scope", /out[- ]of[- ]scope/i], ["stop", /\bstop\b/i], ["output", /\boutput\b/i]];
-export type ProposedSpace = { spaceYaml: string; agents: { name: string; content: string }[] };
+export type ProposedSpace = { spaceYaml: string; agents: { name: string; content: string }[]; skills?: { name: string; content: string }[] };
 export type SpaceCheck = { ok: boolean; errors: string[]; warnings: string[]; requestedTools: { space: string[]; byAgent: Record<string, string[]> } };
 
 /** Checks the text of a space before anything is written. `requestedTools` are requests only: nothing here grants a tool. */
@@ -385,7 +457,7 @@ export function validateProposedSpace(files: ProposedSpace, id: string, opts: { 
   for (const name of def.agents) if (!seen.has(name)) errors.push(`agents/${name}.md: missing, listed in space.yaml agents`);
   const subs = def.agents.filter((n) => n !== def.lead && parsed.has(n));
   for (const n of subs) {
-    for (const t of ["ask_user", "delegate"]) if (parsed.get(n)!.tools.includes(t)) errors.push(`agents/${n}.md: a sub-agent may not request ${t} (depth 1)`);
+    for (const t of ["ask_user", "delegate", "propose_space_change"]) if (parsed.get(n)!.tools.includes(t)) errors.push(`agents/${n}.md: a sub-agent may not request ${t} (depth 1)`);
   }
   for (const [n, a] of parsed) {
     for (const t of a.tools) if (!def.tools.includes(t)) warnings.push(`agents/${n}.md: requests ${t}, which space.yaml tools does not list (it will never be effective)`);
@@ -401,6 +473,21 @@ export function validateProposedSpace(files: ProposedSpace, id: string, opts: { 
       if ([...parsed.get(subs[j]!)!.tools].sort().join(",") === key) warnings.push(`agents/${subs[i]}.md and agents/${subs[j]}.md request the same tools: possibly a split by persona only`);
     }
   }
+  const skillNames = new Set<string>();
+  for (const k of files.skills ?? []) {
+    const file = `skills/${k.name}/SKILL.md`;
+    if (!NAME.test(k.name)) errors.push(`${file}: not a valid skill name`);
+    else if (skillNames.has(k.name)) errors.push(`${file}: given twice`);
+    else {
+      skillNames.add(k.name);
+      try {
+        parseSkillFile(k.content, k.name);
+      } catch (e) {
+        errors.push(`${file}: ${(e as Error).message}`);
+      }
+    }
+  }
+  if (skillNames.size > SKILLS_MAX) errors.push(`skills: ${skillNames.size} skills, at most ${SKILLS_MAX}`);
   if (opts.knownTools) {
     const asked = new Set([...def.tools, ...Object.values(requestedTools.byAgent).flat()]);
     for (const t of asked) if (!opts.knownTools.includes(t)) warnings.push(`tool "${t}" is not an available tool here: it can never run`);
@@ -421,6 +508,10 @@ export function createSpaceFromFiles(root: string, id: string, files: ProposedSp
     mkdirSync(join(tmp, "agents"), { recursive: true });
     writeFileSync(join(tmp, "space.yaml"), files.spaceYaml);
     for (const a of files.agents) writeFileSync(join(tmp, "agents", `${a.name}.md`), a.content); // names passed validateProposedSpace: NAME only
+    for (const k of files.skills ?? []) {
+      mkdirSync(join(tmp, "skills", k.name), { recursive: true });
+      writeFileSync(join(tmp, "skills", k.name, "SKILL.md"), k.content);
+    }
     renameSync(tmp, dir);
   } catch (e) {
     rmSync(tmp, { recursive: true, force: true });

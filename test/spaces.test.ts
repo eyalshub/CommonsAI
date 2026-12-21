@@ -72,7 +72,7 @@ test("space project helpers", () => {
 
 // ---- Task 4: create and save ----
 import { existsSync, readFileSync } from "node:fs";
-import { createSpace, listTemplates, LIBRARY, readSpaceFile, SpaceError, writeSpaceFile } from "../src/spaces.ts";
+import { createSpace, listTemplates, LIBRARY, previewSpaceChange, readSpaceFile, SpaceError, writeSpaceFile } from "../src/spaces.ts";
 
 const mk = (root: string) => createSpace(root, { id: "cook", name: "Cooking", description: "d", template: "blank" });
 const err = (f: () => unknown) => {
@@ -164,6 +164,33 @@ test("effectiveTools = space tools ∩ lead tools ∩ granted, in space order", 
   } as unknown as Extract<Space, { def: unknown }>;
   expect(effectiveTools(space, ["create_tasks", "fetch_url"])).toEqual(["create_tasks"]);
   expect(effectiveTools(space, [])).toEqual([]);
+});
+
+import { formatSpaceManifest } from "../src/spaces.ts";
+
+const manifestSpace = (agents: { name: string; tools: string[] }[]) =>
+  ({
+    id: "cook",
+    def: { name: "Cook", description: "Recipes.", tools: ["search_web", "fetch_url", "create_tasks"] },
+    lead: { name: "lead", model: "cheap", skills: [], tools: ["search_web", "create_tasks"] },
+    agents: [{ name: "lead" }, ...agents.map((a) => ({ model: "cheap", skills: [], description: "d", ...a }))],
+  }) as unknown as Extract<Space, { def: unknown }>;
+
+test("formatSpaceManifest separates active tools from requested-but-unapproved ones", () => {
+  const m = formatSpaceManifest(manifestSpace([]), ["search_web"], ["search_web", "fetch_url"]);
+  expect(m).toContain("Active tools (approved, usable now): search_web.");
+  expect(m).toContain("create_tasks (no user grant yet)");
+  expect(m).toContain("fetch_url (not requested by both");
+  expect(m).not.toMatch(/Active tools[^\n]*create_tasks/);
+  expect(m).toContain("Sub-agents: none");
+});
+
+test("formatSpaceManifest names the space and lists sub-agents without calling them active", () => {
+  const m = formatSpaceManifest(manifestSpace([{ name: "scraper", tools: ["fetch_url"] }]), [], []);
+  expect(m).toContain("Cook (id cook). Recipes.");
+  expect(m).toContain("- scraper (cheap; tools: fetch_url; skills: none): d");
+  expect(m).toContain("delegation is not active yet");
+  expect(m).toContain("Active tools (approved, usable now): none.");
 });
 
 // ---- skills ----
@@ -370,4 +397,63 @@ test("validateProposedSpace warns on unknown space.yaml keys, unknown budget key
     "space.yaml: budget.max_turns_per_run is not a budget field (ignored); the fields are per_reply_usd, max_delegations, max_steps",
     "space.yaml: schedules are stored but nothing runs them yet",
   ]);
+});
+
+test("previewSpaceChange: same errors as the write, stale stamp is the write's 409, nothing is written", () => {
+  const root = tmp();
+  makeSpace(root, "cook");
+  const before = readFileSync(join(root, "cook", "space.yaml"), "utf8");
+  const good = previewSpaceChange(root, "cook", "space.yaml", SPACE.replace("name: Cooking", "name: Kitchen"));
+  expect(good).toMatchObject({ ok: true, errors: [], requestedTools: { space: ["search_web"] } });
+  expect(good.expect).not.toBeNull();
+  const bad = previewSpaceChange(root, "cook", "agents/lead.md", "no frontmatter");
+  expect(bad.ok).toBe(false);
+  let thrown: unknown;
+  try {
+    writeSpaceFile(root, "cook", "agents/lead.md", "no frontmatter", bad.expect);
+  } catch (e) {
+    thrown = e;
+  }
+  expect(bad.errors).toEqual([(thrown as SpaceError).message]);
+  // a stamp taken at preview time goes stale when the file changes: the write says 409
+  writeFileSync(join(root, "cook", "space.yaml"), `${before}# edited\n`);
+  expect(() => writeSpaceFile(root, "cook", "space.yaml", before, good.expect)).toThrow("space.file_changed");
+  writeFileSync(join(root, "cook", "space.yaml"), before);
+  // a new agent file is a warning (orphan), a bad path is 400, a new skill file has expect null; the preview never writes
+  expect(previewSpaceChange(root, "cook", "agents/helper.md", "---\nname: helper\ndescription: d\n---\nx")).toMatchObject({ ok: true, expect: null });
+  expect(() => previewSpaceChange(root, "cook", "../x", "x")).toThrow(SpaceError);
+  expect(previewSpaceChange(root, "cook", "skills/s1/SKILL.md", "---\nname: s1\ndescription: d\n---\nbody")).toMatchObject({ ok: true, expect: null });
+  expect(readdirSync(join(root, "cook", "agents"))).toEqual(["lead.md"]);
+  expect(readdirSync(join(root, "cook"))).toEqual(["agents", "space.yaml"]);
+});
+
+test("validateProposedSpace: a sub-agent may not request propose_space_change", () => {
+  const sub = (tools: string) => `---\nname: w\ndescription: d\ntools: [${tools}]\n---\nout-of-scope: stop. output: text`;
+  const files = (tools: string) => ({ spaceYaml: "id: cook\nname: C\ndescription: d\nlead: lead\nagents: [lead, w]\ntools: [search_web]\n", agents: [{ name: "lead", content: AGENT }, { name: "w", content: sub(tools) }] });
+  expect(validateProposedSpace(files("propose_space_change"), "cook").errors).toContain("agents/w.md: a sub-agent may not request propose_space_change (depth 1)");
+  expect(validateProposedSpace(files("search_web"), "cook").errors).toEqual([]);
+});
+
+test("effectiveTools: ask_user is built in (listed by space and lead, no grant), other tools still need one", () => {
+  const space = { id: "a", def: { tools: ["ask_user", "fetch_url"] }, lead: { tools: ["ask_user", "fetch_url"] } } as unknown as Extract<Space, { def: unknown }>;
+  expect(effectiveTools(space, [])).toEqual(["ask_user"]);
+  const notLead = { id: "a", def: { tools: ["ask_user"] }, lead: { tools: [] } } as unknown as Extract<Space, { def: unknown }>;
+  expect(effectiveTools(notLead, [])).toEqual([]);
+});
+
+const TIPS_SKILL = "---\nname: tips\ndescription: when to tip\n---\nBody\n";
+
+test("validateProposedSpace and createSpaceFromFiles handle skills", () => {
+  const blank = templateFiles("blank");
+  const yaml = blank.spaceYaml.replace("id: blank", "id: sk");
+  expect(validateProposedSpace({ ...blank, spaceYaml: yaml, skills: [{ name: "tips", content: TIPS_SKILL }] }, "sk").ok).toBe(true);
+  const bad = (skills: { name: string; content: string }[]) => validateProposedSpace({ ...blank, spaceYaml: yaml, skills }, "sk").errors.join("|");
+  expect(bad([{ name: "../x", content: TIPS_SKILL }])).toMatch(/not a valid skill name/);
+  expect(bad([{ name: "other", content: TIPS_SKILL }])).toMatch(/must match the folder/);
+  expect(bad([{ name: "tips", content: TIPS_SKILL }, { name: "tips", content: TIPS_SKILL }])).toMatch(/given twice/);
+  const root = tmp();
+  createSpaceFromFiles(root, "sk", { ...blank, spaceYaml: yaml, skills: [{ name: "tips", content: TIPS_SKILL }] });
+  expect(readFileSync(join(root, "sk", "skills", "tips", "SKILL.md"), "utf8")).toBe(TIPS_SKILL);
+  expect(err(() => createSpaceFromFiles(root, "sk2", { ...blank, spaceYaml: blank.spaceYaml.replace("id: blank", "id: sk2"), skills: [{ name: "x", content: "no frontmatter" }] })).status).toBe(400);
+  expect(existsSync(join(root, "sk2"))).toBe(false);
 });

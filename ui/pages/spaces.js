@@ -256,6 +256,16 @@ class NewSpace extends Component {
     this.onTemplate = (/** @type {Event} */ e) => this.setState({ template: /** @type {HTMLSelectElement} */ (e.target).value });
     this.onWizDescription = (/** @type {Event} */ e) => this.setState({ wizDescription: /** @type {HTMLTextAreaElement} */ (e.target).value });
     this.onWizModel = (/** @type {Event} */ e) => this.setState({ wizModel: /** @type {HTMLSelectElement} */ (e.target).value });
+    this.onBuilder = async () => {
+      if (this.state.busy) return;
+      this.setState({ busy: true, error: "" });
+      try {
+        const b = await post("spaces/builder", {});
+        if (!this.unmounted) location.hash = link("chat", null, { new: "1", space: b.id });
+      } catch (err) {
+        if (!this.unmounted) this.setState({ busy: false, error: message(err) });
+      }
+    };
     this.onCreate = async (/** @type {Event} */ e) => {
       e.preventDefault();
       const { name, id, description, template } = this.state;
@@ -373,6 +383,7 @@ class NewSpace extends Component {
     const modes = /** @type {const} */ ([["template", t("spaces.mode.template")], ["describe", t("spaces.mode.describe")]]);
     return html`<${Dialog} open=${this.props.open} label=${t("spaces.new")} onClose=${this.props.onClose}>
       <div class="tabs" role="group" aria-label=${t("spaces.new")}>${modes.map(([k, label]) => html`<button key=${k} type="button" class="btn btn-ghost" aria-pressed=${String(mode === k)} onClick=${() => this.setState({ mode: k, error: "" })}>${label}</button>`)}</div>
+      <p><button type="button" class="btn btn-ghost" disabled=${this.state.busy} onClick=${this.onBuilder}>${t("spaces.builder")}</button> <span class="muted">${t("spaces.builderHint")}</span></p>
       ${mode === "template" ? this.templateForm() : proposal ? this.proposalView() : this.describeForm()}
     <//>`;
   }

@@ -15,6 +15,7 @@ import { table } from "../ui/lib/view.js";
 import { ICON_NAMES, icon } from "../ui/lib/icons.js";
 import { bar, line, scale, sparkline, stackedBar } from "../ui/lib/chart.js";
 import { textOf, walk } from "./helpers/vnodes.ts";
+import { newSpaceIdOf, proposalIdOf } from "../ui/pages/chat.js";
 import { createBody, defaultWizardModel, grantRows, modelChoices, proposalModel, skillNameOf, skillRows, skillTemplate, slugOf, spaceListModel } from "../ui/pages/spaces.js";
 import { parseSkillFile } from "../src/spaces.ts";
 
@@ -1774,4 +1775,18 @@ describe("spaces page (pure parts)", () => {
   test("every Spaces string exists in the table", () => {
     for (const k of ["page.spaces", "group.spaces", "spaces.new", "spaces.changed", "spaces.save", "spaces.tab.skills", "spaces.skill.new", "spaces.skill.exists"]) expect(EN[k], k).toBeDefined();
   });
+});
+
+test("proposalIdOf reads the id from a propose_space_change summary and nothing else", () => {
+  const id = "prop_123e4567-e89b-12d3-a456-426614174000";
+  expect(proposalIdOf(`proposal ${id}: agents/lead.md`)).toBe(id);
+  expect(proposalIdOf("skill cook")).toBeNull();
+  expect(proposalIdOf(undefined)).toBeNull();
+});
+
+test("newSpaceIdOf reads the id from a propose_new_space summary and nothing else", () => {
+  const id = "prop_123e4567-e89b-12d3-a456-426614174000";
+  expect(newSpaceIdOf(`new-space ${id}: fresh`)).toBe(id);
+  expect(newSpaceIdOf(`proposal ${id}: space.yaml`)).toBeNull();
+  expect(newSpaceIdOf(undefined)).toBeNull();
 });

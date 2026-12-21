@@ -15,7 +15,7 @@ import { asks } from "./ask.ts";
 import { ApiError, parse, PREVIEW, previewParts, spaceCall, spaceView, type Route } from "./api.ts";
 import { toolsState } from "../chat-tools.ts";
 import { complete } from "../llm.ts";
-import { AGENTS_MAX, createSpace, createSpaceFromFiles, deleteSkill, loadSpace, SPACE_ID, SpaceGrants, spacesRoot, writeSpaceFile } from "../spaces.ts";
+import { AGENTS_MAX, ARCHITECT_ID, createSpace, createSpaceFromFiles, deleteSkill, listTemplates, loadSpace, SPACE_ID, SpaceGrants, spacesRoot, writeSpaceFile } from "../spaces.ts";
 import { architectPrompt, proposeSpace, WizardError, type Ask } from "../space-wizard.ts";
 import type { DashboardDeps } from "./http.ts";
 import { contextDeps, embedder, embedParts, judgeOf, logOf, ownCalls, spendRefusal, todayOf, tokens, type Part } from "./own.ts";
@@ -289,13 +289,26 @@ export function writeRoutes(deps: DashboardDeps): Route[] {
         z.union([
           z.object({ id: z.string().regex(SPACE_ID), name: z.string().trim().min(1).max(80), description: z.string().max(500), template: z.string().min(1).max(40) }).strict(),
           // the wizard's path: the files the user approved; name and description come from the yaml
-          z.object({ id: z.string().regex(SPACE_ID), files: z.object({ space_yaml: z.string().max(200_000), agents: z.array(z.object({ name: z.string().max(100), content: z.string().max(200_000) }).strict()).min(1).max(AGENTS_MAX) }).strict() }).strict(),
+          z.object({ id: z.string().regex(SPACE_ID), files: z.object({ space_yaml: z.string().max(200_000), agents: z.array(z.object({ name: z.string().max(100), content: z.string().max(200_000) }).strict()).min(1).max(AGENTS_MAX), skills: z.array(z.object({ name: z.string().max(100), content: z.string().max(200_000) }).strict()).max(20).optional() }).strict() }).strict(),
         ]),
         body,
       );
-      const space = spaceCall(() => ("files" in p ? createSpaceFromFiles(spacesRoot(config), p.id, { spaceYaml: p.files.space_yaml, agents: p.files.agents }) : createSpace(spacesRoot(config), p)));
+      const space = spaceCall(() => ("files" in p ? createSpaceFromFiles(spacesRoot(config), p.id, { spaceYaml: p.files.space_yaml, agents: p.files.agents, ...(p.files.skills ? { skills: p.files.skills } : {}) }) : createSpace(spacesRoot(config), p)));
       new SpaceGrants(db).clear(p.id); // a folder deleted by hand leaves its grants behind: a new space starts with none
       return spaceView(deps, space);
+    }),
+    // Builder Chat: the Space Architect as a live space, made from its template the first time; a folder already there is never touched
+    post("/spaces/builder", (_, __, body) => {
+      parse(z.object({}).strict(), body);
+      const root = spacesRoot(config);
+      const have = loadSpace(root, ARCHITECT_ID);
+      if (have && "broken" in have) throw new ApiError(409, `space.broken: ${have.broken}`);
+      if (!have) {
+        const t = listTemplates().find((x) => x.id === ARCHITECT_ID);
+        spaceCall(() => createSpace(root, { id: ARCHITECT_ID, name: t?.name ?? "Space Architect", description: t?.description ?? "", template: ARCHITECT_ID }));
+        new SpaceGrants(db).clear(ARCHITECT_ID);
+      }
+      return { id: ARCHITECT_ID };
     }),
     // the wizard: the architect agent proposes a space from a description; nothing is written, no tool is granted
     post("/spaces/propose", async (_, __, body) => {

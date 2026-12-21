@@ -297,6 +297,111 @@ const secretBadge = (n) => html`<p><span class="badge">${t("chat.secretHidden", 
 /** The images of a message as thumbnails; only data:image sources are drawn. @param {string[] | undefined} urls */
 const thumbs = (urls) => (urls?.some(safeImage) ? html`<div class="msg-images">${urls.filter(safeImage).map((u, i) => html`<img key=${i} class="msg-img" src=${u} alt=${t("chat.imageAlt", { n: i + 1 })} />`)}</div>` : null);
 
+/** @typedef {{ path: string, text: string, expect: { mtime: number, hash: string } | null, check: { warnings: string[] } }} Proposal */
+
+/** The proposal id in a propose_space_change summary ("proposal prop_<uuid>: <path>"), or null. @param {string | undefined} summary */
+export function proposalIdOf(summary) {
+  return /^proposal (prop_[0-9a-f-]{36}): /.exec(summary ?? "")?.[1] ?? null;
+}
+
+/** A change the lead proposed to its space: the checked text, and "Approve & write" (POST spaces/:id/file with the stamp the check read, so a file changed since is refused). All text children. @extends {Component<{ spaceId: string, pid: string }, { p: Proposal | null, error: string, busy: boolean, done: boolean, stale: boolean }>} */
+export class ProposalCard extends Component {
+  /** @param {{ spaceId: string, pid: string }} props */
+  constructor(props) {
+    super(props);
+    this.state = { p: null, error: "", busy: false, done: false, stale: false };
+    this.unmounted = false;
+    this.approve = async () => {
+      const p = /** @type {Proposal | null} */ (this.state.p);
+      if (!p || this.state.busy) return;
+      this.setState({ busy: true, error: "", stale: false });
+      try {
+        await post(`spaces/${encodeURIComponent(this.props.spaceId)}/file`, { path: p.path, text: p.text, expect: p.expect });
+        if (!this.unmounted) this.setState({ busy: false, done: true });
+      } catch (e) {
+        const msg = e instanceof Error ? e.message : String(e);
+        if (!this.unmounted) this.setState({ busy: false, stale: msg.includes("space.file_changed"), error: msg.includes("space.file_changed") ? "" : msg });
+      }
+    };
+  }
+  componentDidMount() {
+    get(`spaces/${encodeURIComponent(this.props.spaceId)}/proposal/${encodeURIComponent(this.props.pid)}`).then(
+      (p) => !this.unmounted && this.setState({ p }),
+      (e) => !this.unmounted && this.setState({ error: e instanceof Error ? e.message : String(e) }),
+    );
+  }
+  componentWillUnmount() {
+    this.unmounted = true;
+  }
+  render() {
+    const { error, busy, done, stale } = this.state;
+    const p = /** @type {Proposal | null} */ (this.state.p);
+    return html`<div class="proposal-card" role="group" aria-label=${t("chat.proposal.title")}>
+      <p class="muted">${t("chat.proposal.title")}${p ? html`: <code dir="ltr">${p.path}</code>` : null}</p>
+      ${p?.check.warnings.map((w) => html`<p class="muted" dir="auto">${w}</p>`)}
+      ${p ? html`<pre dir="ltr"><code>${p.text}</code></pre>` : null}
+      ${error ? html`<p class="error" role="alert" dir="auto">${error}</p>` : null}
+      ${stale ? html`<p class="error" role="alert">${t("spaces.changed")} ${t("chat.proposal.restale")}</p>` : null}
+      ${done ? html`<p class="muted">${t("chat.proposal.written")}</p>` : p && !stale ? html`<button type="button" class="btn" disabled=${busy} onClick=${this.approve}>${t("chat.proposal.approve")}</button>` : null}
+    </div>`;
+  }
+}
+
+/** The proposal id in a propose_new_space summary ("new-space prop_<uuid>: <id>"), or null. @param {string | undefined} summary */
+export function newSpaceIdOf(summary) {
+  return /^new-space (prop_[0-9a-f-]{36}): /.exec(summary ?? "")?.[1] ?? null;
+}
+
+/** @typedef {{ id: string, files: { space_yaml: string, agents: { name: string, content: string }[], skills: { name: string, content: string }[] }, check: { warnings: string[], requestedTools: { space: string[], byAgent: Record<string, string[]> } } }} NewSpaceProposal */
+
+/** A whole new space the architect proposed: its files, warnings and requested tools, and "Approve & create space" (POST spaces with the files, then open the space). A proposal lost to a serve restart says so. All text children. @extends {Component<{ pid: string }, { p: NewSpaceProposal | null, error: string, gone: boolean, busy: boolean }>} */
+export class NewSpaceCard extends Component {
+  /** @param {{ pid: string }} props */
+  constructor(props) {
+    super(props);
+    this.state = { p: null, error: "", gone: false, busy: false };
+    this.unmounted = false;
+    this.approve = async () => {
+      const p = /** @type {NewSpaceProposal | null} */ (this.state.p);
+      if (!p || this.state.busy) return;
+      this.setState({ busy: true, error: "" });
+      try {
+        await post("spaces", { id: p.id, files: p.files });
+        if (!this.unmounted) location.hash = link("spaces", p.id);
+      } catch (e) {
+        if (!this.unmounted) this.setState({ busy: false, error: e instanceof Error ? e.message : String(e) });
+      }
+    };
+  }
+  componentDidMount() {
+    get(`spaces/proposal/${encodeURIComponent(this.props.pid)}`).then(
+      (p) => !this.unmounted && this.setState({ p }),
+      (e) => {
+        const msg = e instanceof Error ? e.message : String(e);
+        if (!this.unmounted) this.setState(/proposal/.test(msg) ? { gone: true } : { error: msg });
+      },
+    );
+  }
+  componentWillUnmount() {
+    this.unmounted = true;
+  }
+  render() {
+    const { error, busy, gone } = this.state;
+    const p = /** @type {NewSpaceProposal | null} */ (this.state.p);
+    const asked = p ? [...new Set([...p.check.requestedTools.space, ...Object.values(p.check.requestedTools.byAgent).flat()])] : [];
+    const file = (/** @type {string} */ path, /** @type {string} */ text) => html`<details key=${path}><summary dir="ltr"><code>${path}</code></summary><pre dir="ltr"><code>${text}</code></pre></details>`;
+    return html`<div class="proposal-card" role="group" aria-label=${t("chat.newspace.title")}>
+      <p class="muted">${t("chat.newspace.title")}${p ? html`: <code dir="ltr">${p.id}</code>` : null}</p>
+      ${gone ? html`<p class="error" role="alert">${t("chat.newspace.gone")}</p>` : null}
+      ${p?.check.warnings.map((w) => html`<p class="muted" dir="auto">${w}</p>`)}
+      ${asked.length ? html`<p class="muted">${t("chat.newspace.tools")}: <code dir="ltr">${asked.join(", ")}</code></p>` : null}
+      ${p ? [file("space.yaml", p.files.space_yaml), ...p.files.agents.map((a) => file(`agents/${a.name}.md`, a.content)), ...p.files.skills.map((k) => file(`skills/${k.name}/SKILL.md`, k.content))] : null}
+      ${error ? html`<p class="error" role="alert" dir="auto">${error}</p>` : null}
+      ${p ? html`<button type="button" class="btn" disabled=${busy} onClick=${this.approve}>${t("chat.newspace.approve")}</button>` : null}
+    </div>`;
+  }
+}
+
 /** The calls of a reply: one summary line and a card per call (arguments, result summary, sources); all text children, source links http(s) only. @param {import("../lib/chat/reducer.js").ToolCall[]} calls */
 function toolCards(calls) {
   if (!calls.length) return null;
@@ -305,6 +410,8 @@ function toolCards(calls) {
     ${calls.map((c) => html`<details key=${c.id} class=${`tool-card${c.status === "error" ? " tool-error" : ""}`}>
       <summary dir="ltr">${c.status === "running" ? t("chat.tool.running", { name: c.name }) : c.status === "error" ? t("chat.tool.failed", { name: c.name }) : c.name === "load_skill" ? t("chat.tool.skill", { name: String(c.summary ?? "").replace(/^skill /, "") }) : c.name}${c.summary && c.status !== "running" && c.name !== "load_skill" ? html` · <span dir="auto">${c.summary}</span>` : null}</summary>
       ${c.args ? html`<p class="muted">${t("chat.tool.args")}</p><pre dir="ltr"><code>${c.args}</code></pre>` : null}
+      ${c.name === "propose_space_change" && c.status === "ok" && thread.spaceId && proposalIdOf(c.summary) ? html`<${ProposalCard} spaceId=${thread.spaceId} pid=${/** @type {string} */ (proposalIdOf(c.summary))} />` : null}
+      ${c.name === "propose_new_space" && c.status === "ok" && newSpaceIdOf(c.summary) ? html`<${NewSpaceCard} pid=${/** @type {string} */ (newSpaceIdOf(c.summary))} />` : null}
       ${c.sources?.length ? html`<p class="muted">${t("chat.tool.sources")}</p><ol class="tool-sources">${c.sources.map((s) => html`<li key=${s.n} value=${s.n}>${httpHref(s.url) ? html`<a href=${httpHref(s.url)} target="_blank" rel="noopener noreferrer" dir="auto">${s.title}</a>` : html`<span dir="auto">${s.title}</span>`}</li>`)}</ol>` : null}
     </details>`)}
   </div>`;
@@ -509,6 +616,10 @@ export class Chat extends Component {
     if (s.new !== "1" && !s.model) return;
     if (s.new === "1") resetTo(null);
     if (s.model) thread.model = s.model;
+    if (s.new === "1" && s.space) {
+      thread.spaceId = s.space; // Builder Chat: a new chat starts in that space
+      void loadTools();
+    }
     history.replaceState(null, "", link("chat", thread.chatId));
     this.setState({ draft: thread.draft, model: thread.model, live: "", v: this.state.v + 1 });
     this.input?.focus();

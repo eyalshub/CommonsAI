@@ -16,6 +16,7 @@ import { capture, planViolations } from "./helpers/plans.ts";
 import { seed } from "./helpers/seed.ts";
 import { readRoutes } from "../src/dashboard/api.ts";
 import { createSpace, spacesRoot } from "../src/spaces.ts";
+import { newSpaceProposals, proposals } from "../src/dashboard/proposals.ts";
 import { recordJudgment } from "../src/router.ts";
 import { JEV_PROMPT_VERSION } from "../src/jev.ts";
 import { buildBaseline, writeBaseline } from "../src/baseline.ts";
@@ -386,7 +387,7 @@ test("every metric and list query plan uses an index and no body column (small s
   createSpace(spacesRoot(c.config), { id: "cook", name: "Cooking", description: "", template: "blank" });
   chatStore(c.db).ensure("chat-seed1", "cv_seed_1", "m", "2026-12-14T10:00:00.000Z");
   // every GET route but the three that read bodies by design (requests/:id, its rebuilt body, the export's delta), and every metric
-  const gets = readRoutes({} as never).filter((r) => r.method === "GET" && !r.path.startsWith("/requests/") && !r.path.startsWith("/annotations/export"));
+  const gets = readRoutes({} as never).filter((r) => r.method === "GET" && !r.path.startsWith("/requests/") && !r.path.startsWith("/annotations/export") && !r.path.includes("/proposal/")); // a proposal lives in memory: its own test
   const sqls = await capture(c.db, async () => {
     for (const r of gets) {
       const path = `${r.path.replace(/:id|:name/, ids[r.path] ?? "")}${r.path === "/memories/preview" ? "?q=memory" : r.path === "/settings" ? "?sizes=1" : r.path === "/spaces/:id/file" ? "?path=space.yaml" : ""}`;
@@ -701,4 +702,21 @@ test("GET memories?conversation filters by source conversation", async () => {
   c.db.prepare("update memories set source_conversation_id = 'cv_chat_x' where id = 'mem_seed_1'").run();
   const r = await c.api("/memories?conversation=cv_chat_x");
   expect(r.body.items.map((m: Obj) => m.id)).toEqual(["mem_seed_1"]);
+});
+
+test("GET /spaces/:id/proposal/:pid returns a stored proposal to its own space only", async () => {
+  const c = await start();
+  const check = { ok: true, errors: [], warnings: [], requestedTools: { space: [], byAgent: {} } };
+  const pid = proposals.add({ spaceId: "cook", path: "space.yaml", text: "t", expect: null, check });
+  expect((await c.api(`/spaces/cook/proposal/${pid}`)).body).toEqual({ path: "space.yaml", text: "t", expect: null, check });
+  expect((await c.api(`/spaces/other/proposal/${pid}`)).status).toBe(404);
+  expect((await c.api("/spaces/cook/proposal/prop_nope")).status).toBe(404);
+});
+
+test("GET /spaces/proposal/:pid returns a stored new-space proposal, 404 when unknown", async () => {
+  const c = await start();
+  const check = { ok: true, errors: [], warnings: [], requestedTools: { space: [], byAgent: {} } };
+  const pid = newSpaceProposals.add({ id: "fresh", files: { spaceYaml: "y", agents: [{ name: "lead", content: "a" }] }, check });
+  expect((await c.api(`/spaces/proposal/${pid}`)).body).toEqual({ id: "fresh", files: { space_yaml: "y", agents: [{ name: "lead", content: "a" }], skills: [] }, check });
+  expect((await c.api("/spaces/proposal/prop_nope")).status).toBe(404);
 });

@@ -17,6 +17,7 @@ import { appProfileState } from "../profiles.ts";
 import { setupNeeded } from "../config.ts";
 import { ChatStore } from "../chats.ts";
 import { toolsState } from "../chat-tools.ts";
+import { newSpaceProposals, proposals } from "./proposals.ts";
 import { effectiveTools, listSpaces, listSkills, listTemplates, loadSpace, readSpaceFile, SKILLS_MAX, SPACE_ID, SpaceError, SpaceGrants, spacesRoot, type Space } from "../spaces.ts";
 import { readdirSync } from "node:fs";
 
@@ -271,10 +272,20 @@ export function readRoutes(deps: DashboardDeps): Route[] {
     // Agent Spaces Stage 1: the list, the templates, one space (404 when missing), and one of its two kinds of file
     get("/spaces", () => ({ items: listSpaces(spacesRoot(deps.config)).map((s) => ("broken" in s ? { id: s.id, name: s.id, description: "", broken: s.broken } : { id: s.id, name: s.def.name, description: s.def.description, broken: null })) })),
     get("/spaces/templates", () => ({ items: listTemplates() })),
+    get("/spaces/proposal/:pid", ({ pid }) => {
+      const p = newSpaceProposals.get(pid!);
+      if (!p) throw new ApiError(404, `proposal ${pid}`);
+      return { id: p.id, files: { space_yaml: p.files.spaceYaml, agents: p.files.agents, skills: p.files.skills ?? [] }, check: p.check };
+    }),
     get("/spaces/:id", ({ id }) => spaceView(deps, found(SPACE_ID.test(id!) ? loadSpace(spacesRoot(deps.config), id!) : null, `space ${id}`))),
     get("/spaces/:id/file", ({ id }, query) => {
       const p = parse(z.object({ path: z.string().min(1).max(100) }), query);
       return spaceCall(() => readSpaceFile(spacesRoot(deps.config), id!, p.path));
+    }),
+    get("/spaces/:id/proposal/:pid", ({ id, pid }) => {
+      const p = proposals.get(pid!);
+      if (!p || p.spaceId !== id) throw new ApiError(404, `proposal ${pid}`);
+      return { path: p.path, text: p.text, expect: p.expect, check: p.check };
     }),
     get("/chat/tools", (_, query) => {
       const p = parse(z.object({ space: z.string().max(40).optional() }), query);

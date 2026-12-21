@@ -1,7 +1,8 @@
 import { IncomingMessage, ServerResponse } from "node:http";
 import { Writable } from "node:stream";
 import { z } from "zod";
-import { chatTools, loadSkillTool } from "../chat-tools.ts";
+import { chatTools, loadSkillTool, proposeNewSpaceTool, proposeSpaceChangeTool } from "../chat-tools.ts";
+import { newSpaceProposals, proposals } from "./proposals.ts";
 import { ChatStore, type ChatMessage, type Part } from "../chats.ts";
 import { conversationIdOf } from "../identity.ts";
 import { complete, type OwnCallDeps } from "../llm.ts";
@@ -10,7 +11,7 @@ import type { AppCall, DoneFact } from "../server.ts";
 import { AUTO_ALIAS, readAgentAsked } from "../router.ts";
 import { ApiError, parse } from "./api.ts";
 import { asks, ASK_TIMEOUT_MS, withPing } from "./ask.ts";
-import { effectiveTools, listSkills, loadSpace, readSkill, SPACE_ID, SpaceGrants, spacesRoot, spaceProject, type AgentFile, type Space, type SpaceDef } from "../spaces.ts";
+import { ARCHITECT_ID, effectiveTools, formatSpaceManifest, listSkills, loadSpace, readSkill, SPACE_ID, SpaceGrants, spacesRoot, spaceProject, type AgentFile, type Space, type SpaceDef } from "../spaces.ts";
 import { chatSystem, runRounds, ToolFrameFilter, type Refusal, type RoundResult } from "./chat-loop.ts";
 import { SECURITY, type DashboardDeps } from "./http.ts";
 import { logOf } from "./own.ts";
@@ -185,8 +186,13 @@ export async function chatRoute(deps: DashboardDeps, req: IncomingMessage, res: 
   const registry = chatTools({ config: deps.config, chats, ...(deps.tools ? { tools: deps.tools } : {}) });
   const unknown = b.tools.find((n) => !registry.some((t) => t.name === n));
   if (unknown !== undefined) throw new ApiError(400, `tools: unknown tool ${unknown}`);
+  let manifest = "";
+  const builtIn = new Set<string>(); // effective tools that need no pick: ask_user in a space whose lead lists it
   if (space) {
-    const effective = effectiveTools(space, new SpaceGrants(deps.db).granted(space.id));
+    const granted = new SpaceGrants(deps.db).granted(space.id);
+    const effective = effectiveTools(space, granted);
+    manifest = formatSpaceManifest(space, effective, granted);
+    if (effective.includes("ask_user")) builtIn.add("ask_user");
     const refused = b.tools.find((n) => !effective.includes(n));
     if (refused !== undefined) throw new ApiError(400, `tools: ${refused} is not approved in this space`);
   }
@@ -195,7 +201,7 @@ export async function chatRoute(deps: DashboardDeps, req: IncomingMessage, res: 
   const readAgent = deps.config.routing.read_agent;
   const agentRun = !space && b.model === AUTO_ALIAS && !!readAgent && deps.catalog.has(readAgent) && readAgentAsked({ messages });
   const skills = space ? listSkills(spacesRoot(deps.config), space.id).skills : [];
-  const tools = agentRun ? [] : [...registry.filter((t) => b.tools.includes(t.name)), ...(skills.length ? [loadSkillTool((n, ref) => readSkill(spacesRoot(deps.config), space!.id, n, ref), skills.map((k) => k.name))] : [])];
+  const tools = agentRun ? [] : [...registry.filter((t) => b.tools.includes(t.name)), ...(skills.length ? [loadSkillTool((n, ref) => readSkill(spacesRoot(deps.config), space!.id, n, ref), skills.map((k) => k.name))] : []), ...(space ? [proposeSpaceChangeTool(spacesRoot(deps.config), space.id, proposals)] : []), ...(builtIn.has("ask_user") && !b.tools.includes("ask_user") ? registry.filter((t) => t.name === "ask_user") : []), ...(space?.id === ARCHITECT_ID ? [proposeNewSpaceTool(spacesRoot(deps.config), newSpaceProposals, registry.map((t) => t.name))] : [])];
   const sentAt = new Date().toISOString();
   const app = appProfile(deps.config);
   const matched = space ? { ...app, profile: { ...app.profile, project: spaceProject(space.id) } } : app; // memory and traffic of a space are grouped by its project
@@ -299,7 +305,7 @@ export async function chatRoute(deps: DashboardDeps, req: IncomingMessage, res: 
 
   try {
     const result = await runRounds({
-      messages: [{ role: "system", content: space ? spaceSystem(space.lead, chatSystem({ search: tools.some((x) => x.group === "search"), now: new Date() }), [skillsBlock(skills)]) : chatSystem({ search: tools.some((x) => x.group === "search"), now: new Date() }) }, ...messages],
+      messages: [{ role: "system", content: space ? spaceSystem(space.lead, chatSystem({ search: tools.some((x) => x.group === "search"), now: new Date() }), [manifest, skillsBlock(skills)]) : chatSystem({ search: tools.some((x) => x.group === "search"), now: new Date() }) }, ...messages],
       tools,
       maxRounds: deps.config.routing.max_tool_rounds ?? 6,
       client: matched.name,

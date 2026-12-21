@@ -659,3 +659,16 @@ test("POST /spaces from files clears the grants an earlier space of that id left
   rmSync(join(c.config.data_dir, "spaces", "made"), { recursive: true });
   expect((await c.post("/spaces", { id: "made", files })).body).toMatchObject({ granted: [], effective: [] });
 });
+
+test("POST /spaces/builder provisions space-architect once, keeps an existing one, refuses a broken one", async () => {
+  const c = await start({ web: {} });
+  expect((await c.post("/spaces/builder", {})).body).toEqual({ id: "space-architect" });
+  expect((await c.get("/spaces/space-architect")).body).toMatchObject({ id: "space-architect", effective: ["ask_user"] });
+  const file = (await c.get("/spaces/space-architect/file?path=agents/architect.md")).body;
+  await c.post("/spaces/space-architect/file", { path: "agents/architect.md", text: file.text + "\nhand edit\n", expect: { mtime: file.mtime, hash: file.hash } });
+  expect((await c.post("/spaces/builder", {})).body).toEqual({ id: "space-architect" });
+  expect((await c.get("/spaces/space-architect/file?path=agents/architect.md")).body.text).toContain("hand edit");
+  writeFileSync(join(c.config.data_dir, "spaces", "space-architect", "space.yaml"), "id: [");
+  expect((await c.post("/spaces/builder", {})).status).toBe(409);
+  expect(readFileSync(join(c.config.data_dir, "spaces", "space-architect", "space.yaml"), "utf8")).toBe("id: [");
+});

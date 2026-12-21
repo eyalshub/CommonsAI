@@ -2,7 +2,11 @@ import { afterEach, expect, test, vi } from "vitest";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { chatSystem, CITE_SYSTEM } from "../src/dashboard/chat-loop.ts";
-import { chatTools, loadSkillTool, toolDefinitions, type ToolCtx } from "../src/chat-tools.ts";
+import { chatTools, loadSkillTool, proposeNewSpaceTool, proposeSpaceChangeTool, toolDefinitions, type ToolCtx } from "../src/chat-tools.ts";
+import { NewSpaceStore, ProposalStore } from "../src/dashboard/proposals.ts";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import type { Config } from "../src/config.ts";
 import { openapiDocument, type Tools } from "../src/tools/server.ts";
 import { checkUrl } from "../src/tools/web/web.ts";
@@ -82,15 +86,15 @@ test("search_web: SearXNG down, 500 or garbage gives ok false with a plain reaso
 });
 
 test("chatTools lists only what is enabled and mounted, with parameters equal to the OpenAPI schema; definitions are function tools", () => {
-  expect(chatTools({ config: config({ enabled: false }) }).map((t) => t.name)).toEqual(["ask_user"]); // ask_user needs no service
+  expect(chatTools({ config: config({ enabled: false }) }).map((t) => t.name)).toEqual(["wikipedia_lookup", "wikipedia_search", "ask_user"]); // wikipedia and ask_user need no service
   const mounted = { reach: true, cookbook: false, scrape: true };
   const callTool = vi.fn(async () => ({ status: 200, body: { ok: true, text: "x" } }));
   const tools = chatTools({ config: config(), tools: { mounted, callTool } as unknown as Tools });
-  expect(tools.map((t) => t.name)).toEqual(["search_web", "fetch_url", "ask_user", "reach_read", "reach_search", "reach_subtitle", "geo_scrape", "geo_compare"]);
-  expect(tools.map((t) => t.group)).toEqual(["search", "search", "tools", "tools", "tools", "tools", "tools", "tools"]);
+  expect(tools.map((t) => t.name)).toEqual(["search_web", "fetch_url", "wikipedia_lookup", "wikipedia_search", "linkedin_search_profiles", "linkedin_get_profile", "linkedin_search_jobs", "ask_user", "reach_read", "reach_search", "reach_subtitle", "geo_scrape", "geo_compare"]);
+  expect(tools.map((t) => t.group)).toEqual(["search", "search", "tools", "tools", "tools", "tools", "tools", "tools", "tools", "tools", "tools", "tools", "tools"]);
   const doc = openapiDocument("", mounted) as { paths: Record<string, { post: { requestBody: { content: { "application/json": { schema: object } } } } }> };
-  for (const t of tools.filter((x) => x.group === "tools" && x.name !== "ask_user")) expect(t.parameters).toEqual(doc.paths[`/${t.name}`]!.post.requestBody.content["application/json"].schema);
-  expect(toolDefinitions(tools)[3]).toEqual({ type: "function", function: { name: "reach_read", description: expect.any(String), parameters: tools[3]!.parameters } });
+  for (const t of tools.filter((x) => x.group === "tools" && x.name !== "ask_user" && doc.paths[`/${x.name}`])) expect(t.parameters).toEqual(doc.paths[`/${t.name}`]!.post.requestBody.content["application/json"].schema);
+  expect(toolDefinitions(tools)[8]).toEqual({ type: "function", function: { name: "reach_read", description: expect.any(String), parameters: tools[8]!.parameters } });
 });
 
 test("a /tools call goes through callTool as via chat; a page it read becomes a numbered source; bad arguments never run the tool", async () => {
@@ -275,4 +279,52 @@ test("loadSkillTool: body, reference, unknown name is a tool error (no throw), l
   const big = await tool.run({ name: "big" }, ctx());
   expect(big.text.length).toBeLessThan(20_200);
   expect(big.text).toContain("cut");
+});
+
+test("proposeSpaceChangeTool: stores a checked proposal, refuses bad paths and broken text, never writes", async () => {
+  const root = mkdtempSync(join(tmpdir(), "propose-"));
+  try {
+    mkdirSync(join(root, "cook"), { recursive: true });
+    const yaml = "id: cook\nname: Cooking\ndescription: d\nlead: lead\nagents: [lead]\ntools: []\n";
+    writeFileSync(join(root, "cook", "space.yaml"), yaml);
+    const store = new ProposalStore();
+    const tool = proposeSpaceChangeTool(root, "cook", store);
+    const text = yaml.replace("name: Cooking", "name: Kitchen");
+    const ok = await tool.run({ path: "space.yaml", text }, ctx());
+    const pid = /^proposal (prop_[0-9a-f-]{36}): space\.yaml$/.exec(ok.summary)?.[1];
+    expect(ok.ok).toBe(true);
+    expect(store.get(pid!)).toMatchObject({ spaceId: "cook", path: "space.yaml", text });
+    for (const args of [{ path: "../x", text: "x" }, { path: "notes.txt", text: "x" }, { path: "space.yaml", text: "id: [" }, { path: "space.yaml" }, { path: "space.yaml", text: "x", extra: 1 }]) {
+      const r = await tool.run(args, ctx());
+      expect(r.ok, JSON.stringify(args)).toBe(false);
+    }
+    expect(readFileSync(join(root, "cook", "space.yaml"), "utf8")).toBe(yaml);
+    expect(readdirSync(join(root, "cook"))).toEqual(["space.yaml"]);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("proposeNewSpaceTool: stores a checked proposal, refuses a taken id and a bad skill, never writes", async () => {
+  const root = mkdtempSync(join(tmpdir(), "newspace-"));
+  try {
+    mkdirSync(join(root, "taken"));
+    const store = new NewSpaceStore();
+    const tool = proposeNewSpaceTool(root, store, ["fetch_url"]);
+    const yaml = (id: string) => `id: ${id}\nname: N\ndescription: d\nlead: lead\nagents: [lead]\ntools: []\n`;
+    const agent = { name: "lead", content: "---\nname: lead\ndescription: d\n---\nDo it.\n" };
+    const ok = await tool.run({ id: "fresh", space_yaml: yaml("fresh"), agents: [agent], skills: [{ name: "tips", content: "---\nname: tips\ndescription: d\n---\nB\n" }] }, ctx());
+    const pid = /^new-space (prop_[0-9a-f-]{36}): fresh$/.exec(ok.summary)?.[1];
+    expect(ok.ok).toBe(true);
+    expect(store.get(pid!)).toMatchObject({ id: "fresh", files: { spaceYaml: yaml("fresh") } });
+    const taken = await tool.run({ id: "taken", space_yaml: yaml("taken"), agents: [agent] }, ctx());
+    expect(taken.ok).toBe(false);
+    expect(taken.text).toMatch(/space\.exists.*another id/);
+    for (const args of [{ id: "x", space_yaml: yaml("x"), agents: [agent], skills: [{ name: "tips", content: "nope" }] }, { id: "Bad", space_yaml: "x", agents: [agent] }, { id: "x", space_yaml: yaml("x") }, { id: "x", space_yaml: yaml("x"), agents: [agent], extra: 1 }]) {
+      expect((await tool.run(args, ctx())).ok, JSON.stringify(args)).toBe(false);
+    }
+    expect(readdirSync(root)).toEqual(["taken"]);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
 });

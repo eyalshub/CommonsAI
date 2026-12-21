@@ -2163,7 +2163,8 @@ test("space chat: no space_id is today's General; a space gets its project, the 
   const space = mkSpace();
   await appEvents(await chat2({ ...APP_BODY, space_id: "cook" }));
   const lead = (space as Extract<typeof space, { def: unknown }>).lead;
-  expect(upstreamSystem().endsWith(`\n\n${lead.prompt}\nInstructions of this space override general preferences.`)).toBe(true);
+  expect(upstreamSystem()).toContain(`\n\n${lead.prompt}`); // the space manifest follows the prompt
+expect(upstreamSystem().endsWith("Instructions of this space override general preferences.")).toBe(true);
   expect(upstreamSystem().startsWith("Current date and time:")).toBe(true);
   expect(spaceChats().spaceOf("tab_abc12345")).toBe("cook");
   expect(projectOf()).toBe("space:cook");
@@ -2247,7 +2248,7 @@ test("space chat: skills go in the prompt and load_skill needs no grant; a broke
   expect(sys).toContain("Skills you can load with load_skill (name: when to use it):\n- metric: Use when a recipe gives cups\n- pasta: Use when cooking pasta\nIf no skill fits the request, do not load one; answer directly.");
   expect(sys).not.toContain("- bad:");
   expect(sys.indexOf("Skills you can load")).toBeLessThan(sys.indexOf("Instructions of this space override"));
-  expect(toolNames(0)).toEqual(["load_skill"]);
+  expect(toolNames(0)).toEqual(["load_skill", "propose_space_change"]); // both built in: no grant, never in the picker
   expect(((c.mock.calls[0]!.body as Obj).tools as Obj[])[0]!.function.parameters.properties.name.enum).toEqual(["metric", "pasta"]);
   expect(toolMsgs(1)).toHaveLength(1);
   expect(toolMsgs(1)[0]).toContain("Convert to grams.");
@@ -2268,7 +2269,7 @@ test("space chat: no skills means no load_skill and no block; a General chat nev
   mkSpace();
   await appEvents(await chat({ ...APP_BODY, space_id: "cook" }));
   expect(upstreamSystemAt(0)).not.toContain("Skills you can load");
-  expect(toolNames(0)).toEqual([]);
+  expect(toolNames(0)).toEqual(["propose_space_change"]); // built in for every space; load_skill only with skills
   await c.close();
   const chat2 = await startApp({ web: {} });
   mkSpace();

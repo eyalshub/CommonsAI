@@ -197,7 +197,7 @@ test("POST without application/json or with another Origin → 403; GET routes n
     "/compare/groups/:id": "cg_seed_0", "/eval/runs/:id": "ev_run_seed", "/baselines/:name": withBaseline(c), "/chats/:id": "chat-seed1", "/spaces/:id": "cook", "/spaces/:id/file": "cook",
   };
   createSpace(spacesRoot(c.config), { id: "cook", name: "Cooking", description: "", template: "blank" });
-  const gets = readRoutes({} as never).filter((r) => r.method === "GET");
+  const gets = readRoutes({} as never).filter((r) => r.method === "GET" && !r.path.includes("/proposal/")); // a proposal lives in memory: its own test
   expect(gets.length).toBeGreaterThan(15);
   for (const r of gets) {
     const query = r.path === "/memories/preview" ? "?q=deploy" : r.path === "/spaces/:id/file" ? "?path=space.yaml" : ""; // keyword search: no embedder configured, so no own call is recorded

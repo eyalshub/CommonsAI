@@ -2,9 +2,15 @@ import { z } from "zod";
 import type { ChatStore } from "./chats.ts";
 import type { Config } from "./config.ts";
 import { ApiError, parse } from "./dashboard/api.ts";
+import type { NewSpaceStore, ProposalStore } from "./dashboard/proposals.ts";
+import { existsSync } from "node:fs";
+import { join } from "node:path";
+import { previewSpaceChange, SPACE_ID, SpaceError, validateProposedSpace } from "./spaces.ts";
 import { isMounted, openapiDocument, SCHEMAS, type Tool, type Tools } from "./tools/server.ts";
 import type { Lookup } from "./tools/scrape/scrape.ts";
+import { getProfile, searchJobs, searchProfiles } from "./tools/web/linkedin.ts";
 import { fetchUrl, searchWeb, type WebDeps } from "./tools/web/web.ts";
+import { wikiLookup, wikiSearch } from "./tools/web/wikipedia.ts";
 
 /** The tools a user may turn on in the app chat (G4): the two web tools and the mounted `/tools` families, one list the loop and the picker share. */
 export type Source = { n: number; url: string; title: string };
@@ -75,6 +81,147 @@ export function loadSkillTool(read: (name: string, ref?: string) => string, name
   };
 }
 
+const PROPOSE_ARGS = z.object({ path: z.string().min(1).max(100), text: z.string().min(1).max(200_000) }).strict();
+
+/** Agent Spaces: the lead proposes one file change to its own space. Built in (never in the picker, never for a sub-agent) and never writes: a valid proposal waits in `store` for the user's approval in the page. */
+export function proposeSpaceChangeTool(root: string, spaceId: string, store: ProposalStore): ChatTool {
+  return {
+    name: "propose_space_change",
+    description: "Propose a change to one file of this space: space.yaml, agents/<name>.md, skills/<name>/SKILL.md or skills/<name>/references/<file>.md. Give the whole new text of the file. It is checked and shown to the user; nothing is written until the user approves.",
+    parameters: { type: "object", properties: { path: { type: "string", maxLength: 100, description: "space.yaml, agents/<name>.md, skills/<name>/SKILL.md or skills/<name>/references/<file>.md" }, text: { type: "string", maxLength: 200000, description: "The complete new text of the file." } }, required: ["path", "text"], additionalProperties: false },
+    group: "tools",
+    async run(args) {
+      let a;
+      try {
+        a = parse(PROPOSE_ARGS, args);
+      } catch (e) {
+        return failure((e as Error).message);
+      }
+      try {
+        const { expect, ...check } = previewSpaceChange(root, spaceId, a.path, a.text);
+        if (!check.ok) return failure(`not proposed, fix and propose again: ${check.errors.join("; ")}`);
+        const id = store.add({ spaceId, path: a.path, text: a.text, expect, check });
+        const warned = check.warnings.length ? ` Warnings: ${check.warnings.join("; ")}.` : "";
+        return { ok: true, text: `Proposal ${id} for ${a.path} is checked and waits for the user's approval; nothing is written yet.${warned}`, summary: `proposal ${id}: ${a.path}` };
+      } catch (e) {
+        return failure(e instanceof SpaceError ? e.message : (e as Error).message);
+      }
+    },
+  };
+}
+
+const NEW_SPACE_ARGS = z
+  .object({
+    id: z.string().regex(SPACE_ID),
+    space_yaml: z.string().min(1).max(200_000),
+    agents: z.array(z.object({ name: z.string().max(100), content: z.string().max(200_000) }).strict()).min(1).max(6),
+    skills: z.array(z.object({ name: z.string().max(100), content: z.string().max(200_000) }).strict()).max(20).default([]),
+  })
+  .strict();
+const FILE_ITEM = (what: string) => ({ type: "array", items: { type: "object", properties: { name: { type: "string", maxLength: 100 }, content: { type: "string", maxLength: 200000, description: `The complete text of the ${what} file.` } }, required: ["name", "content"], additionalProperties: false } });
+
+/** Space Architect only: the lead proposes a whole new space. Never writes: a valid proposal waits in `store` for the user's approval in the page. */
+export function proposeNewSpaceTool(root: string, store: NewSpaceStore, knownTools: string[]): ChatTool {
+  return {
+    name: "propose_new_space",
+    description: "Propose a new space: the whole text of space.yaml, every agents/<name>.md and optional skills/<name>/SKILL.md. It is checked and shown to the user; nothing is created until the user approves.",
+    parameters: { type: "object", properties: { id: { type: "string", pattern: "^[a-z0-9][a-z0-9-]{0,39}$", description: "The new space id (also the folder name and the id in space.yaml)." }, space_yaml: { type: "string", maxLength: 200000, description: "The complete space.yaml." }, agents: { ...FILE_ITEM("agent"), minItems: 1, maxItems: 6 }, skills: { ...FILE_ITEM("SKILL.md"), maxItems: 20 } }, required: ["id", "space_yaml", "agents"], additionalProperties: false },
+    group: "tools",
+    async run(args) {
+      let a;
+      try {
+        a = parse(NEW_SPACE_ARGS, args);
+      } catch (e) {
+        return failure((e as Error).message);
+      }
+      if (existsSync(join(root, a.id))) return failure(`space.exists: a space "${a.id}" already exists; pick another id and propose again`);
+      const files = { spaceYaml: a.space_yaml, agents: a.agents, skills: a.skills };
+      const check = validateProposedSpace(files, a.id, { knownTools });
+      if (!check.ok) return failure(`not proposed, fix and propose again: ${check.errors.join("; ")}`);
+      const id = store.add({ id: a.id, files, check });
+      const warned = check.warnings.length ? ` Warnings: ${check.warnings.join("; ")}.` : "";
+      return { ok: true, text: `Proposal ${id} for the new space ${a.id} is checked and waits for the user's approval; nothing is created yet.${warned}`, summary: `new-space ${id}: ${a.id}` };
+    },
+  };
+}
+
+const LANG_FIELD = { type: "string", pattern: "^[a-z]{2,3}(-x)?$", description: "Wikipedia language code (default en), e.g. he, de, fr." };
+const WIKI_SCHEMAS = {
+  wikipedia_search: z.object({ query: z.string().min(1).max(300), language: z.string().default("en"), limit: z.number().int().min(1).max(10).default(6) }).strict(),
+  wikipedia_lookup: z.object({ query: z.string().min(1).max(300), language: z.string().default("en"), detail: z.enum(["brief", "standard", "full"]).default("standard") }).strict(),
+};
+const LINKEDIN_SCHEMAS = {
+  linkedin_search_profiles: z.object({ query: z.string().min(1).max(300), count: z.number().int().min(1).max(20).default(10) }).strict(),
+  linkedin_get_profile: z.object({ url: z.string().min(1).max(500) }).strict(),
+  linkedin_search_jobs: z.object({ keywords: z.string().min(1).max(200), location: z.string().max(100).default(""), count: z.number().int().min(1).max(25).default(10) }).strict(),
+};
+
+/** One tool that parses its arguments, runs `fn`, and returns the result as JSON text; any failure is a tool error, never a throw. */
+function jsonTool<S extends z.ZodTypeAny>(name: string, description: string, parameters: object, schema: S, fn: (a: z.infer<S>, ctx: ToolCtx) => Promise<{ value: unknown; summary: string; source?: { url: string; title: string } }>): ChatTool {
+  return {
+    name,
+    description,
+    parameters,
+    group: "tools",
+    async run(args, ctx) {
+      try {
+        const r = await fn(parse(schema, args), ctx);
+        const sources = r.source ? [{ n: ctx.nextSource(), ...r.source }] : undefined;
+        return { ok: true, text: cut(JSON.stringify(r.value), 12000), summary: cut(r.summary, SUMMARY_MAX), ...(sources ? { sources } : {}) };
+      } catch (e) {
+        return failure((e as Error).message);
+      }
+    },
+  };
+}
+
+/** Wikipedia: always offered (a fixed public host, no key). */
+function wikiTools(deps: ChatToolDeps): ChatTool[] {
+  const wd = { fetch: deps.web?.fetch };
+  return [
+    jsonTool("wikipedia_lookup", "Read one Wikipedia article. detail: brief (summary), standard (intro, default), full (whole text, cut). A disambiguation page returns its options. Use it for quick facts instead of search_web + fetch_url.",
+      { type: "object", properties: { query: { type: "string", maxLength: 300, description: "An article title or topic." }, language: LANG_FIELD, detail: { type: "string", enum: ["brief", "standard", "full"] } }, required: ["query"], additionalProperties: false },
+      WIKI_SCHEMAS.wikipedia_lookup, async (a, ctx) => {
+        const art = await wikiLookup(a.query, a.language, a.detail, ctx.signal, wd);
+        if (!art) return { value: { found: false }, summary: "no article found" };
+        return "disambiguation" in art ? { value: art, summary: `${art.title}: ${art.options.length} options` } : { value: art, summary: art.title, source: { url: art.url, title: art.title } };
+      }),
+    jsonTool("wikipedia_search", "Search Wikipedia article titles. Returns title, snippet and url for each match.",
+      { type: "object", properties: { query: { type: "string", maxLength: 300 }, language: LANG_FIELD, limit: { type: "integer", minimum: 1, maximum: 10 } }, required: ["query"], additionalProperties: false },
+      WIKI_SCHEMAS.wikipedia_search, async (a, ctx) => {
+        const hits = await wikiSearch(a.query, a.language, a.limit, ctx.signal, wd);
+        return { value: hits, summary: `${hits.length} articles` };
+      }),
+  ];
+}
+
+/** LinkedIn: public data only, needs `tools.web` (SearXNG). Public profile pages are mostly behind login: expect names and headlines. */
+function linkedinTools(web: NonNullable<Config["tools"]["web"]>, deps: ChatToolDeps): ChatTool[] {
+  const wd = deps.web ?? {};
+  const count = (max: number) => ({ type: "integer", minimum: 1, maximum: max });
+  const count0 = (r: Record<string, unknown>) => (Array.isArray(r.results) ? r.results.length : 0);
+  return [
+    jsonTool("linkedin_search_profiles", "Search public LinkedIn profiles by name, role, company or place (\"Silverfort security engineer\"). Returns url, name, headline, snippet. A result with a note means the search engines are rate-limited: do not repeat the search.",
+      { type: "object", properties: { query: { type: "string", maxLength: 300 }, count: count(20) }, required: ["query"], additionalProperties: false },
+      LINKEDIN_SCHEMAS.linkedin_search_profiles, async (a, ctx) => {
+        const r = await searchProfiles(web, a.query, a.count, ctx.signal, wd);
+        return { value: r, summary: `${count0(r)} profiles` };
+      }),
+    jsonTool("linkedin_get_profile", "Read the public data of one LinkedIn profile (https://www.linkedin.com/in/<name>). LinkedIn often refuses: then name and headline come from search.",
+      { type: "object", properties: { url: { type: "string", maxLength: 500 } }, required: ["url"], additionalProperties: false },
+      LINKEDIN_SCHEMAS.linkedin_get_profile, async (a, ctx) => {
+        const r = await getProfile(web, a.url, ctx.signal, wd);
+        return { value: r, summary: String(r.name ?? r.error ?? "profile") };
+      }),
+    jsonTool("linkedin_search_jobs", "Search LinkedIn job postings by role or company, with an optional place or \"Remote\". Returns url, title, company, location, posted.",
+      { type: "object", properties: { keywords: { type: "string", maxLength: 200 }, location: { type: "string", maxLength: 100 }, count: count(25) }, required: ["keywords"], additionalProperties: false },
+      LINKEDIN_SCHEMAS.linkedin_search_jobs, async (a, ctx) => {
+        const r = await searchJobs(web, a.keywords, a.location, a.count, ctx.signal, wd);
+        return { value: r, summary: `${count0(r)} jobs` };
+      }),
+  ];
+}
+
 /** Everything the user could turn on right now, in a stable order: search first, then the mounted families. */
 export function chatTools(deps: ChatToolDeps): ChatTool[] {
   const out: ChatTool[] = [];
@@ -125,6 +272,7 @@ export function chatTools(deps: ChatToolDeps): ChatTool[] {
       },
     });
   }
+  out.push(...wikiTools(deps), ...(web?.enabled ? linkedinTools(web, deps) : []));
   const chats = deps.chats;
   if (chats) {
     out.push({

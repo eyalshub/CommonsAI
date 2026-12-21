@@ -1,0 +1,11 @@
+id: research
+name: Research space
+description: Web, Wikipedia, GitHub/Reddit/YouTube and LinkedIn research, with the geo-research and linkedin-research skills.
+lead: lead
+agents: [lead]
+tools: [search_web, fetch_url, wikipedia_lookup, wikipedia_search, reach_read, reach_search, reach_subtitle, geo_scrape, geo_compare, linkedin_search_profiles, linkedin_get_profile, linkedin_search_jobs]
+budget:
+  per_reply_usd: null
+  max_delegations: 0
+  max_steps: 12
+schedules: []
