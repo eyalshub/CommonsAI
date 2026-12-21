@@ -155,11 +155,11 @@ test("searchText: literal match, live chats only, text parts only, newest first,
   chats.add(msg("chat-0003", null, "user", text("secret 50% plan")), at(4));
   chats.add(msg("chat-0003", null, "assistant", [{ type: "tool", id: "t", name: "x", args: "{\"q\":\"50%\"}", ok: true, summary: "50%", ms: 1 }]), at(5));
   chats.remove("chat-0003", at(6));
-  expect(chats.searchText("50%", 10).map((h) => h.chat_id)).toEqual(["chat-0001"]); // % is literal, the deleted chat and the tool part do not count
-  expect(chats.searchText("סיכום", 10)[0]).toMatchObject({ chat_id: "chat-0002", role: "user" });
-  expect(chats.searchText("OFF", 1)).toHaveLength(1);
-  expect(chats.searchText("OFF", 10).map((h) => h.created_at)).toEqual([at(2), at(1)]);
-  expect(chats.searchText("a\"b\\c_d", 10)).toEqual([]);
+  expect(chats.searchText("50%", 10, null).map((h) => h.chat_id)).toEqual(["chat-0001"]); // % is literal, the deleted chat and the tool part do not count
+  expect(chats.searchText("סיכום", 10, null)[0]).toMatchObject({ chat_id: "chat-0002", role: "user" });
+  expect(chats.searchText("OFF", 1, null)).toHaveLength(1);
+  expect(chats.searchText("OFF", 10, null).map((h) => h.created_at)).toEqual([at(2), at(1)]);
+  expect(chats.searchText("a\"b\\c_d", 10, null)).toEqual([]);
 });
 
 test("view: the newest branch as text, no deleted chat, cut at maxChars", () => {
@@ -168,13 +168,13 @@ test("view: the newest branch as text, no deleted chat, cut at maxChars", () => 
   const u = chats.add(msg("chat-0001", null, "user", text("question")), at(1));
   chats.add(msg("chat-0001", u.id, "assistant", text("old answer")), at(2));
   const a2 = chats.add(msg("chat-0001", u.id, "assistant", [...text("new answer"), { type: "image", data_url: "data:image/png;base64,AAAA" }]), at(3));
-  const v = chats.view("chat-0001", 1000)!;
+  const v = chats.view("chat-0001", 1000, null)!;
   expect(v.messages.map((m) => m.text)).toEqual(["question", "new answer"]);
   expect(v.truncated).toBe(false);
-  expect(chats.view("chat-0001", 12)).toMatchObject({ truncated: true, messages: [{ text: "question" }, { text: "new answer".slice(0, 4) }] });
+  expect(chats.view("chat-0001", 12, null)).toMatchObject({ truncated: true, messages: [{ text: "question" }, { text: "new answer".slice(0, 4) }] });
   chats.remove("chat-0001", at(4));
-  expect(chats.view("chat-0001", 1000)).toBeUndefined();
-  expect(chats.view("nope", 1000)).toBeUndefined();
+  expect(chats.view("chat-0001", 1000, null)).toBeUndefined();
+  expect(chats.view("nope", 1000, null)).toBeUndefined();
   expect(a2.id).toBeTruthy();
 });
 
@@ -217,9 +217,9 @@ test("view never leaves its chat, even when a parent id points into another chat
   chats.ensure("chat-0002", "cv_2", "m", at(0));
   const other = chats.add(msg("chat-0002", null, "user", text("secret of chat two")), at(1));
   chats.add(msg("chat-0001", other.id, "assistant", text("reply")), at(2)); // the route refuses this; the store alone does not
-  expect(chats.view("chat-0001", 1000)!.messages.map((m) => m.text)).toEqual(["reply"]);
+  expect(chats.view("chat-0001", 1000, null)!.messages.map((m) => m.text)).toEqual(["reply"]);
   for (let i = 0; i < 25; i++) chats.add(msg("chat-0001", null, "user", text(`needle ${i}`)), at(3));
-  expect(chats.searchText("needle", 500)).toHaveLength(20);
+  expect(chats.searchText("needle", 500, null)).toHaveLength(20);
 });
 
 test("schema 13: a chat's space is written on insert only; spaceOf; list carries space_id", () => {

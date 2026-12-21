@@ -304,6 +304,7 @@ export async function chatRoute(deps: DashboardDeps, req: IncomingMessage, res: 
       maxRounds: deps.config.routing.max_tool_rounds ?? 6,
       client: matched.name,
       chatId: b.chat_id,
+      spaceId,
       ask: async (question, options) => {
         const q = deps.store.mask(question);
         const opts = options.map((x) => deps.store.mask(x));

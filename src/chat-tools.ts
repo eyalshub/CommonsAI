@@ -9,7 +9,7 @@ import { fetchUrl, searchWeb, type WebDeps } from "./tools/web/web.ts";
 /** The tools a user may turn on in the app chat (G4): the two web tools and the mounted `/tools` families, one list the loop and the picker share. */
 export type Source = { n: number; url: string; title: string };
 export type ToolOutcome = { ok: boolean; text: string; summary: string; sources?: Source[] };
-export type ToolCtx = { signal: AbortSignal; client: string; chatId: string; nextSource(): number; ask(question: string, options: string[]): Promise<string> };
+export type ToolCtx = { signal: AbortSignal; client: string; chatId: string; spaceId: string | null; nextSource(): number; ask(question: string, options: string[]): Promise<string> };
 export type ChatTool = {
   name: string;
   description: string;
@@ -129,17 +129,17 @@ export function chatTools(deps: ChatToolDeps): ChatTool[] {
   if (chats) {
     out.push({
       name: "search_chats",
-      description: "Search the messages of past chats in this app (Open WebUI chats are not here). Returns chat_id, title, who wrote it and a snippet.",
+      description: "Search the messages of past chats in this app, in this chat's space only (Open WebUI chats are not here). Returns chat_id, title, who wrote it and a snippet.",
       parameters: CHAT_PARAMETERS.search_chats,
       group: "tools",
-      async run(args) {
+      async run(args, ctx) {
         let a;
         try {
           a = parse(CHAT_SCHEMAS.search_chats, args);
         } catch (e) {
           return failure((e as Error).message);
         }
-        const hits = chats.searchText(a.query, a.limit);
+        const hits = chats.searchText(a.query, a.limit, ctx.spaceId);
         return { ok: true, text: hits.length ? JSON.stringify(hits) : "No messages found.", summary: `${hits.length} messages found` };
       },
     });
@@ -148,14 +148,14 @@ export function chatTools(deps: ChatToolDeps): ChatTool[] {
       description: "Read one past chat of this app as text, by chat_id (from search_chats).",
       parameters: CHAT_PARAMETERS.view_chat,
       group: "tools",
-      async run(args) {
+      async run(args, ctx) {
         let a;
         try {
           a = parse(CHAT_SCHEMAS.view_chat, args);
         } catch (e) {
           return failure((e as Error).message);
         }
-        const v = chats.view(a.chat_id, VIEW_CHARS);
+        const v = chats.view(a.chat_id, VIEW_CHARS, ctx.spaceId);
         return v ? { ok: true, text: JSON.stringify(v), summary: cut(`read "${v.title ?? a.chat_id}"`, SUMMARY_MAX) } : failure("chat not found");
       },
     });

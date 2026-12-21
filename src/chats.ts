@@ -88,16 +88,16 @@ export class ChatStore {
     return { chat, messages: rows.map(toMessage), run: this.latestRun(chatId, now, runTimeoutS) };
   }
 
-  /** Messages whose text contains `q` (case-folded), in live chats only, newest first; text parts only, `q` literal. */
-  searchText(q: string, limit: number): { chat_id: string; title: string | null; message_id: string; role: "user" | "assistant"; snippet: string; created_at: string }[] {
+  /** Messages whose text contains `q` (case-folded), in live chats of `spaceId` only (null = chats outside any space), newest first; text parts only, `q` literal. */
+  searchText(q: string, limit: number, spaceId: string | null): { chat_id: string; title: string | null; message_id: string; role: "user" | "assistant"; snippet: string; created_at: string }[] {
     const needle = q.toLowerCase();
     limit = Math.min(Math.max(1, Math.trunc(limit)), 20);
     // the column holds JSON, so look for q as JSON writes it, then check the real text below (a hit inside a tool or image part does not count)
     const like = `%${JSON.stringify(q).slice(1, -1).replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
     const rows = this.db
       .prepare(`select m.id, m.chat_id, c.title, m.role, m.parts_json, m.created_at from chat_messages m join chats c on c.id = m.chat_id
-        where c.deleted_at is null and m.parts_json like ? escape '\\' order by m.created_at desc, m.rowid desc`) // shortcut: scans parts_json; upgrade to FTS past ~10k messages
-      .iterate(like) as Iterable<{ id: string; chat_id: string; title: string | null; role: "user" | "assistant"; parts_json: string; created_at: string }>;
+        where c.deleted_at is null and c.space_id is ? and m.parts_json like ? escape '\\' order by m.created_at desc, m.rowid desc`) // shortcut: scans parts_json; upgrade to FTS past ~10k messages
+      .iterate(spaceId, like) as Iterable<{ id: string; chat_id: string; title: string | null; role: "user" | "assistant"; parts_json: string; created_at: string }>;
     const out: ReturnType<ChatStore["searchText"]> = [];
     for (const r of rows) {
       for (const p of JSON.parse(r.parts_json) as Part[]) {
@@ -114,9 +114,9 @@ export class ChatStore {
     return out;
   }
 
-  /** The newest branch of a live chat as plain text (images and tool parts left out), oldest first, cut to `maxChars` in all; undefined when unknown or deleted. */
-  view(chatId: string, maxChars: number): { title: string | null; messages: { role: string; text: string; created_at: string }[]; truncated: boolean } | undefined {
-    const chat = this.db.prepare("select title from chats where id = ? and deleted_at is null").get(chatId) as { title: string | null } | undefined;
+  /** The newest branch of a live chat of `spaceId` (null = outside any space) as plain text (images and tool parts left out), oldest first, cut to `maxChars` in all; undefined when unknown, deleted or in another space. */
+  view(chatId: string, maxChars: number, spaceId: string | null): { title: string | null; messages: { role: string; text: string; created_at: string }[]; truncated: boolean } | undefined {
+    const chat = this.db.prepare("select title from chats where id = ? and deleted_at is null and space_id is ?").get(chatId, spaceId) as { title: string | null } | undefined;
     if (!chat) return undefined;
     const leaf = this.db.prepare("select id from chat_messages where chat_id = ? order by created_at desc, rowid desc limit 1").get(chatId) as { id: string } | undefined;
     const messages: { role: string; text: string; created_at: string }[] = [];

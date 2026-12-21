@@ -29,7 +29,7 @@ const WEB = { enabled: true, searxng_url: "http://127.0.0.1:1", extract_url: "ht
 const config = (web: Partial<typeof WEB> = {}) => ({ tools: { web: { ...WEB, ...web } } }) as unknown as Config;
 const ctx = (): ToolCtx => {
   let n = 0;
-  return { signal: new AbortController().signal, client: "app", chatId: "c1", ask: async () => "yes", nextSource: () => ++n };
+  return { signal: new AbortController().signal, client: "app", chatId: "c1", spaceId: null, ask: async () => "yes", nextSource: () => ++n };
 };
 const PUBLIC = async () => ["93.184.216.34"]; // a DNS answer for tests: no lookup leaves the machine
 
@@ -134,6 +134,26 @@ test("search_chats and view_chat exist only with a chat store, run read-only, an
   expect(await view.run({ chat_id: "missing" }, ctx())).toMatchObject({ ok: false, text: "Error: chat not found" });
   store.remove("chat-0001", "2026-12-14T10:01:00.000Z");
   expect(await view.run({ chat_id: "chat-0001" }, ctx())).toMatchObject({ ok: false });
+});
+
+test("search_chats and view_chat stay inside the calling chat's space (General sees only General)", async () => {
+  const { openDb } = await import("../src/db.ts");
+  const { ChatStore } = await import("../src/chats.ts");
+  const store = new ChatStore(openDb(":memory:"), (t) => ({ text: t, count: 0 }));
+  const at = "2026-12-21T10:00:00.000Z";
+  for (const [id, space] of [["chat-g", null], ["chat-a", "alpha"], ["chat-b", "beta"]] as const) {
+    store.ensure(id, "cv_" + id, "m", at, space);
+    store.add({ chat_id: id, parent_id: null, role: "user", parts: [{ type: "text", text: "pasta secret " + id }], request_id: null, model: null, status: "done" }, at);
+  }
+  const tools = chatTools({ config: config(), chats: store });
+  const search = tools.find((t) => t.name === "search_chats")!;
+  const view = tools.find((t) => t.name === "view_chat")!;
+  const ids = async (spaceId: string | null) => (JSON.parse((await search.run({ query: "pasta" }, { ...ctx(), spaceId })).text) as { chat_id: string }[]).map((h) => h.chat_id);
+  expect(await ids("alpha")).toEqual(["chat-a"]);
+  expect(await ids(null)).toEqual(["chat-g"]);
+  expect(await view.run({ chat_id: "chat-b" }, { ...ctx(), spaceId: "alpha" })).toMatchObject({ ok: false, text: "Error: chat not found" });
+  expect((await view.run({ chat_id: "chat-a" }, { ...ctx(), spaceId: "alpha" })).ok).toBe(true);
+  expect(await view.run({ chat_id: "chat-a" }, { ...ctx(), spaceId: null })).toMatchObject({ ok: false });
 });
 
 // --- ask_user (parallel-plan 1, Task 4) ---
