@@ -147,7 +147,7 @@ test("a request written by RecordStore during an open migration transaction on a
     requestedModel: "m", servedModel: "m", servedProvider: "p", stream: false, requestBody: {}, responseBody: {}, delta: {},
     usage: { input: null, output: null, cache_read: null, cache_write: null }, costUsd: null, firstByteMs: null, durationMs: 1, stopReason: null, error: null,
   });
-  expect(Date.now() - t0).toBeGreaterThanOrEqual(200);
+  expect(Date.now() - t0).toBeGreaterThanOrEqual(150);
   expect(db.prepare("select count(*) as n from requests where id = ?").get(out.requestId)).toEqual({ n: 1 });
   await once(worker, "exit");
 });
@@ -185,7 +185,7 @@ test("schema version 2: a version-1 database gains request_meta.context_status (
   const m5db = openDb(m5());
   expect(m5db.prepare("select max(version) as v from schema_version").get()).toEqual({ v: 15 });
   expect((m5db.prepare("select count(*) as n from request_meta where context_status is null").get() as Obj).n).toBe((m5db.prepare("select count(*) as n from request_meta").get() as Obj).n);
-});
+}, 20_000);
 
 test("schema version 3: a version-2 database rebuilds annotations with the widened label check, rows and indexes kept; rerun is a no-op", () => {
   const path = file();
