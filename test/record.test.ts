@@ -285,6 +285,17 @@ test("Wave 0: meta.switchReason is written to request_meta.switch_reason only be
   expect([get(a.requestId), get(b.requestId), get(c.requestId)]).toEqual(["vision", null, null]);
 });
 
+test("Outbound hardening: meta.outboundMasked, pii, toolResultSecrets and piiSkipped are written to request_meta; absent or off is NULL, kinds and counts only", () => {
+  const { db, store } = setup();
+  const a = store.write(record({ meta: { providerKind: "anthropic", outboundMasked: 2, pii: { il_id: 1, email: 2 }, toolResultSecrets: 3, piiSkipped: false } }));
+  const b = store.write(record({ meta: { providerKind: "anthropic", outboundMasked: 0, pii: null, toolResultSecrets: 0, piiSkipped: true } }));
+  const c = store.write(record());
+  const get = (id: string) => db.prepare("select outbound_masked, pii_json, tool_result_secrets, pii_skipped from request_meta where request_id = ?").get(id);
+  expect({ ...(get(a.requestId) as object) }).toEqual({ outbound_masked: 2, pii_json: '{"il_id":1,"email":2}', tool_result_secrets: 3, pii_skipped: 0 });
+  expect({ ...(get(b.requestId) as object) }).toEqual({ outbound_masked: 0, pii_json: null, tool_result_secrets: 0, pii_skipped: 1 });
+  expect({ ...(get(c.requestId) as object) }).toEqual({ outbound_masked: null, pii_json: null, tool_result_secrets: null, pii_skipped: null });
+});
+
 test("schema 12: a schema-11 db gains request_meta.switch_reason (old rows NULL) and request_gaps: previous end (at + duration_ms) to this at, per conversation by seq", () => {
   const path = join(mkdtempSync(join(tmpdir(), "commons-v12-")), "commons.db");
   const v11 = new DatabaseSync(path);
@@ -296,7 +307,7 @@ test("schema 12: a schema-11 db gains request_meta.switch_reason (old rows NULL)
     insert into request_meta(request_id, run_id, ok, provider_kind) values ('r1', 'legacy', 1, 'anthropic');`);
   v11.close();
   const db = openDb(path);
-  expect(db.prepare("select max(version) as v from schema_version").get()).toEqual({ v: 14 });
+  expect(db.prepare("select max(version) as v from schema_version").get()).toEqual({ v: 15 });
   expect(columns(db, "request_meta")).toContain("switch_reason");
   expect(db.prepare("select switch_reason from request_meta where request_id = 'r1'").get()).toEqual({ switch_reason: null });
   expect(db.prepare("select request_id, gap_ms, cache_read from request_gaps order by seq").all()).toEqual([
@@ -351,10 +362,10 @@ test("schema 4: fresh database has the new columns (schema_version now 13); reop
   const db = openDb(path);
   expect(columns(db, "request_meta")).toEqual(expect.arrayContaining(["tools_offered", "tools_bytes", "system_bytes", "tools_names"]));
   expect(columns(db, "tool_calls")).toEqual(expect.arrayContaining(["result_chars", "result_error"]));
-  expect(db.prepare("select max(version) as v from schema_version").get()).toEqual({ v: 14 });
+  expect(db.prepare("select max(version) as v from schema_version").get()).toEqual({ v: 15 });
   db.close();
   const again = openDb(path);
-  expect(again.prepare("select count(*) as n from schema_version").get()).toEqual({ n: 14 });
+  expect(again.prepare("select count(*) as n from schema_version").get()).toEqual({ n: 15 });
   again.close();
 });
 
@@ -365,7 +376,7 @@ test("schema 5: a database at schema 4 gains route_decisions, rows kept; a fresh
   v4.exec("insert into conversations(id, conversation_key, client, first_at, last_at) values ('cv1', 'k', 'other', '2026-11-01T00:00:00Z', '2026-11-01T00:00:00Z')");
   v4.close();
   const db = openDb(path);
-  expect(db.prepare("select max(version) as v from schema_version").get()).toEqual({ v: 14 });
+  expect(db.prepare("select max(version) as v from schema_version").get()).toEqual({ v: 15 });
   expect(columns(db, "route_decisions")).toEqual(["id", "conversation_id", "at", "tier", "model", "decided_by", "reason", "confidence", "classifier_request_id", "family", "score", "rung", "pool", "pick", "classifier_model", "classifier_prompt", "judgment_id", "provisional", "weighting", "borrowed"]); // + routing ladder schema 6, + Jev router schema 8
   expect(db.prepare("select count(*) as n from conversations").get()).toEqual({ n: 1 });
   db.close();
@@ -454,7 +465,7 @@ test("migration 7 adds turn_key and user_index", () => {
   v6.exec("insert into turns(id, conversation_id, idx, started_seq, prompt_text, status) values ('tn1', 'cv1', 1, 1, 'hi', 'open')");
   v6.close();
   const db = openDb(path);
-  expect(db.prepare("select max(version) as v from schema_version").get()).toEqual({ v: 14 });
+  expect(db.prepare("select max(version) as v from schema_version").get()).toEqual({ v: 15 });
   expect(columns(db, "turns")).toEqual(expect.arrayContaining(["turn_key", "user_index"]));
   expect(db.prepare("select id, turn_key, user_index from turns").all()).toEqual([{ id: "tn1", turn_key: null, user_index: null }]);
   db.close();
@@ -487,7 +498,7 @@ test("schema 14: a schema-13 db keeps its memories (ids, rowids, FTS hits) and a
   v13.exec("insert into memory_audit_meta(audit_id, source) values ('a1', 'cli'), ('a2', 'reflection'), ('a3', 'dashboard')");
   v13.close();
   const db = openDb(path);
-  expect(db.prepare("select max(version) as v from schema_version").get()).toEqual({ v: 14 });
+  expect(db.prepare("select max(version) as v from schema_version").get()).toEqual({ v: 15 });
   expect(db.prepare("select id, rowid from memories order by id").all()).toEqual(rowids);
   expect(db.prepare("select id, superseded_by, quote, reject_reason from memories order by id").all()).toEqual([
     { id: "m_b", superseded_by: null, quote: null, reject_reason: null }, { id: "m_c", superseded_by: "m_b", quote: null, reject_reason: null }, { id: "m_d", superseded_by: null, quote: null, reject_reason: null },
@@ -511,12 +522,12 @@ test("migrateTo leaves foreign_keys on: after a migration, a migration that thro
   const fk = (db: DatabaseSync) => (db.prepare("pragma foreign_keys").get() as { foreign_keys: number }).foreign_keys;
   const dir = mkdtempSync(join(tmpdir(), "commons-fk-"));
   const ok = new DatabaseSync(join(dir, "ok.db"));
-  migrateTo(ok, 14);
+  migrateTo(ok, 15);
   expect(fk(ok)).toBe(1);
   const bad = new DatabaseSync(join(dir, "bad.db"));
   migrateTo(bad, 13);
   bad.exec("alter table reflection_runs add column rejected integer"); // migration 14 adds it again and throws at its last statement
-  expect(() => migrateTo(bad, 14)).toThrow(/duplicate column/);
+  expect(() => migrateTo(bad, 15)).toThrow(/duplicate column/);
   expect(fk(bad)).toBe(1);
   expect(bad.prepare("select max(version) as v from schema_version").get()).toEqual({ v: 13 }); // rolled back whole
   const path = join(dir, "busy.db");
@@ -524,7 +535,7 @@ test("migrateTo leaves foreign_keys on: after a migration, a migration that thro
   migrateTo(first, 13);
   first.exec("begin immediate"); // holds the write lock
   const second = new DatabaseSync(path);
-  expect(() => migrateTo(second, 14)).toThrow(/locked|busy/i);
+  expect(() => migrateTo(second, 15)).toThrow(/locked|busy/i);
   expect(fk(second)).toBe(1);
   first.exec("rollback");
 });

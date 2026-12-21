@@ -19,7 +19,7 @@ const msg = (chatId: string, parentId: string | null, role: "user" | "assistant"
 
 test("migrations 9 to 11 create chats, chat_messages, chat_runs and chat_tasks", () => {
   const { db } = store();
-  expect(db.prepare("select max(version) as v from schema_version").get()).toEqual({ v: 14 });
+  expect(db.prepare("select max(version) as v from schema_version").get()).toEqual({ v: 15 });
   const names = (db.prepare("select name from sqlite_master where type = 'table' and name like 'chat%'").all() as { name: string }[]).map((r) => r.name).sort();
   expect(names).toEqual(["chat_messages", "chat_runs", "chat_tasks", "chats"]);
 });
@@ -182,11 +182,11 @@ test("a file at schema 10 migrates to 14 and keeps its chats", () => {
   const dir = mkdtempSync(join(tmpdir(), "commons-mig-"));
   const file = join(dir, "c.db");
   const old = openDb(file);
-  old.exec("drop view request_gaps; alter table request_meta drop column switch_reason; drop table chat_tasks; alter table reflection_runs drop column rejected; alter table chats drop column space_id; drop table space_tool_grants; delete from schema_version where version >= 11");
+  old.exec("drop view request_gaps; alter table request_meta drop column switch_reason; alter table request_meta drop column outbound_masked; alter table request_meta drop column pii_json; alter table request_meta drop column tool_result_secrets; alter table request_meta drop column pii_skipped; drop table chat_tasks; alter table reflection_runs drop column rejected; alter table chats drop column space_id; drop table space_tool_grants; delete from schema_version where version >= 11");
   old.prepare("insert into chats(id, conversation_id, created_at, updated_at, last_model) values (?, ?, ?, ?, ?)").run("chat-0001", "cv_1", at(0), at(0), "m"); // a pre-13 row: no space_id column
   old.close();
   const db = openDb(file);
-  expect(db.prepare("select max(version) as v from schema_version").get()).toEqual({ v: 14 });
+  expect(db.prepare("select max(version) as v from schema_version").get()).toEqual({ v: 15 });
   expect(new ChatStore(db, (t) => redactCount(t)).open("chat-0001")).toBeTruthy();
   expect(db.prepare("select count(*) as n from chat_tasks").get()).toEqual({ n: 0 });
 });
@@ -241,7 +241,7 @@ test("schema 13: a schema-12 db gains chats.space_id and space_tool_grants", () 
   v12.exec("insert into chats(id, conversation_id, created_at, updated_at) values ('old', 'cv', 't', 't')");
   v12.close();
   const db = openDb(path);
-  expect(db.prepare("select max(version) as v from schema_version").get()).toEqual({ v: 14 });
+  expect(db.prepare("select max(version) as v from schema_version").get()).toEqual({ v: 15 });
   expect(db.prepare("select space_id from chats where id = 'old'").get()).toEqual({ space_id: null });
   expect(db.prepare("select name from sqlite_master where name = 'space_tool_grants'").get()).toEqual({ name: "space_tool_grants" });
 });

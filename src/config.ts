@@ -99,7 +99,10 @@ export type Config = {
   spend?: SpendConfig; // M10.5: always set by loadConfig; optional so a hand-built config (tests) has no limit
   measure: MeasureConfig; // M10.6 §3.3
   guardrails?: GuardrailsConfig; // always set by loadConfig; optional so a hand-built config (tests) is off
+  outbound?: OutboundConfig; // Outbound hardening Stage A: always set by loadConfig; optional so a hand-built config (tests) is off
 };
+/** What leaves for a provider (spec 2026-12-21-outbound-hardening-stage-a §3): secrets in user text masked, personal data only counted. */
+export type OutboundConfig = { mask_secrets: boolean; pii_detect: boolean; pii_max_scan_chars: number };
 /** Classifier defaults, shared by the schema and classify() for hand-built configs. Timeout: live 2026-11-17, deepseek-v4-flash via OpenRouter, short calls p50 2.3 s, p90 4.9 s. */
 export const CLASSIFIER_DEFAULTS = {
   timeout_ms: 6000,
@@ -489,6 +492,13 @@ const schema = z
         data_dir: z.string().min(1).default("~/.commons/guardrails"),
       })
       .default({}),
+    outbound: z
+      .object({
+        mask_secrets: z.boolean().default(true),
+        pii_detect: z.boolean().default(true),
+        pii_max_scan_chars: z.number().int().positive().default(100000),
+      })
+      .default({}),
   })
   .superRefine((c, ctx) => {
     const bad = (path: (string | number)[], name: string) =>
@@ -851,5 +861,10 @@ guardrails:
   max_output_tokens: 300
   concurrency: 2
   data_dir: ~/.commons/guardrails
+
+outbound:
+  mask_secrets: true        # secret shapes (keys, tokens, JWT, Cookie ...) in the person's own text are masked before a provider gets it; tool results are never touched
+  pii_detect: true          # count personal data (Israeli ID with a keyword, phone, email, card, IBAN) in new text; nothing is changed or stored, only kinds and counts
+  pii_max_scan_chars: 100000  # a body with more new text than this is not scanned
 `;
 }

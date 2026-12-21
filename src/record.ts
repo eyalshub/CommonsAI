@@ -37,6 +37,11 @@ export type RequestMeta = {
   uiMemory?: boolean;
   reflectionRunId?: string | null;
   switchReason?: SwitchReason | null; // written only when the record's switchedFrom is set
+  // Outbound hardening Stage A: what the outbound sensors saw on this request; absent = sensor off, the columns stay NULL. `pii` is kinds and counts only.
+  outboundMasked?: number | null;
+  pii?: Record<string, number> | null;
+  toolResultSecrets?: number | null;
+  piiSkipped?: boolean | null;
   shape?: RequestShape | null; // M10.6 §3.1: the client body's tools and system sizes; absent or null = the columns stay NULL
 };
 export type RequestRecord = {
@@ -116,8 +121,8 @@ const INSERT_REQUEST = `insert into requests(id, conversation_id, seq, at, endpo
   values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`;
 const INSERT_META = `insert into request_meta(request_id, run_id, ok, profile, identity_source, route_source, provider_kind, translated, parse_fault,
   dropped_fields, lost_race, commons_ms, identity_ms, route_ms, context_ms, embed_ms, redactions, ui_memory, reflection_run_id, context_status,
-  tools_offered, tools_bytes, system_bytes, tools_names, switch_reason)
-  values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`;
+  tools_offered, tools_bytes, system_bytes, tools_names, switch_reason, outbound_masked, pii_json, tool_result_secrets, pii_skipped)
+  values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`;
 // the names in effect for a conversation: the latest written ones (NULL rows mean "same as before")
 const PREVIOUS_NAMES = `select m.tools_names from requests r join request_meta m on m.request_id = r.id
   where r.conversation_id = ? and r.seq < ? and m.tools_names is not null order by r.seq desc limit 1`;
@@ -228,6 +233,7 @@ export class RecordStore {
         m?.lostRace ? 1 : 0, m?.commonsMs ?? null, m?.identityMs ?? null, m?.routeMs ?? null, m?.contextMs ?? null, m?.embedMs ?? null,
         redactions, m?.uiMemory ? 1 : 0, m?.reflectionRunId ?? null, (rec.delta as { context?: { status?: string } } | null)?.context?.status ?? null,
         ...shape, rec.switchedFrom ? m?.switchReason ?? null : null,
+        m?.outboundMasked ?? null, m?.pii ? JSON.stringify(m.pii) : null, m?.toolResultSecrets ?? null, m?.piiSkipped == null ? null : m.piiSkipped ? 1 : 0,
       );
       // the client's first row wins; an own call (a request-path embedding written first) knows neither project source nor profile
       if (rec.origin === "client")

@@ -133,3 +133,8 @@ guardrails:
   max_output_tokens: 300
   concurrency: 2
   data_dir: ~/.commons/guardrails
+
+outbound:
+  mask_secrets: true        # secret shapes (keys, tokens, JWT, Cookie ...) in the person's own text are masked before a provider gets it; tool results are never touched
+  pii_detect: true          # count personal data (Israeli ID with a keyword, phone, email, card, IBAN) in new text; nothing is changed or stored, only kinds and counts
+  pii_max_scan_chars: 100000  # a body with more new text than this is not scanned

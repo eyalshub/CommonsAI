@@ -65,7 +65,7 @@ create table if not exists memory_saves(
   primary key (source_conversation_id, idempotency_key));
 `;
 
-export const SCHEMA_VERSION = 14; // 14 = memories: rejected state, kinds identity/project/constraint, quote, reject_reason; memory_audit_meta source direct; reflection_runs.rejected; 13 = chats.space_id + space_tool_grants (Agent Spaces); 12 = request_meta.switch_reason + the request_gaps view; 8 = Jev router; 9 = Commons App chat store; 10 = chat_runs, the @read run record; 11 = chat_tasks (Guardrails' tables were cut 2026-12-13 and take the next free number if they return; user 2026-12-14)
+export const SCHEMA_VERSION = 15; // 15 = request_meta.outbound_masked, pii_json, tool_result_secrets, pii_skipped (Outbound hardening Stage A); 14 = memories: rejected state, kinds identity/project/constraint, quote, reject_reason; memory_audit_meta source direct; reflection_runs.rejected; 13 = chats.space_id + space_tool_grants (Agent Spaces); 12 = request_meta.switch_reason + the request_gaps view; 8 = Jev router; 9 = Commons App chat store; 10 = chat_runs, the @read run record; 11 = chat_tasks (Guardrails' tables were cut 2026-12-13 and take the next free number if they return; user 2026-12-14)
 
 // M6 spec §9.1, exactly as written there; the legacy run owns every row written before M6 (runs.ts LEGACY_RUN)
 const MIGRATION_1 = `
@@ -360,7 +360,15 @@ alter table memory_audit_meta_v14 rename to memory_audit_meta;
 alter table reflection_runs add column rejected integer not null default 0;
 `;
 
-const MIGRATIONS = [MIGRATION_1, MIGRATION_2, MIGRATION_3, MIGRATION_4, MIGRATION_5, MIGRATION_6, MIGRATION_7, MIGRATION_JEV, MIGRATION_CHATS, MIGRATION_RUNS, MIGRATION_TASKS, MIGRATION_SWITCH, MIGRATION_SPACES, MIGRATION_ADMISSION];
+/** Outbound hardening Stage A: what the outbound sensors saw on one request (NULL on older rows and when the sensor is off). pii_json = kinds and counts only, never a value. */
+const MIGRATION_OUTBOUND = `
+alter table request_meta add column outbound_masked integer;
+alter table request_meta add column pii_json text;
+alter table request_meta add column tool_result_secrets integer;
+alter table request_meta add column pii_skipped integer;
+`;
+
+const MIGRATIONS = [MIGRATION_1, MIGRATION_2, MIGRATION_3, MIGRATION_4, MIGRATION_5, MIGRATION_6, MIGRATION_7, MIGRATION_JEV, MIGRATION_CHATS, MIGRATION_RUNS, MIGRATION_TASKS, MIGRATION_SWITCH, MIGRATION_SPACES, MIGRATION_ADMISSION, MIGRATION_OUTBOUND];
 
 /**
  * The base schema and the migrations up to `version`, each once: the version is re-read under the write lock, so a second process opening the file skips it.

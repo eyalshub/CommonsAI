@@ -428,3 +428,11 @@ test("setupNeeded: true with no key anywhere (the default keyless Ollama line do
   writeFileSync(path, defaultConfigText(env));
   expect(setupNeeded(loadConfig(path, env))).toBe(false);
 });
+
+test("outbound: a config without the block loads with the defaults; a block overrides; a bad size is refused", () => {
+  const want = { mask_secrets: true, pii_detect: true, pii_max_scan_chars: 100000 };
+  expect(loadConfig(write(base), { A: "k" }).outbound).toEqual(want);
+  expect(loadConfig(write(base + "outbound: {}\n"), { A: "k" }).outbound).toEqual(want);
+  expect(loadConfig(write(base + "outbound: { mask_secrets: false, pii_max_scan_chars: 500 }\n"), { A: "k" }).outbound).toEqual({ mask_secrets: false, pii_detect: true, pii_max_scan_chars: 500 });
+  for (const v of [0, -1]) expect(() => loadConfig(write(base + `outbound: { pii_max_scan_chars: ${v} }\n`), { A: "k" })).toThrow(/^outbound\.pii_max_scan_chars: /);
+});
