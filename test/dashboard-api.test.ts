@@ -32,8 +32,8 @@ afterEach(async () => {
 });
 
 /** Commons on a seeded database (or a replay), with a dashboard session; `api(path)` answers { status, headers, body }. */
-async function start(opts: { seeded?: boolean; memory?: MemoryInput[] } = {}) {
-  const db = openDb(":memory:");
+async function start(opts: { seeded?: boolean; memory?: MemoryInput[]; file?: string } = {}) {
+  const db = openDb(opts.file ?? ":memory:");
   if (opts.seeded !== false) seed(db, SMALL);
   const c = await startCommons(fixture, { db, uiDir: mkdtempSync(join(tmpdir(), "commons-ui-")), ...(opts.memory ? { memory: { enabled: true, seed: opts.memory } } : {}) });
   open.push(c);
@@ -719,4 +719,13 @@ test("GET /spaces/proposal/:pid returns a stored new-space proposal, 404 when un
   const pid = newSpaceProposals.add({ id: "fresh", files: { spaceYaml: "y", agents: [{ name: "lead", content: "a" }] }, check });
   expect((await c.api(`/spaces/proposal/${pid}`)).body).toEqual({ id: "fresh", files: { space_yaml: "y", agents: [{ name: "lead", content: "a" }], skills: [] }, check });
   expect((await c.api("/spaces/proposal/prop_nope")).status).toBe(404);
+});
+
+test("proposal routes answer from the main thread's stores when a reader is running (file db)", async () => {
+  const c = await start({ file: join(mkdtempSync(join(tmpdir(), "commons-prop-")), "commons.db") }); // a file db gets a reader worker, as serve does
+  const check = { ok: true, errors: [], warnings: [], requestedTools: { space: [], byAgent: {} } };
+  const nid = newSpaceProposals.add({ id: "fresh", files: { spaceYaml: "y", agents: [{ name: "lead", content: "a" }] }, check });
+  const pid = proposals.add({ spaceId: "cook", path: "space.yaml", text: "t", expect: null, check });
+  expect((await c.api(`/spaces/proposal/${nid}`)).body.id).toBe("fresh");
+  expect((await c.api(`/spaces/cook/proposal/${pid}`)).body.text).toBe("t");
 });

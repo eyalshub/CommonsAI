@@ -403,17 +403,18 @@ export class NewSpaceCard extends Component {
 }
 
 /** The calls of a reply: one summary line and a card per call (arguments, result summary, sources); all text children, source links http(s) only. @param {import("../lib/chat/reducer.js").ToolCall[]} calls */
-function toolCards(calls) {
+export function toolCards(calls) {
   if (!calls.length) return null;
   return html`<div class="tool-cards">
     <p class="muted tool-sum">${toolSummary(calls)}</p>
-    ${calls.map((c) => html`<details key=${c.id} class=${`tool-card${c.status === "error" ? " tool-error" : ""}`}>
+    ${calls.map((c) => html`<div key=${c.id}><details class=${`tool-card${c.status === "error" ? " tool-error" : ""}`}>
       <summary dir="ltr">${c.status === "running" ? t("chat.tool.running", { name: c.name }) : c.status === "error" ? t("chat.tool.failed", { name: c.name }) : c.name === "load_skill" ? t("chat.tool.skill", { name: String(c.summary ?? "").replace(/^skill /, "") }) : c.name}${c.summary && c.status !== "running" && c.name !== "load_skill" ? html` · <span dir="auto">${c.summary}</span>` : null}</summary>
       ${c.args ? html`<p class="muted">${t("chat.tool.args")}</p><pre dir="ltr"><code>${c.args}</code></pre>` : null}
-      ${c.name === "propose_space_change" && c.status === "ok" && thread.spaceId && proposalIdOf(c.summary) ? html`<${ProposalCard} spaceId=${thread.spaceId} pid=${/** @type {string} */ (proposalIdOf(c.summary))} />` : null}
-      ${c.name === "propose_new_space" && c.status === "ok" && newSpaceIdOf(c.summary) ? html`<${NewSpaceCard} pid=${/** @type {string} */ (newSpaceIdOf(c.summary))} />` : null}
       ${c.sources?.length ? html`<p class="muted">${t("chat.tool.sources")}</p><ol class="tool-sources">${c.sources.map((s) => html`<li key=${s.n} value=${s.n}>${httpHref(s.url) ? html`<a href=${httpHref(s.url)} target="_blank" rel="noopener noreferrer" dir="auto">${s.title}</a>` : html`<span dir="auto">${s.title}</span>`}</li>`)}</ol>` : null}
-    </details>`)}
+    </details>
+    ${c.name === "propose_space_change" && c.status === "ok" && thread.spaceId && proposalIdOf(c.summary) ? html`<${ProposalCard} spaceId=${thread.spaceId} pid=${/** @type {string} */ (proposalIdOf(c.summary))} />` : null}
+      ${c.name === "propose_new_space" && c.status === "ok" && newSpaceIdOf(c.summary) ? html`<${NewSpaceCard} pid=${/** @type {string} */ (newSpaceIdOf(c.summary))} />` : null}
+    </div>`)}
   </div>`;
 }
 

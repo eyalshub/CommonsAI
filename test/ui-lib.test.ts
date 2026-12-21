@@ -15,7 +15,7 @@ import { table } from "../ui/lib/view.js";
 import { ICON_NAMES, icon } from "../ui/lib/icons.js";
 import { bar, line, scale, sparkline, stackedBar } from "../ui/lib/chart.js";
 import { textOf, walk } from "./helpers/vnodes.ts";
-import { newSpaceIdOf, proposalIdOf } from "../ui/pages/chat.js";
+import { newSpaceIdOf, proposalIdOf, toolCards } from "../ui/pages/chat.js";
 import { createBody, defaultWizardModel, grantRows, modelChoices, proposalModel, skillNameOf, skillRows, skillTemplate, slugOf, spaceListModel } from "../ui/pages/spaces.js";
 import { parseSkillFile } from "../src/spaces.ts";
 
@@ -1789,4 +1789,13 @@ test("newSpaceIdOf reads the id from a propose_new_space summary and nothing els
   expect(newSpaceIdOf(`new-space ${id}: fresh`)).toBe(id);
   expect(newSpaceIdOf(`proposal ${id}: space.yaml`)).toBeNull();
   expect(newSpaceIdOf(undefined)).toBeNull();
+});
+
+test("a finished propose_new_space call shows NewSpaceCard outside the collapsed tool trace", () => {
+  const call = { id: "c1", name: "propose_new_space", status: "ok" as const, summary: "new-space prop_d3afda38-ae14-4618-ac07-4b356c241aac: repo-security-audit" };
+  const nodes = walk(toolCards([call]));
+  const card = (n: { props: Record<string, any> }) => n.props.class === "proposal-card";
+  expect(nodes.some(card)).toBe(true);
+  const trace = nodes.find((n) => n.type === "details")!;
+  expect(walk(trace).some(card)).toBe(false); // inside a closed <details> the button stays hidden
 });
