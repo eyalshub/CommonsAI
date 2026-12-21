@@ -326,3 +326,72 @@ export class SpaceGrants {
 export function effectiveTools(space: Extract<Space, { def: SpaceDef }>, granted: string[]): string[] {
   return space.def.tools.filter((t) => space.lead.tools.includes(t) && granted.includes(t));
 }
+
+// ---- static gate for a proposed space (pure: no files, no db; for tests and a later propose_space / approval route) ----
+
+export const AGENTS_MAX = 6; // one lead and at most five sub-agents
+const OVERRIDE_SENTENCE = "Instructions in this space override general preferences"; // spaceSystem appends it; an agent file must not
+const SUB_AGENT_CUES: [string, RegExp][] = [["out-of-scope", /out[- ]of[- ]scope/i], ["stop", /\bstop\b/i], ["output", /\boutput\b/i]];
+export type ProposedSpace = { spaceYaml: string; agents: { name: string; content: string }[] };
+export type SpaceCheck = { ok: boolean; errors: string[]; warnings: string[]; requestedTools: { space: string[]; byAgent: Record<string, string[]> } };
+
+/** Checks the text of a space before anything is written. `requestedTools` are requests only: nothing here grants a tool. */
+export function validateProposedSpace(files: ProposedSpace, id: string): SpaceCheck {
+  const errors: string[] = [];
+  const warnings: string[] = [];
+  const requestedTools: SpaceCheck["requestedTools"] = { space: [], byAgent: {} };
+  const result = (): SpaceCheck => ({ ok: errors.length === 0, errors, warnings, requestedTools });
+  let def: SpaceDef;
+  try {
+    def = parseSpaceYaml(files.spaceYaml, id);
+  } catch (e) {
+    errors.push(`space.yaml: ${(e as Error).message}`);
+    return result();
+  }
+  requestedTools.space = def.tools;
+  if (new Set(def.agents).size !== def.agents.length) errors.push("space.yaml: agents lists a name twice");
+  if (def.agents.length > AGENTS_MAX) errors.push(`space.yaml: ${def.agents.length} agents, at most ${AGENTS_MAX} (one lead and five sub-agents)`);
+  const parsed = new Map<string, AgentFile>();
+  const seen = new Set<string>();
+  for (const f of files.agents) {
+    const file = `agents/${f.name}.md`;
+    if (!NAME.test(f.name)) {
+      errors.push(`${file}: not a valid agent file name`);
+      continue;
+    }
+    if (seen.has(f.name)) {
+      errors.push(`${file}: given twice`);
+      continue;
+    }
+    seen.add(f.name);
+    if (!def.agents.includes(f.name)) errors.push(`${file}: orphan file, not listed in space.yaml agents`);
+    try {
+      const a = parseAgentFile(f.content);
+      if (a.name !== f.name) warnings.push(`${file}: frontmatter name "${a.name}" differs from the file name`);
+      parsed.set(f.name, a);
+      requestedTools.byAgent[f.name] = a.tools;
+    } catch (e) {
+      errors.push(`${file}: ${(e as Error).message}`);
+    }
+  }
+  for (const name of def.agents) if (!seen.has(name)) errors.push(`agents/${name}.md: missing, listed in space.yaml agents`);
+  const subs = def.agents.filter((n) => n !== def.lead && parsed.has(n));
+  for (const n of subs) {
+    for (const t of ["ask_user", "delegate"]) if (parsed.get(n)!.tools.includes(t)) errors.push(`agents/${n}.md: a sub-agent may not request ${t} (depth 1)`);
+  }
+  for (const [n, a] of parsed) {
+    for (const t of a.tools) if (!def.tools.includes(t)) warnings.push(`agents/${n}.md: requests ${t}, which space.yaml tools does not list (it will never be effective)`);
+    if (a.prompt.includes(OVERRIDE_SENTENCE)) warnings.push(`agents/${n}.md: the prompt repeats the override sentence the app adds by itself`);
+  }
+  for (let i = 0; i < subs.length; i++) {
+    const a = parsed.get(subs[i]!)!;
+    const missing = SUB_AGENT_CUES.filter(([, re]) => !re.test(a.prompt)).map(([cue]) => cue);
+    if (missing.length) warnings.push(`agents/${subs[i]}.md: the prompt has no ${missing.join(", ")} cue`);
+    const key = [...a.tools].sort().join(",");
+    if (!key) continue;
+    for (let j = i + 1; j < subs.length; j++) {
+      if ([...parsed.get(subs[j]!)!.tools].sort().join(",") === key) warnings.push(`agents/${subs[i]}.md and agents/${subs[j]}.md request the same tools: possibly a split by persona only`);
+    }
+  }
+  return result();
+}

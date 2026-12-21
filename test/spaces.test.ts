@@ -1,6 +1,5 @@
 import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { afterEach, expect, test } from "vitest";
 import { deleteSkill, isSpaceProject, listSkills, listSpaces, loadSpace, parseAgentFile, parseSkillFile, parseSpaceYaml, readSkill, spaceProject } from "../src/spaces.ts";
 
@@ -239,4 +238,80 @@ test("deleteSkill moves the folder to .trash", () => {
   expect(readdirSync(join(root, "cook", ".trash"))[0]).toMatch(/-good$/);
   expect(() => deleteSkill(root, "cook", "good")).toThrow(expect.objectContaining({ status: 404 }));
   expect(readFileSync(join(root, "cook", ".trash", readdirSync(join(root, "cook", ".trash"))[0], "SKILL.md"), "utf8")).toContain("name: good");
+});
+
+// ---- space-architect template and validateProposedSpace ----
+import { join } from "node:path";
+import { validateProposedSpace, type ProposedSpace } from "../src/spaces.ts";
+
+const templateFiles = (id: string): ProposedSpace => {
+  const dir = join(LIBRARY, "templates", id);
+  return {
+    spaceYaml: readFileSync(join(dir, "space.yaml"), "utf8"),
+    agents: readdirSync(join(dir, "agents")).map((f) => ({ name: f.replace(/\.md$/, ""), content: readFileSync(join(dir, "agents", f), "utf8") })),
+  };
+};
+const subAgent = (name: string, tools: string[]) => ({
+  name,
+  content: `---\nname: ${name}\ndescription: d\ntools: [${tools.join(", ")}]\n---\nPurpose. Out-of-scope: writes. Stop when done. Output: the contract.\n`,
+});
+const yamlWith = (agents: string[], tools: string[]) =>
+  `id: t\nname: T\nlead: lead\nagents: [${agents.join(", ")}]\ntools: [${tools.join(", ")}]\n`;
+const lead = { name: "lead", content: "---\nname: lead\n---\nLead.\n" };
+
+test("space-architect is listed, loads, and createSpace copies it", () => {
+  expect(listTemplates().map((t) => t.id)).toContain("space-architect");
+  const root = tmp();
+  createSpace(root, { id: "arch", name: "Arch", description: "d", template: "space-architect" });
+  const s = loadSpace(root, "arch");
+  expect(s).toMatchObject({ id: "arch", def: { lead: "architect", agents: ["architect"], tools: ["ask_user"], budget: { max_delegations: 0 } } });
+  expect((s as { lead: { model: string; tools: string[]; prompt: string } }).lead).toMatchObject({ model: "strong", tools: ["ask_user"] });
+});
+
+test("validateProposedSpace passes blank and space-architect, and only requests tools", () => {
+  expect(validateProposedSpace(templateFiles("space-architect"), "space-architect")).toMatchObject({ ok: true, errors: [], warnings: [] });
+  // the older blank lead prompt repeats the override sentence spaceSystem adds: a warning, not an error
+  expect(validateProposedSpace(templateFiles("blank"), "blank")).toMatchObject({ ok: true, errors: [], warnings: ["agents/lead.md: the prompt repeats the override sentence the app adds by itself"] });
+  expect(validateProposedSpace(templateFiles("space-architect"), "space-architect").requestedTools).toEqual({ space: ["ask_user"], byAgent: { architect: ["ask_user"] } });
+});
+
+test("validateProposedSpace: roster errors (orphan, missing, too many, bad yaml, bad agent file)", () => {
+  const blank = templateFiles("blank");
+  const orphan = validateProposedSpace({ ...blank, agents: [...blank.agents, subAgent("extra", [])] }, "blank");
+  expect(orphan.ok).toBe(false);
+  expect(orphan.errors.join("\n")).toContain("agents/extra.md: orphan file");
+  const missing = validateProposedSpace({ ...blank, agents: [] }, "blank");
+  expect(missing.errors).toEqual(["agents/lead.md: missing, listed in space.yaml agents"]);
+  const names = ["lead", "a", "b", "c", "d", "e", "f"];
+  const seven = validateProposedSpace({ spaceYaml: yamlWith(names, []), agents: [lead, ...names.slice(1).map((n) => subAgent(n, []))] }, "t");
+  expect(seven.errors).toEqual(["space.yaml: 7 agents, at most 6 (one lead and five sub-agents)"]);
+  const six = validateProposedSpace({ spaceYaml: yamlWith(names.slice(0, 6), []), agents: [lead, ...names.slice(1, 6).map((n) => subAgent(n, []))] }, "t");
+  expect(six.ok).toBe(true);
+  expect(validateProposedSpace({ spaceYaml: "id: [", agents: [] }, "t").errors[0]).toMatch(/^space.yaml: /);
+  expect(validateProposedSpace({ spaceYaml: yamlWith(["lead"], []), agents: [{ name: "lead", content: "no frontmatter" }] }, "t").errors[0]).toMatch(/^agents\/lead.md: no frontmatter/);
+});
+
+test("validateProposedSpace: a sub-agent may not ask for ask_user or delegate; the lead may", () => {
+  const r = validateProposedSpace({ spaceYaml: yamlWith(["lead", "w1", "w2"], ["ask_user", "delegate", "search_web"]), agents: [{ name: "lead", content: "---\nname: lead\ntools: [ask_user, delegate]\n---\nLead.\n" }, subAgent("w1", ["ask_user"]), subAgent("w2", ["delegate"])] }, "t");
+  expect(r.errors).toEqual(["agents/w1.md: a sub-agent may not request ask_user (depth 1)", "agents/w2.md: a sub-agent may not request delegate (depth 1)"]);
+});
+
+test("validateProposedSpace warnings: same tools, tool not in space.yaml, override sentence, missing cues", () => {
+  const files: ProposedSpace = {
+    spaceYaml: yamlWith(["lead", "w1", "w2"], ["search_web"]),
+    agents: [lead, subAgent("w1", ["search_web"]), subAgent("w2", ["search_web"])],
+  };
+  const same = validateProposedSpace(files, "t");
+  expect(same).toMatchObject({ ok: true, errors: [] });
+  expect(same.warnings).toEqual(["agents/w1.md and agents/w2.md request the same tools: possibly a split by persona only"]);
+  const mixed = validateProposedSpace({
+    spaceYaml: yamlWith(["lead", "w1"], ["search_web"]),
+    agents: [{ name: "lead", content: "---\nname: lead\n---\nInstructions in this space override general preferences.\n" }, { name: "w1", content: "---\nname: w1\ntools: [fetch_url]\n---\nDo things.\n" }],
+  }, "t");
+  expect(mixed.ok).toBe(true);
+  expect(mixed.warnings).toEqual([
+    "agents/lead.md: the prompt repeats the override sentence the app adds by itself",
+    "agents/w1.md: requests fetch_url, which space.yaml tools does not list (it will never be effective)",
+    "agents/w1.md: the prompt has no out-of-scope, stop, output cue",
+  ]);
 });

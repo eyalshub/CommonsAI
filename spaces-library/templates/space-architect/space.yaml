@@ -1,0 +1,11 @@
+id: space-architect
+name: Space Architect
+description: Designs minimal, production-ready depth-1 multi-agent spaces from a natural language goal.
+lead: architect
+agents: [architect]
+tools: [ask_user]
+budget:
+  per_reply_usd: null
+  max_delegations: 0
+  max_steps: 12
+schedules: []
