@@ -1,5 +1,5 @@
 # Commons in a container. Node runs the TypeScript directly: there is no build step.
-FROM node:22-slim
+FROM node:25-slim
 
 ENV NODE_ENV=production \
     HOME=/data \
