@@ -1,4 +1,7 @@
-import { expect, test } from "vitest";
+import { createServer, type Server } from "node:http";
+import type { AddressInfo } from "node:net";
+import { afterEach, expect, test } from "vitest";
+import { pdfText } from "../src/documents/pdf.ts";
 import { sniffKind, Refusal } from "../src/documents/kind.ts";
 import { decodeText, htmlToText } from "../src/documents/text.ts";
 import { docxText } from "../src/documents/docx.ts";
@@ -55,3 +58,59 @@ test("docxText: a zip bomb is corrupt and a broken zip never throws a bare error
   expect(refusal(() => docxText(enc("PK\x03\x04junk"), { unpackedMax: 1_000_000 }))).toBe("corrupt");
 });
 
+// ── pdf client (a fake parse service) ──
+let srv: Server | undefined;
+afterEach(() => { srv?.closeAllConnections(); srv?.close(); srv = undefined; });
+async function fake(handler: (status: number, body: unknown) => void | Promise<void> | [number, unknown] | "hang"): Promise<string> {
+  srv = createServer((req, res) => {
+    req.resume();
+    req.on("end", async () => {
+      const r = await handler(0, null);
+      if (r === "hang") return;
+      const [status, body] = r as [number, unknown];
+      res.writeHead(status, { "content-type": "application/json" }).end(JSON.stringify(body));
+    });
+  });
+  await new Promise<void>((r) => srv!.listen(0, "127.0.0.1", r));
+  return `http://127.0.0.1:${(srv!.address() as AddressInfo).port}`;
+}
+const pages = (n: number) => Array.from({ length: n }, (_, i) => ({ n: i + 1, text: `text of page ${i + 1} `.repeat(5) }));
+const cfg = (pdf_url?: string) => ({ pdf_url, pdf_pages_max: 300 });
+const code = async (p: Promise<unknown>) => { try { await p; } catch (e) { return e instanceof Refusal ? e.code : `other:${e}`; } return "none"; };
+
+test("pdfText: three pages become three page markers", async () => {
+  const url = await fake(() => [200, { pages: pages(3), encrypted: false, scanned: false }]);
+  const r = await pdfText(enc("%PDF-"), cfg(url));
+  expect(r.pages).toBe(3);
+  expect(r.text).toMatch(/^--- page 1 ---\ntext of page 1/);
+  expect(r.text).toContain("--- page 3 ---");
+});
+
+test("pdfText: encrypted, scanned, truncated, too many pages and empty text map to their codes", async () => {
+  let reply: unknown;
+  const url = await fake(() => [200, reply]);
+  reply = { pages: [], encrypted: true, scanned: false };
+  expect(await code(pdfText(enc("%PDF-"), cfg(url)))).toBe("encrypted");
+  reply = { pages: pages(2), encrypted: false, scanned: true };
+  expect(await code(pdfText(enc("%PDF-"), cfg(url)))).toBe("scanned");
+  reply = { pages: [{ n: 1, text: "  " }], encrypted: false, scanned: false };
+  expect(await code(pdfText(enc("%PDF-"), cfg(url)))).toBe("scanned");
+  reply = { pages: pages(2), encrypted: false, scanned: false, truncated: true };
+  expect(await code(pdfText(enc("%PDF-"), cfg(url)))).toBe("too_long");
+  reply = { pages: pages(4), encrypted: false, scanned: false };
+  expect(await code(pdfText(enc("%PDF-"), { pdf_url: url, pdf_pages_max: 3 }))).toBe("too_long");
+  reply = { pages: "nope" };
+  expect(await code(pdfText(enc("%PDF-"), cfg(url)))).toBe("pdf_unavailable");
+});
+
+test("pdfText: service errors, a dead port, a hang and no url", async () => {
+  const bad = await fake(() => [500, {}]);
+  expect(await code(pdfText(enc("%PDF-"), cfg(bad)))).toBe("pdf_unavailable");
+  srv!.closeAllConnections(); srv!.close();
+  expect(await code(pdfText(enc("%PDF-"), cfg(bad)))).toBe("pdf_unavailable");
+  const hang = await fake(() => "hang");
+  expect(await code(pdfText(enc("%PDF-"), cfg(hang), 150))).toBe("pdf_unavailable");
+  expect(await code(pdfText(enc("%PDF-"), cfg()))).toBe("pdf_unavailable");
+  const unproc = await fake(() => [422, { error: "bad pdf" }]);
+  expect(await code(pdfText(enc("%PDF-"), cfg(unproc)))).toBe("corrupt");
+});

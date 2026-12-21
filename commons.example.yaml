@@ -119,6 +119,14 @@ tools:
     extract_url: http://127.0.0.1:8889
     timeout_ms: 15000
     max_chars: 12000        # one tool result as the model reads it
+  documents:
+    enabled: true           # attach PDF, docx, txt, md, csv, json and html files in the Commons App chat
+    # pdf_url: http://127.0.0.1:8892   # the parse service (deploy/chat-uis/parse); without it a PDF is refused, other files still work
+    file_max_bytes: 10000000
+    files_max: 3            # files per message
+    full_text_chars: 50000  # a longer text is refused as too long
+    pdf_pages_max: 300
+    unpacked_max_bytes: 20000000   # a docx that unpacks past this is refused (zip bomb)
   mcp:
     enabled: false          # true serves MCP at /tools/mcp (Streamable HTTP, same client tokens); mounts nothing by itself
   mcp_upstream:

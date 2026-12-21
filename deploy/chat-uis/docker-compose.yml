@@ -38,6 +38,12 @@ services:
     build: ./reach
     restart: unless-stopped
     ports: ["127.0.0.1:8890:8080"]
+  # PDF text for the Commons App's document attach (src/documents/pdf.ts): pypdf, no disk writes, no outbound network needed. Commons reaches it as http://127.0.0.1:8892 (tools.documents.pdf_url). Start only it: up -d --build --no-recreate parse.
+  parse:
+    build: ./parse
+    restart: unless-stopped
+    ports: ["127.0.0.1:8892:8892"]
+    mem_limit: 512m
   # Stage 2 page tools for Commons (geo_scrape, geo_compare): browser-fingerprint fetch, headless Chromium only on demand (stopped after SCRAPE_BROWSER_IDLE_SEC), SSRF-guarded. Commons reaches it as http://127.0.0.1:8891 (tools.scrape.url). Geo proxies go in .env (GEO_EGRESS_MAP), never in this file.
   scrape:
     build: ./scrape

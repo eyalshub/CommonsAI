@@ -59,6 +59,7 @@ export type ToolsConfig = {
   cookbook: { enabled: boolean; db: string; max_chars: number };
   scrape?: { enabled: boolean; url: string; timeout_ms: number; max_concurrency: number }; // geo_scrape / geo_compare: the scrape sidecar (deploy/chat-uis/scrape); optional so hand-built configs read as off
   web?: { enabled: boolean; searxng_url: string; extract_url: string; timeout_ms: number; max_chars: number }; // search_web / fetch_url for the app chat (src/tools/web); optional so hand-built configs read as off
+  documents?: { enabled: boolean; pdf_url?: string; file_max_bytes: number; files_max: number; full_text_chars: number; pdf_pages_max: number; unpacked_max_bytes: number }; // attach files in the app chat (src/documents, deploy/chat-uis/parse); optional so hand-built configs read as off
   mcp_upstream?: McpUpstreamConfig; // outside MCP servers mounted on /tools (docs/superpowers/specs/2026-12-20-mcp-upstream-client-design.md); optional so hand-built configs read as off
   mcp?: { enabled: boolean }; // /tools/mcp, the MCP endpoint (mcp-tool-server spec §5.2); optional so hand-built configs read as off
 }; // M7.5: /tools, agent-reach subprocesses; chef §5.3: the cookbook corpus
@@ -464,6 +465,17 @@ const schema = z
             max_chars: z.number().int().min(100).default(12000),
           })
           .prefault({}),
+        documents: z
+          .object({
+            enabled: z.boolean().default(true),
+            pdf_url: z.string().url().optional(),
+            file_max_bytes: z.number().int().min(1000).default(10_000_000),
+            files_max: z.number().int().min(1).max(10).default(3),
+            full_text_chars: z.number().int().min(1000).default(50_000),
+            pdf_pages_max: z.number().int().min(1).default(300),
+            unpacked_max_bytes: z.number().int().min(1000).default(20_000_000),
+          })
+          .prefault({}),
         mcp: z.object({ enabled: z.boolean().default(false) }).prefault({}),
         mcp_upstream: z
           .object({
@@ -853,6 +865,14 @@ tools:
     extract_url: http://127.0.0.1:8889
     timeout_ms: 15000
     max_chars: 12000        # one tool result as the model reads it
+  documents:
+    enabled: true           # attach PDF, docx, txt, md, csv, json and html files in the Commons App chat
+    # pdf_url: http://127.0.0.1:8892   # the parse service (deploy/chat-uis/parse); without it a PDF is refused, other files still work
+    file_max_bytes: 10000000
+    files_max: 3            # files per message
+    full_text_chars: 50000  # a longer text is refused as too long
+    pdf_pages_max: 300
+    unpacked_max_bytes: 20000000   # a docx that unpacks past this is refused (zip bomb)
   mcp:
     enabled: false          # true serves MCP at /tools/mcp (Streamable HTTP, same client tokens); mounts nothing by itself
   mcp_upstream:

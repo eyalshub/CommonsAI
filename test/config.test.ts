@@ -280,7 +280,7 @@ test("block: a catalog entry under a blocked prefix of its provider is a config 
 
 test("config: tools defaults; memory.withheld_tools default includes reach_read, reach_search, reach_subtitle; timeout_s 0 is a ConfigError", () => {
   const c = loadConfig(write(base), { A: "k" });
-  expect(c.tools).toEqual({ reach: { enabled: false, command: "agent-reach", timeout_s: 60, max_chars: 20000, concurrency: 4 }, cookbook: { enabled: false, db: join(homedir(), "commons-data", "cookbook.db"), max_chars: 20000 }, scrape: { enabled: false, url: "http://127.0.0.1:8891", timeout_ms: 25000, max_concurrency: 2 }, web: { enabled: false, searxng_url: "http://127.0.0.1:8888", extract_url: "http://127.0.0.1:8889", timeout_ms: 15000, max_chars: 12000 }, mcp: { enabled: false }, mcp_upstream: { enabled: false, servers: {} } });
+  expect(c.tools).toEqual({ reach: { enabled: false, command: "agent-reach", timeout_s: 60, max_chars: 20000, concurrency: 4 }, cookbook: { enabled: false, db: join(homedir(), "commons-data", "cookbook.db"), max_chars: 20000 }, scrape: { enabled: false, url: "http://127.0.0.1:8891", timeout_ms: 25000, max_concurrency: 2 }, web: { enabled: false, searxng_url: "http://127.0.0.1:8888", extract_url: "http://127.0.0.1:8889", timeout_ms: 15000, max_chars: 12000 }, documents: { enabled: true, file_max_bytes: 10_000_000, files_max: 3, full_text_chars: 50_000, pdf_pages_max: 300, unpacked_max_bytes: 20_000_000 }, mcp: { enabled: false }, mcp_upstream: { enabled: false, servers: {} } });
   expect(loadConfig(write(base + "tools: { mcp: { enabled: true } }\n"), { A: "k" }).tools.mcp).toEqual({ enabled: true });
   expect(c.memory.withheld_tools).toEqual(expect.arrayContaining(["search_web", "web_search_local", "fetch_url", "web_search", "webSearch", "WebSearch", "WebFetch", "reach_read", "reach_search", "reach_subtitle"]));
   expect(loadConfig(write(base + "tools: { reach: { enabled: true, command: /opt/agent-reach } }\n"), { A: "k" }).tools.reach).toMatchObject({ enabled: true, command: "/opt/agent-reach", timeout_s: 60 });
@@ -290,6 +290,11 @@ test("config: tools defaults; memory.withheld_tools default includes reach_read,
     expect(() => loadConfig(file, { A: "k" })).toThrow(ConfigError);
     expect(() => loadConfig(file, { A: "k" })).toThrow(new RegExp(`^tools\.reach\.${bad.split(":")[0]}: `));
   }
+});
+
+test("config: tools.documents takes a pdf_url; a bad url or limit is a ConfigError", () => {
+  expect(loadConfig(write(base + "tools: { documents: { pdf_url: 'http://127.0.0.1:8892', files_max: 5 } }\n"), { A: "k" }).tools.documents).toMatchObject({ pdf_url: "http://127.0.0.1:8892", files_max: 5, enabled: true });
+  for (const bad of ["pdf_url: nope", "files_max: 0", "file_max_bytes: 5"]) expect(() => loadConfig(write(`${base}tools: { documents: { ${bad} } }\n`), { A: "k" })).toThrow(ConfigError);
 });
 
 test("config backup: off by default, keep 7; ~ in dir is the home folder (M10.5 §4.2)", () => {
