@@ -281,7 +281,9 @@ export function writeRoutes(deps: DashboardDeps): Route[] {
     // Agent Spaces Stage 1: create from a template, save one file (optimistic), approve or revoke a tool
     post("/spaces", (_, __, body) => {
       const p = parse(z.object({ id: z.string().regex(SPACE_ID), name: z.string().trim().min(1).max(80), description: z.string().max(500), template: z.string().min(1).max(40) }).strict(), body);
-      return spaceView(deps, spaceCall(() => createSpace(spacesRoot(config), p)));
+      const space = spaceCall(() => createSpace(spacesRoot(config), p));
+      new SpaceGrants(db).clear(p.id); // a folder deleted by hand leaves its grants behind: a new space starts with none
+      return spaceView(deps, space);
     }),
     post("/spaces/:id/file", ({ id }, __, body) => {
       const p = parse(z.object({ path: z.string().min(1).max(100), text: z.string().max(200_000), expect: z.object({ mtime: z.number(), hash: z.string().max(64) }).strict().nullable() }).strict(), body);

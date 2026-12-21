@@ -152,6 +152,9 @@ test("SpaceGrants: idempotent grant, revoke, sorted, per space", () => {
   g.revoke("cook", "fetch_url");
   expect(g.granted("cook")).toEqual(["create_tasks"]);
   expect(g.granted("other")).toEqual(["search_web"]);
+  g.clear("cook");
+  expect(g.granted("cook")).toEqual([]);
+  expect(g.granted("other")).toEqual(["search_web"]);
 });
 
 test("effectiveTools = space tools ∩ lead tools ∩ granted, in space order", () => {

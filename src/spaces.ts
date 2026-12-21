@@ -316,6 +316,10 @@ export class SpaceGrants {
   revoke(spaceId: string, tool: string): void {
     this.db.prepare("delete from space_tool_grants where space_id = ? and tool = ?").run(spaceId, tool);
   }
+  /** Drops every grant of a space id: a space created fresh never inherits the grants of an earlier one with the same id. */
+  clear(spaceId: string): void {
+    this.db.prepare("delete from space_tool_grants where space_id = ?").run(spaceId);
+  }
 }
 
 /** space.yaml tools ∩ lead agent tools ∩ granted, in space.yaml order. */

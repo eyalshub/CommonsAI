@@ -1,5 +1,5 @@
 import { test, expect, afterEach } from "vitest";
-import { mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { request } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -530,6 +530,10 @@ test("spaces API: create, list, get, grants, file round trip, stale save, tools 
   expect((await c.get("/spaces/templates")).body.items.map((t: Obj) => t.id)).toContain("blank");
   expect((await c.post("/spaces", mk)).body).toMatchObject({ id: "cook", name: "Cooking", broken: null, lead: "lead", granted: [], effective: [], requested_tools: ["search_web", "fetch_url"] });
   expect((await c.post("/spaces", mk)).status).toBe(409);
+  // grants left by an earlier space of the same id (its folder deleted by hand) are not inherited
+  expect((await c.post("/spaces/cook/grants", { tool: "search_web", granted: true })).body).toEqual({ granted: ["search_web"] });
+  rmSync(join(c.config.data_dir, "spaces", "cook"), { recursive: true });
+  expect((await c.post("/spaces", mk)).body).toMatchObject({ granted: [], effective: [] });
   expect((await c.post("/spaces", { ...mk, id: "Bad" })).status).toBe(400);
   expect((await c.post("/spaces", { ...mk, extra: 1 })).status).toBe(400);
   expect((await c.get("/spaces")).body.items).toEqual([{ id: "cook", name: "Cooking", description: "d", broken: null }]);
