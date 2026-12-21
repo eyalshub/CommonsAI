@@ -269,9 +269,7 @@ test("space-architect is listed, loads, and createSpace copies it", () => {
 });
 
 test("validateProposedSpace passes blank and space-architect, and only requests tools", () => {
-  expect(validateProposedSpace(templateFiles("space-architect"), "space-architect")).toMatchObject({ ok: true, errors: [], warnings: [] });
-  // the older blank lead prompt repeats the override sentence spaceSystem adds: a warning, not an error
-  expect(validateProposedSpace(templateFiles("blank"), "blank")).toMatchObject({ ok: true, errors: [], warnings: ["agents/lead.md: the prompt repeats the override sentence the app adds by itself"] });
+  for (const t of ["blank", "space-architect"]) expect(validateProposedSpace(templateFiles(t), t)).toMatchObject({ ok: true, errors: [], warnings: [] });
   expect(validateProposedSpace(templateFiles("space-architect"), "space-architect").requestedTools).toEqual({ space: ["ask_user"], byAgent: { architect: ["ask_user"] } });
 });
 
