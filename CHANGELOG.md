@@ -4,6 +4,8 @@ Notable changes, newest first. Planned work is in [ROADMAP.md](ROADMAP.md).
 
 ## Unreleased
 
+- **Dependencies:** zod 4 and vitest 5 close every `npm audit` finding (zod high; vite, vitest and tinypool critical, dev only). CodeQL and Dependabot now run on the repository.
+- **First run:** `npm start` and `npm run dashboard` (a fresh one-time dashboard link) next to `npx commons`; the README opens with a five-minute quick start and a what-to-do-if table.
 - **Docker:** a `Dockerfile` and `compose.yaml` run Commons without Node. One volume holds config, keys and data; the port is published to `127.0.0.1` only; `COMMONS_BIND` (set by the image) and `COMMONS_PORT` are the only new settings.
 - **Outbound hardening (stage A):** secrets in the user's own text are masked before a provider receives them (`outbound.mask_secrets`); a detect-only sensor counts personal data in outbound text (`outbound.pii_detect`); three Overview tiles show requests with masked secrets, personal-data hits and secrets in tool results; `scripts/data-acl.ps1` reports and tightens access to the data and key files.
 - **Providers:** a 402 cools the whole provider and falls back to another; error bodies are kept; a per-conversation spend warning (`spend.conversation_warn_usd`).

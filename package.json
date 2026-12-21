@@ -15,6 +15,8 @@
     "check": "node scripts/check-no-private-material.mjs .",
     "typecheck": "tsc --noEmit",
     "serve": "node src/cli.ts serve",
+    "start": "node src/cli.ts serve",
+    "dashboard": "node src/cli.ts dashboard",
     "bench:dashboard": "node scripts/bench-dashboard.ts"
   },
   "dependencies": {

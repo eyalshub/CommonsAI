@@ -29,6 +29,10 @@ Commons holds your provider keys and records your conversations, so its security
 
 Commons is not built to be exposed on a network or shared between users. Running it behind a reverse proxy, on `0.0.0.0` or for several people is unsupported.
 
+## Checks on this repository
+
+CI runs the tests on Linux and Windows, CodeQL scans the code weekly and on every push, Dependabot opens update pull requests, and `npm audit` reports no known vulnerability in the dependencies. GitHub secret scanning with push protection is on.
+
 ## Reporting a vulnerability
 
 Please do not open a public issue. Use GitHub's **Report a vulnerability** (Security → Advisories) on this repository, with the version (`package.json`), the steps to reproduce and what you expected.

@@ -13,7 +13,7 @@
 </p>
 
 <p align="center">
-  <a href="#install">Install</a> ·
+  <a href="#quick-start">Quick start</a> ·
   <a href="#what-you-get">What you get</a> ·
   <a href="#updating">Updating</a> ·
   <a href="BENCHMARKS.md">Benchmarks</a> ·
@@ -37,16 +37,48 @@ A common way to add memory is to rewrite the system prompt, which changes the st
 <p align="center"><img alt="The Commons App: a chat reply written as a document, with a numbered source, a table and the route and cost below it (seeded demo data)" src="assets/screenshots/chat-document.jpg" width="80%"></p>
 <p align="center"><sub>The dashboard and the built-in chat. Under each reply: the model, its route, the cost, the memories used and a link to the recorded request.</sub></p>
 
-## Install
+## Quick start
 
-**You need:** [Node.js](https://nodejs.org) ≥ 22.18 (it runs TypeScript directly: no build step), git, and one provider key (OpenRouter, Anthropic or OpenAI), or [Ollama](https://ollama.com) to use none.
+About five minutes. You need [Node.js](https://nodejs.org) ≥ 22.18 (check with `node --version`; it runs TypeScript directly, so there is no build step), git, and either one provider key (OpenRouter, Anthropic or OpenAI) or [Ollama](https://ollama.com) to use none.
+
+**1. Install and start**
 
 ```bash
 git clone https://github.com/eyalshub/CommonsAI.git commons
 cd commons
 npm install
-npx commons serve
+npm start
 ```
+
+`npm start` is `npx commons serve`. It writes a default `commons.yaml`, starts on `http://localhost:4000` (loopback only; `--port 4100` to change it) and prints a **dashboard link**.
+
+**2. Open the dashboard**
+
+Open the link `npm start` printed. Lost it, or it says the token was already used? The link works once, so ask for a fresh one any time:
+
+```bash
+npm run dashboard        # prints a fresh one-time link to the dashboard (same as: npx commons dashboard)
+```
+
+**3. Connect a provider**
+
+The dashboard asks for a provider and a key on the first visit, tests it with one call and saves it to a `.env` file in this folder (owner-only, never logged); no restart is needed. **Skip** keeps only a local Ollama.
+
+**4. Use it**
+
+- **In the browser:** the **Ask** page is a chat. Under each reply you see the model that answered, its route, the cost and the memories used.
+- **From Claude Code:** `ANTHROPIC_BASE_URL=http://localhost:4000`. **From anything OpenAI-compatible:** `OPENAI_BASE_URL=http://localhost:4000/v1`.
+- **See what it did:** the Overview and Cost pages, or `npx commons cost --last` for the last conversation, request by request.
+
+**If something goes wrong**
+
+| You see | Do this |
+|---|---|
+| `serve` fails right away | `node --version` must be 22.18 or newer |
+| `port 4000 is in use` | `npm start -- --port 4100`, then `npm run dashboard -- --port 4100` |
+| The dashboard link is refused | Links are one-time: `npm run dashboard` prints a new one |
+| The key is rejected in the dialog | Check it and its credit with the provider; the dialog tests it with a real call |
+| No browser on this machine | The link is plain `http://127.0.0.1:<port>/_commons/?t=…`; it only opens on the machine running Commons |
 
 **With Docker instead** (no Node needed):
 
@@ -54,16 +86,10 @@ npx commons serve
 git clone https://github.com/eyalshub/CommonsAI.git commons
 cd commons
 docker compose up -d
-docker compose logs commons          # prints the dashboard link; the first run asks for a provider key there
+docker compose exec commons node /app/src/cli.ts dashboard      # prints the dashboard link; the first visit asks for a provider key
 ```
 
-Everything that is yours (`commons.yaml`, `.env`, the database, backups) lives in one volume, `commons-data`. The port is published to `127.0.0.1` only: Commons holds your provider keys, so never publish it as `-p 4000:4000`. To use another port, `COMMONS_PORT=4100 docker compose up -d`. A fresh dashboard link: `docker compose exec commons node /app/src/cli.ts dashboard`. To reach Ollama on the host, set its URL to `http://host.docker.internal:11434/v1` in `commons.yaml`.
-
-Commons is now running at `http://localhost:4000` (loopback only; `--port 4100` to change it). **The first run sets itself up:**
-
-1. `serve` writes a default `commons.yaml` and starts even with no key.
-2. It prints a **dashboard link**. Open it: a setup dialog asks for a provider and a key, tests it with one call and saves it. **Skip** keeps only a local Ollama.
-3. The key goes to a `.env` file in this folder (owner-only, never logged), and the config reloads without a restart.
+Everything that is yours (`commons.yaml`, `.env`, the database, backups) lives in one volume, `commons-data`. The port is published to `127.0.0.1` only: Commons holds your provider keys, so never publish it as `-p 4000:4000`. To use another port, `COMMONS_PORT=4100 docker compose up -d`. To reach Ollama on the host, set its URL to `http://host.docker.internal:11434/v1` in `commons.yaml`.
 
 **Where your keys go.** Pick one; a shell variable wins over `.env`:
 
