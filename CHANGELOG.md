@@ -4,6 +4,8 @@ Notable changes, newest first. Planned work is in [ROADMAP.md](ROADMAP.md).
 
 ## Unreleased
 
+- **Outbound hardening (stage A):** secrets in the user's own text are masked before a provider receives them (`outbound.mask_secrets`); a detect-only sensor counts personal data in outbound text (`outbound.pii_detect`); three Overview tiles show requests with masked secrets, personal-data hits and secrets in tool results; `scripts/data-acl.ps1` reports and tightens access to the data and key files.
+- **Providers:** a 402 cools the whole provider and falls back to another; error bodies are kept; a per-conversation spend warning (`spend.conversation_warn_usd`).
 - **Commons App:** the dashboard has a chat of its own, stored per chat, with branches, regenerate and edit, web tools and numbered citations, a tools picker, per-chat tasks, `ask_user` and `@read` runs that outlive the tab. Each reply shows its route, memory and cost.
 - **Signal redesign:** the dashboard has an icon rail, grouped pages with tabs, Dusk and Daylight themes and self-hosted fonts.
 - **First run:** `serve` needs no `init` and no key; the dashboard asks for one, tests it and saves it to `.env`.

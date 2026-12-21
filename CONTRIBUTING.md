@@ -5,7 +5,7 @@ Thanks for looking. Commons is a small codebase with strict habits; this page is
 ## Set up
 
 ```bash
-git clone https://github.com/eyalshub/commons-.git commons && cd commons
+git clone https://github.com/eyalshub/CommonsAI.git commons && cd commons
 npm install
 npm test            # fixtures replayed through the real server against a mock provider
 npm run typecheck
@@ -24,5 +24,5 @@ Node ≥ 22.18 runs the TypeScript directly: there is no build step. All three c
 
 ## Reporting
 
-- A bug or an idea: [open an issue](https://github.com/eyalshub/commons-/issues/new/choose). The most useful thing you can add is what you were trying to build.
+- A bug or an idea: [open an issue](https://github.com/eyalshub/CommonsAI/issues/new/choose). The most useful thing you can add is what you were trying to build.
 - A vulnerability: not an issue; see [SECURITY.md](SECURITY.md).

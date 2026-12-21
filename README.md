@@ -6,8 +6,8 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/eyalshub/commons-/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/eyalshub/commons-/actions/workflows/ci.yml/badge.svg"></a>
-  <a href="https://github.com/eyalshub/commons-/releases"><img alt="Release" src="https://img.shields.io/github/v/release/eyalshub/commons-"></a>
+  <a href="https://github.com/eyalshub/CommonsAI/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/eyalshub/CommonsAI/actions/workflows/ci.yml/badge.svg"></a>
+  <a href="https://github.com/eyalshub/CommonsAI/releases"><img alt="Release" src="https://img.shields.io/github/v/release/eyalshub/CommonsAI"></a>
   <img alt="Node" src="https://img.shields.io/badge/node-%E2%89%A5%2022.18-3c873a">
   <img alt="License" src="https://img.shields.io/badge/license-MIT-lightgrey">
 </p>
@@ -40,7 +40,7 @@ A common way to add memory is to rewrite the system prompt, which changes the st
 **You need:** [Node.js](https://nodejs.org) ≥ 22.18 (it runs TypeScript directly: no build step), git, and one provider key (OpenRouter, Anthropic or OpenAI), or [Ollama](https://ollama.com) to use none.
 
 ```bash
-git clone https://github.com/eyalshub/commons-.git commons
+git clone https://github.com/eyalshub/CommonsAI.git commons
 cd commons
 npm install
 npx commons serve
@@ -169,11 +169,19 @@ Other measurements, each with its date and what it does not show ([full write-up
 
 ## Security and privacy
 
-- **Loopback only.** The gateway and dashboard never listen on another address; the dashboard opens with a one-time token and pins the Host header.
-- **Your credential stays at the edge.** A key a client sends is dropped and replaced with the configured provider key; it is never forwarded, stored or logged.
-- **Masked before stored.** Bodies are masked (your keys first, then pattern rules) before they reach the database or the JSONL files.
-- **Bounded own spending.** Dashboard actions that call a model show an estimate and ask first, under their own daily cap.
-- **Web text stays out of memory.** Results of web tools are withheld from reflection, so a fetched page cannot write itself into memory.
+Commons sits on the path of every prompt and every key, so its security model is small and written down in [SECURITY.md](SECURITY.md).
+
+| Layer | What Commons does |
+|---|---|
+| **Network** | The gateway, tool server and dashboard listen on loopback only; the dashboard opens with a one-time token and pins the Host header (DNS-rebinding guard). |
+| **Credentials** | A key a client sends is dropped and replaced with the configured provider key; it is never forwarded, stored or logged. Client tokens are kept as hashes. |
+| **On the way out** | Secret shapes in **your own text** (API keys, tokens, JWTs, `Authorization` and `Cookie` headers, PEM blocks, passwords in URLs) are masked **before a provider receives them**. Commons's own prompts are masked in full. Tool results are never rewritten. `outbound.mask_secrets`, on by default. |
+| **Personal data** | A detect-only sensor counts Israeli ID numbers (with the check digit and a keyword), Israeli phones, emails, card numbers (Luhn) and IBANs in new outbound text. It stores kinds and counts, never a value or a position; the Overview page shows three tiles. `outbound.pii_detect`. |
+| **At rest** | Bodies are masked (your keys first, then pattern rules) before they reach SQLite or the JSONL files. `scripts/data-acl.ps1` reports who can read the data folder, the backups and the key files on Windows, tightens them with `-Apply` and reports BitLocker status. |
+| **Untrusted input** | Results of web tools are withheld from reflection, so a fetched page cannot write itself into memory. |
+| **Spending** | A daily hard cap refuses new requests before any routing call is paid for, with per-client budgets and rate limits. Dashboard actions that call a model show an estimate first, under their own cap. |
+
+**What it does not do yet:** it does not mask personal data (only counts it), does not mask secrets inside tool results (it counts them), does not encrypt the database or backups itself, and the Jev router path and `compare` replays are not covered by outbound masking. The counts decide which of these are worth building.
 
 To report a vulnerability, see [SECURITY.md](SECURITY.md).
 
@@ -189,7 +197,7 @@ npm run typecheck
 npm run check       # fails if any file mentions private material
 ```
 
-All three run in CI on Linux and Windows. No test calls the network or a paid API. Runtime dependencies: `zod` and `yaml`. See [CONTRIBUTING.md](CONTRIBUTING.md); for questions, ideas or a provider you need, [open an issue](https://github.com/eyalshub/commons-/issues/new/choose).
+All three run in CI on Linux and Windows. No test calls the network or a paid API. Runtime dependencies: `zod` and `yaml`. See [CONTRIBUTING.md](CONTRIBUTING.md); for questions, ideas or a provider you need, [open an issue](https://github.com/eyalshub/CommonsAI/issues/new/choose).
 
 ## Limits
 

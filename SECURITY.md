@@ -11,7 +11,18 @@ Commons holds your provider keys and records your conversations, so its security
 - **Dashboard access.** A one-time link is swapped for a session cookie; the Host header is pinned. The link's token is in `<data_dir>/dashboard.token`, readable only by your user: anyone who can read that file can open the dashboard.
 - **Tool server.** `/tools` always requires a client token, whatever `require_token` says.
 - **Bounded spending.** A daily hard cap refuses new requests (403 `spend_cap`); dashboard actions that call a model have their own daily cap and ask first.
+- **Masked on the way out.** With `outbound.mask_secrets` (on by default) secret shapes in the user's own text are masked before a provider receives them: keys, tokens, JWTs, `Authorization` and `Cookie` headers, PEM blocks, passwords in URLs. Commons's own prompts (reflection, judge, classifier, embedding input) are masked in full. Tool results are never rewritten, because that would change what a tool returned.
+- **Personal data is counted, not changed.** With `outbound.pii_detect` (on by default) a detect-only sensor counts Israeli ID numbers (check digit plus a keyword), Israeli phone numbers, emails, card numbers (Luhn) and IBANs in new outbound text. Only kinds and counts are stored, never a value or a position. Bodies above `outbound.pii_max_scan_chars` are not scanned.
+- **Files on disk.** `scripts/data-acl.ps1` (Windows) lists who can read the data folder, the backup folder, `.env`, `commons.yaml` and the dashboard token, removes broad groups with `-Apply`, and reports BitLocker status without changing it.
 - **Untrusted text.** Web tool results are withheld from reflection, so fetched pages never become memories.
+
+## Known gaps
+
+- Personal data is detected but not masked; names are not detected at all.
+- Secrets inside tool results are counted, not masked.
+- The Jev router path and `compare` replays are not covered by outbound masking.
+- The SQLite file, JSONL files and backups are not encrypted by Commons; use disk encryption (BitLocker, FileVault, LUKS).
+- A bare nine-digit ID without a keyword is not counted, on purpose: fewer false positives, lower recall.
 
 ## Out of scope
 
