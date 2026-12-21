@@ -15,7 +15,7 @@ import { table } from "../ui/lib/view.js";
 import { ICON_NAMES, icon } from "../ui/lib/icons.js";
 import { bar, line, scale, sparkline, stackedBar } from "../ui/lib/chart.js";
 import { textOf, walk } from "./helpers/vnodes.ts";
-import { createBody, grantRows, modelChoices, proposalModel, skillNameOf, skillRows, skillTemplate, slugOf, spaceListModel } from "../ui/pages/spaces.js";
+import { createBody, defaultWizardModel, grantRows, modelChoices, proposalModel, skillNameOf, skillRows, skillTemplate, slugOf, spaceListModel } from "../ui/pages/spaces.js";
 import { parseSkillFile } from "../src/spaces.ts";
 
 describe("format", () => {
@@ -1754,6 +1754,12 @@ describe("spaces page (pure parts)", () => {
     expect(createBody("mine", edited).files.agents[0]).toEqual({ name: "lead", content: "changed" });
     expect(() => createBody("x", [{ path: "notes.txt", text: "" }])).toThrow();
     expect(() => createBody("x", [{ path: "agents/../x.md", text: "" }])).toThrow();
+  });
+  test("defaultWizardModel: the measured cheap model when listed, else the first that is not an openclaw agent, else empty", () => {
+    expect(defaultWizardModel(["openclaw/read", "x", "deepseek/deepseek-v4.1-flash"])).toBe("deepseek/deepseek-v4.1-flash");
+    expect(defaultWizardModel(["openclaw/read", "x", "y"])).toBe("x");
+    expect(defaultWizardModel(["openclaw/read"])).toBe("");
+    expect(defaultWizardModel([])).toBe("");
   });
   test("modelChoices drops commons-auto and keeps the order", () => {
     expect(modelChoices([{ name: "commons-auto" }, { name: "b" }, { name: "a" }])).toEqual(["b", "a"]);

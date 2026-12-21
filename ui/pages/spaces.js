@@ -46,6 +46,10 @@ export const createBody = (id, files) => {
   return { id, files: { space_yaml: spaceYaml, agents } };
 };
 
+/** The wizard's starting model: the one the first smoke tests measured (a proposal in about 8 s for under a cent), else the first that is a model and not an outside agent. Replace when the wizard's own measurements say otherwise. @param {string[]} models */
+export const defaultWizardModel = (models) => (models.includes(WIZARD_MODEL) ? WIZARD_MODEL : (models.find((m) => !m.startsWith("openclaw/")) ?? ""));
+const WIZARD_MODEL = "deepseek/deepseek-v4.1-flash";
+
 /** The models the wizard may use: catalog names; the commons-auto alias is not a catalog entry, so the route would refuse it. @param {{ name: string }[]} catalog */
 export const modelChoices = (catalog) => catalog.map((m) => m.name).filter((n) => n !== "commons-auto");
 
@@ -299,7 +303,7 @@ class NewSpace extends Component {
     get("spaces/templates").then((b) => this.setState({ templates: b.items }), () => {});
     get("models").then((b) => {
       const models = modelChoices(b.catalog ?? []);
-      if (!this.unmounted) this.setState({ models, wizModel: this.state.wizModel || models[0] || "" });
+      if (!this.unmounted) this.setState({ models, wizModel: this.state.wizModel || defaultWizardModel(models) });
     }, () => {});
   }
   componentWillUnmount() {
