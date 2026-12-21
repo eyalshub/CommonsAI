@@ -2,6 +2,7 @@ import { createHash, timingSafeEqual } from "node:crypto";
 import type { IncomingHttpHeaders } from "node:http";
 import type { Format } from "./catalog.ts";
 import type { ClientProfile, Config } from "./config.ts";
+import type { Outbound } from "./forward.ts";
 
 export type Matched = { name: string; profile: ClientProfile };
 
@@ -41,6 +42,12 @@ export function appProfileState(config: Config): { present: boolean; project: st
 }
 
 /** Provider keys and profile tokens: the masker's own-secret list. */
+/** Outbound hardening Stage A: what leaves for a provider, from the config (undefined for a hand-built config: off). The secrets are read now, so a key added later is masked from the next request. */
+export function outboundOf(config: Config): Outbound | undefined {
+  const o = config.outbound;
+  return o && { maskSecrets: o.mask_secrets, piiDetect: o.pii_detect, piiMaxChars: o.pii_max_scan_chars, ownSecrets: ownSecrets(config) };
+}
+
 export function ownSecrets(config: Config): string[] {
   return [...Object.values(config.providers).map((p) => p.key), ...Object.values(config.clients).map((c) => c.token), config.routing?.jev?.key].filter((k): k is string => !!k);
 }

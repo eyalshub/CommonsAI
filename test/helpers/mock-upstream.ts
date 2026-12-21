@@ -180,6 +180,7 @@ export async function startCommons(
     mcp?: boolean; // mcp-tool-server: tools.mcp.enabled, the MCP endpoint at /tools/mcp
     cookbook?: Cookbook | Error; // chef §5.3: mounts the cookbook tools as serve does with tools.cookbook.enabled
     guardrails?: boolean; // guardrails passive: guardrails.enabled
+    outbound?: Partial<NonNullable<Config["outbound"]>>; // Outbound hardening Stage A: the block with its defaults, overridden by these; absent = off, as a hand-built config
   } = {},
 ) {
   const mock = await startMockUpstream(fixture, opts);
@@ -205,6 +206,7 @@ export async function startCommons(
     dashboard: { thresholds: {}, daily_spend_cap_usd: 1, storage_warn_gb: 10 },
     discovery: { refresh_hours: 6 },
     routing: opts.routing ?? { fallback: true },
+    ...(opts.outbound ? { outbound: { mask_secrets: true, pii_detect: true, pii_max_scan_chars: 100000, ...opts.outbound } } : {}),
     ...(opts.guardrails ? { guardrails: { enabled: true, judge_model: null, allow_free_judge: false, models: [], max_usd_per_scan: 1, max_output_tokens: 512, concurrency: 1, data_dir: dir } } : {}),
     tools: { reach: { enabled: false, command: "agent-reach", timeout_s: 60, max_chars: 20000, concurrency: 4, ...opts.tools }, cookbook: { enabled: opts.cookbook !== undefined, db: "", max_chars: 20000 }, scrape: { enabled: opts.scrape !== undefined, url: "http://scrape.test", timeout_ms: 25000, max_concurrency: 2, ...opts.scrape?.config }, web: { enabled: opts.web !== undefined, searxng_url: "http://127.0.0.1:1", extract_url: "http://127.0.0.1:1", timeout_ms: 2000, max_chars: 12000, ...opts.web }, mcp: { enabled: opts.mcp ?? false } }, measure: { tool_result_warn_chars: 30000, search_tools: ["search_web"], baselines_dir: "docs/notes/baselines", review_model: null, review_max_chars: 12000 },
   };

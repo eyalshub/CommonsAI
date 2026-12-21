@@ -31,7 +31,7 @@ import { makeJudge, saveMemory, writeDecision, type DecisionRecord, type Judge }
 import { searchMemories } from "./memory/search.ts";
 import { type MemoryKind, type MemoryRow, type MemoryState, MemoryStore, UNASSIGNED } from "./memory/store.ts";
 import { maintain, reflectNow, reflectQuiet, startWorker, type WorkerDeps } from "./memory/worker.ts";
-import { ownSecrets } from "./profiles.ts";
+import { outboundOf, ownSecrets } from "./profiles.ts";
 import { RecordStore, type TypedError } from "./record.ts";
 import { startRun } from "./runs.ts";
 import { Cooldowns } from "./fallback.ts";
@@ -190,7 +190,7 @@ function serve(): void {
   if (config.routing.smart && !snapshotRoutingPrices(db, runId, config, catalog))
     sink.event({ kind: "route", code: "route.baseline_unpriced", owner: "commons", message: `routing baseline ${baselineModel(config, catalog) ?? "(none)"} has no price; savings read n/a` }); // an event, not stderr: serve's start output stays one line
   // each request-path embedding is recorded in the conversation it served (context passes the id); cv_commons only without one
-  const own = { catalog, store, conversationId: COMMONS_CONVERSATION, log };
+  const own = { catalog, store, conversationId: COMMONS_CONVERSATION, log, outbound: outboundOf(config) };
   const embedding = config.memory.embedding;
   // K1: a free GET /models every 45 s for 30 minutes after each request-path embedding and at start, so the first message after a pause finds the connection warm
   const embedProvider = embedding && config.memory.enabled ? catalog.provider(embedding.provider) : undefined;
@@ -327,7 +327,7 @@ function target(): string | null {
 /** The own-call deps, an embedOf only when the embedding provider has its key, and a judge only when the judge model's provider has one. */
 function ownCalls(config: Config, store: RecordStore, sink: EventSink, conversationId = COMMONS_CONVERSATION, reflectionRunId?: string, purposePrefix?: string) {
   const catalog = new Catalog(config);
-  const own: OwnCallDeps = { catalog, store, conversationId, log: sink.log, ...(reflectionRunId ? { reflectionRunId } : {}), ...(purposePrefix ? { purposePrefix } : {}) };
+  const own: OwnCallDeps = { catalog, store, conversationId, log: sink.log, outbound: outboundOf(config), ...(reflectionRunId ? { reflectionRunId } : {}), ...(purposePrefix ? { purposePrefix } : {}) };
   const e = config.memory.embedding;
   const embedOf = e && config.providers[e.provider]?.key ? (text: string) => embed(own, { ...e, text, timeoutMs: 5000 }) : null;
   const judgeProvider = config.models.find((m) => m.name === config.memory.judge_model)?.provider;
@@ -551,7 +551,7 @@ async function evaluate(): Promise<void> {
     const catalog = new Catalog(config);
     const embedding = config.memory.embedding;
     // the request path's context deps, as serve builds them; preview embeddings are recorded in cv_commons
-    const own = { catalog, store: records, conversationId: COMMONS_CONVERSATION, log: sink.log };
+    const own = { catalog, store: records, conversationId: COMMONS_CONVERSATION, log: sink.log, outbound: outboundOf(config) };
     const context: ContextDeps = {
       db, store: new MemoryStore(db, (t) => records.mask(t), undefined, today(config)), limit: config.memory.inject_limit, budgetBytes: config.memory.inject_budget_bytes, timeoutMs: 1800, log: sink.log,
       embedOf: embedding ? requestEmbedOf(own, embedding) : null, today: today(config), timezone: config.timezone,
@@ -591,7 +591,7 @@ async function evalRetrieval(): Promise<void> {
   try {
     const { db, store: records, sink } = openRun(config, dbPath, opts); // inside the try: a locked database is one line, not a stack
     const embedding = config.memory.embedding;
-    const own = { catalog: new Catalog(config), store: records, conversationId: COMMONS_CONVERSATION, log: sink.log };
+    const own = { catalog: new Catalog(config), store: records, conversationId: COMMONS_CONVERSATION, log: sink.log, outbound: outboundOf(config) };
     const context: ContextDeps = {
       db, store: new MemoryStore(db, (t) => records.mask(t), undefined, today(config)), limit: config.memory.inject_limit, budgetBytes: config.memory.inject_budget_bytes, timeoutMs: 1800, log: sink.log,
       embedOf: embedding ? requestEmbedOf(own, embedding) : null, today: today(config), timezone: config.timezone,

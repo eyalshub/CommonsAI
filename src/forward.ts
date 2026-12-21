@@ -1,11 +1,16 @@
 import type { Format, Resolved } from "./catalog.ts";
 import { reasonOf, type Attempt } from "./fallback.ts";
+import { scanRequest, type Scan } from "./pii.ts";
+import { maskOutbound, redactCount } from "./redact.ts";
 import type { TypedError, Usage } from "./record.ts";
 import { sseEvents } from "./sse.ts";
 import { toAnthropicError, toAnthropicMessage } from "./translate/anthropic.ts";
 import { toOpenAIRequest } from "./translate/openai.ts";
 import { anthropicStream } from "./translate/stream.ts";
 import type { ResponseSummary } from "./turns.ts";
+
+/** Outbound hardening Stage A: what leaves for a provider. Absent on a request = off (hand-built requests in tests). */
+export type Outbound = { maskSecrets: boolean; piiDetect: boolean; piiMaxChars: number; ownSecrets: readonly string[] };
 
 export type UpstreamRequest = {
   resolved: Resolved;
@@ -20,6 +25,7 @@ export type UpstreamRequest = {
   onAttempt?: (a: Attempt) => void; // M7: called as soon as an attempt is classified as failed for good, before the next hop runs (the server cools the model here)
   headersTimeoutMs?: number; // default HEADERS_TIMEOUT_MS; tests set it short
   nonStreamTimeoutMs?: number; // Wave 3: default NON_STREAM_TIMEOUT_MS; the whole non-stream answer, headers and body
+  outbound?: Outbound;
 };
 
 /** A stream request with no response headers by then is aborted as upstream.unreachable (a fallback-class failure). */
@@ -45,6 +51,8 @@ export type Captured = {
   parseFault: TypedError | null; // a frame Commons could not assemble; the caller logs it, the row is not an error
   translated: boolean; // an Anthropic client on an OpenAI-kind provider
   droppedFields: string[]; // what translation dropped, both directions (toOpenAIRequest, toAnthropicMessage, anthropicStream)
+  outboundMasked?: number | null; // occurrences maskOutbound masked in the body the answering attempt sent; null/absent = masking off
+  piiScan?: Promise<Scan | null>; // the detect-only sensor on the client body (never rejects; null = it failed); absent = off
 };
 
 export type Sink = { writeHead(status: number, headers: Record<string, string>): void; write(chunk: Uint8Array): void; end(): void };
@@ -57,7 +65,7 @@ const parseArgs = (s: string): unknown => { try { return JSON.parse(s); } catch 
 const translating = (req: UpstreamRequest): boolean => req.format === "anthropic" && req.resolved.provider.kind === "openai";
 
 /** The body as sent upstream: translated when the formats differ (what was dropped goes to `dropped`), then the plan's allowed edits only; the input is not touched. */
-export function prepareBody(req: UpstreamRequest, dropped?: string[]): Record<string, unknown> {
+export function prepareBody(req: UpstreamRequest, dropped?: string[], sent?: { masked: number }): Record<string, unknown> {
   const out: Record<string, unknown> = { ...(translating(req) ? toOpenAIRequest(req.body, dropped) : req.body), model: req.resolved.model };
   const { kind, url } = req.resolved.provider;
   if (kind === "openai" && out.stream === true) out.stream_options = { ...(out.stream_options as Obj), include_usage: true };
@@ -72,7 +80,20 @@ export function prepareBody(req: UpstreamRequest, dropped?: string[]): Record<st
     // it also rejects any temperature but the default 1 (7 commons-auto 400s, 2026-12-16): drop it and say so.
     if (out.temperature !== undefined && out.temperature !== 1) { delete out.temperature; dropped?.push("temperature"); }
   }
-  return out;
+  if (!req.outbound?.maskSecrets) return out;
+  const m = maskOutbound(out, req.outbound.ownSecrets); // user text only, never tool results; the body shape is the one just built (translated or not)
+  if (sent) sent.masked = m.count;
+  return m.body;
+}
+
+/** The sensor on the client's own body (by reference: prepareBody copies, nothing mutates it), off the response path; never rejects. */
+function startScan(req: UpstreamRequest): Promise<Scan | null> {
+  const o = req.outbound!;
+  return new Promise((done) =>
+    setImmediate(() => {
+      try { done(scanRequest(req.body, { maxChars: o.piiMaxChars, countSecrets: (t) => redactCount(t, o.ownSecrets).count })); } catch { done(null); }
+    }),
+  );
 }
 
 const TOOL_KEYS = ["tools", "tool_choice", "parallel_tool_calls", "functions", "function_call"];
@@ -203,6 +224,7 @@ export async function forward(req: UpstreamRequest, sink: Sink): Promise<Capture
   const t0 = Date.now();
   const chain = [req.resolved, ...(req.fallback ?? []).slice(0, MAX_HOPS)];
   const attempts: Attempt[] = [];
+  const piiScan = req.outbound?.piiDetect ? startScan(req) : undefined; // once per request, not per hop
   for (let i = 0; ; i++) {
     const hop = { ...req, resolved: chain[i]! };
     const more = i < chain.length - 1;
@@ -221,6 +243,7 @@ export async function forward(req: UpstreamRequest, sink: Sink): Promise<Capture
       continue;
     }
     got.attempts = attempts;
+    if (piiScan) got.piiScan = piiScan;
     // M7 review: the last model's own fallback-class failure cools it too; it stays the request's error and is never one more call
     const code = got.error?.code;
     const reason = code === "upstream.unreachable" ? "unreachable" : code === "client.aborted" ? null : reasonOf(got.status, false);
@@ -281,7 +304,10 @@ async function attempt(req: UpstreamRequest, sink: Sink, t0: number, mayFallBack
   const limitMs = stream ? (req.headersTimeoutMs ?? HEADERS_TIMEOUT_MS) : (req.nonStreamTimeoutMs ?? NON_STREAM_TIMEOUT_MS);
   const timer = setTimeout(() => hung.abort(), limitMs);
   try {
-    const res = await fetch(upstreamUrl(req), { method: "POST", headers: upstreamHeaders(req), body: JSON.stringify(prepareBody(req, cap.droppedFields)), signal: AbortSignal.any([req.signal, hung.signal]) })
+    const sent = { masked: 0 };
+    const payload = JSON.stringify(prepareBody(req, cap.droppedFields, sent));
+    if (req.outbound?.maskSecrets) cap.outboundMasked = sent.masked;
+    const res = await fetch(upstreamUrl(req), { method: "POST", headers: upstreamHeaders(req), body: payload, signal: AbortSignal.any([req.signal, hung.signal]) })
       .finally(() => { if (stream) clearTimeout(timer); });
     cap.status = res.status;
     cap.retryAfter = res.headers.get("retry-after");

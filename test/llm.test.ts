@@ -377,3 +377,41 @@ test("classifier: an answer cut at the token cap logs route.classifier_truncated
   expect(await classifyLadder(deps, ROUTING, "hi")).toBeNull();
   expect(logs.map((l) => l.code)).toContain("route.classifier_truncated");
 });
+
+// --- Outbound hardening Stage A -----------------------------------------------------
+
+import { maskOutbound } from "../src/redact.ts";
+import { CLASSIFIER_SYSTEM, LADDER_SYSTEM } from "../src/classify.ts";
+import { JUDGE_SYSTEM } from "../src/judge.ts";
+
+const OSK = "sk-ant-abcdefghijklmnopqrstu";
+const OUTBOUND = { maskSecrets: true, piiDetect: true, piiMaxChars: 100_000, ownSecrets: [] as string[] };
+
+test("outbound: an own call masks the system prompt and user text, records the count and PII kinds only; off sends it as typed", async () => {
+  const { db, deps } = setup();
+  deps.outbound = OUTBOUND;
+  await complete(deps, { model: "claude-haiku", system: `sys ${OSK}`, user: `user ${OSK} ת.ז. 123456782`, maxTokens: 10, purpose: "judge", timeoutMs: 2000 });
+  const sent = calls.at(-1)!.body;
+  expect(sent.system).toBe("sys sk-ant…rstu");
+  expect(sent.messages[0].content).toBe("user sk-ant…rstu ת.ז. 123456782");
+  const m = db.prepare("select outbound_masked, pii_json, tool_result_secrets, pii_skipped from request_meta order by rowid desc limit 1").get() as Obj;
+  expect({ ...m }).toEqual({ outbound_masked: 2, pii_json: '{"il_id":1}', tool_result_secrets: null, pii_skipped: 0 });
+  delete deps.outbound;
+  await complete(deps, { model: "claude-haiku", system: `sys ${OSK}`, user: "u", maxTokens: 10, purpose: "judge", timeoutMs: 2000 });
+  expect(calls.at(-1)!.body.system).toBe(`sys ${OSK}`);
+});
+
+test("outbound: an embedding input is masked", async () => {
+  const { deps } = setup();
+  deps.outbound = OUTBOUND;
+  await embed(deps, { provider: "openai", model: "text-embedding-3-small", text: `note ${OSK}`, timeoutMs: 2000 });
+  expect(calls.at(-1)!.body.input).toBe("note sk-ant…rstu");
+});
+
+test("outbound: Commons's own prompt templates contain nothing the masker would rewrite", () => {
+  for (const t of [CLASSIFIER_SYSTEM, LADDER_SYSTEM, JUDGE_SYSTEM]) {
+    const out = maskOutbound({ system: t, messages: [{ role: "system", content: t }] }, [], "own");
+    expect(out.count).toBe(0);
+    expect(out.body.system).toBe(t);
+  }
+});

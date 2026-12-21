@@ -40,7 +40,7 @@ import {
   type Identity,
 } from "./identity.ts";
 import { checkClient, RateWindow } from "./client-limits.ts";
-import { matchProfile, uiMemory, type Matched } from "./profiles.ts";
+import { matchProfile, outboundOf, uiMemory, type Matched } from "./profiles.ts";
 import type { RecordStore, RequestRecord, SwitchReason, TypedError, Usage } from "./record.ts";
 import type { RouteTier } from "./route-rules.ts";
 import { AUTO_ALIAS, readAgentAsked, route as routeModel, unbindFailed } from "./router.ts";
@@ -785,6 +785,7 @@ async function handle(
             store: deps.store,
             conversationId: identity.conversationId,
             log,
+            outbound: outboundOf(deps.config),
           };
           const smart = await smartRoute(
             {
@@ -989,6 +990,7 @@ async function handle(
       retry: tier !== undefined && deps.config.routing.fallback_retry === true, // Wave 3: one jittered retry of the model itself first, where fallback is on
       nonStreamTimeoutMs: deps.config.routing.non_stream_timeout_ms,
       onAttempt,
+      outbound: outboundOf(deps.config), // per request, so a changed key is masked at once
       session:
         identity.conversationId === SIDE_CONVERSATION
           ? undefined
@@ -997,6 +999,7 @@ async function handle(
     app?.sink ?? res,
   );
   const served = fallback.find((r) => r.model === captured.servedModel) ?? resolved; // the attempt that answered
+  const scan = await captured.piiScan; // started when forward began; the answer took far longer, so this is already settled
   // a bound commons-auto model that answered 400/401/402/403/404 would fail every turn of this chat for 24 h: drop the binding
   const failedStatus = captured.error?.status;
   if (body.model === AUTO_ALIAS && !agentRouted && failedStatus !== undefined) {
@@ -1061,6 +1064,10 @@ async function handle(
         uiMemory: !!chat && uiMemory(body, format),
         switchReason,
         shape: requestShape(body),
+        outboundMasked: captured.outboundMasked ?? null,
+        pii: scan?.pii ?? null,
+        toolResultSecrets: scan?.toolResultSecrets ?? null,
+        piiSkipped: scan?.skipped ?? null,
       },
     };
     deps.onRequest?.(captured.status, rec);

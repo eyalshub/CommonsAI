@@ -3,9 +3,13 @@ import type { Provider } from "./config.ts";
 import type { RecordStore, RequestRecord, TypedError, Usage } from "./record.ts";
 import { toOpenAIRequest } from "./translate/openai.ts";
 import { priceRequests, type PricedRow } from "./cost.ts";
+import type { Outbound } from "./forward.ts";
+import { scanOwn, type Scan } from "./pii.ts";
+import { maskOutbound } from "./redact.ts";
 
 export type OwnCallDeps = {
   catalog: Catalog; store: RecordStore; conversationId: string; log: (e: TypedError) => void; reflectionRunId?: string;
+  outbound?: Outbound; // Outbound hardening Stage A: absent = off (a hand-built deps in a test)
   purposePrefix?: string; // M6: "dashboard." on a dashboard action's calls, so the daily spend cap counts them (dashboard-api.md §3)
 };
 export type Completion = { text: string; usage: Usage; model: string; ms: number; costUsd: number | null; servedProvider: string; toolCalls?: number; stopReason?: string | null };
@@ -27,6 +31,7 @@ type Call = {
   timeoutMs: number;
   signal?: AbortSignal;
   compareGroup?: string;
+  scope?: "client" | "own"; // maskOutbound's scope: a replayed client body (send) is "client"; Commons's own prompts and embedding input are "own" (default)
   check: (body: Obj) => boolean; // false: a 2xx without the expected shape, recorded as upstream.bad_response
 };
 type Outcome = { body: unknown; usage: Usage; error: TypedError | null; ms: number; costUsd: number | null; servedProvider: string; requestId?: string; stopReason?: string | null };
@@ -45,7 +50,13 @@ async function call(deps: OwnCallDeps, c: Call): Promise<Outcome> {
   const timeout = AbortSignal.timeout(c.timeoutMs);
   const signal = c.signal ? AbortSignal.any([c.signal, timeout]) : timeout;
   // forward's rule: OpenRouter reports the real cost only when asked
-  const sent = c.provider.url?.includes("openrouter.ai") ? { ...c.body, usage: { ...c.body.usage, include: true } } : c.body;
+  const masked = deps.outbound?.maskSecrets ? maskOutbound(c.body, deps.outbound.ownSecrets, c.scope ?? "own") : null;
+  const outBody = (masked?.body ?? c.body) as Obj;
+  // the detect-only sensor reads the body as given, off this path; the row write below waits for it (long settled by then)
+  const scan: Promise<Scan | null> | undefined = deps.outbound?.piiDetect
+    ? new Promise((done) => setImmediate(() => { try { done(scanOwn(c.body, deps.outbound!.piiMaxChars)); } catch { done(null); } }))
+    : undefined;
+  const sent = c.provider.url?.includes("openrouter.ai") ? { ...outBody, usage: { ...outBody.usage, include: true } } : outBody;
   const at = new Date().toISOString();
   const t0 = Date.now();
   const out: Outcome = { body: null, usage: nullUsage(), error: null, ms: 0, costUsd: null, servedProvider: c.providerName };
@@ -90,6 +101,7 @@ async function call(deps: OwnCallDeps, c: Call): Promise<Outcome> {
     if (line && !line.unknown) out.costUsd = line.computed;
   }
   // the upstream call already happened (and was paid for): a failed row write is logged, never thrown, so embed's null-on-failure contract holds
+  const seen = await scan;
   try {
     out.requestId = deps.store.write({
       identity: { conversationId: deps.conversationId, conversationKey: "commons", client: "commons" },
@@ -111,7 +123,7 @@ async function call(deps: OwnCallDeps, c: Call): Promise<Outcome> {
       stopReason,
       error: out.error,
       compareGroup: c.compareGroup,
-      meta: { providerKind: kind, reflectionRunId: deps.reflectionRunId ?? null },
+      meta: { providerKind: kind, reflectionRunId: deps.reflectionRunId ?? null, outboundMasked: masked ? masked.count : null, pii: seen?.pii ?? null, piiSkipped: seen?.skipped ?? null },
     }).requestId;
   } catch (e) {
     deps.log({ code: "record.write_failed", owner: "commons", retry: "unknown", message: e instanceof Error ? e.message : String(e) });
@@ -119,7 +131,7 @@ async function call(deps: OwnCallDeps, c: Call): Promise<Outcome> {
   return { ...out, stopReason };
 }
 
-type Run = { requested: string; body: Obj; purpose: string; timeoutMs: number; signal?: AbortSignal; compareGroup?: string };
+type Run = { requested: string; body: Obj; purpose: string; timeoutMs: number; signal?: AbortSignal; compareGroup?: string; scope?: "client" | "own" };
 
 /** Posts a built body to the resolved provider in its own format and returns the text; throws the TypedError fields on any failure. */
 async function run(deps: OwnCallDeps, r: Resolved, req: Run): Promise<Sent> {
@@ -137,6 +149,7 @@ async function run(deps: OwnCallDeps, r: Resolved, req: Run): Promise<Sent> {
     timeoutMs: req.timeoutMs,
     signal: req.signal,
     compareGroup: req.compareGroup,
+    scope: req.scope,
     check: (b) => (anthropic ? Array.isArray(b.content) : Array.isArray(b.choices)),
   });
   if (out.error) throw Object.assign(new Error(out.error.message ?? out.error.code), out.error, { requestId: out.requestId });
@@ -183,7 +196,7 @@ export async function send(
     throw Object.assign(new Error(message), { code: "commons.format_mismatch", owner: "commons", retry: "never", message } satisfies TypedError);
   }
   const { stream, stream_options, ...body } = r.provider.kind === req.format ? req.body : toOpenAIRequest(req.body);
-  return run(deps, r, { requested: req.model, body: { ...body, model: r.model }, purpose: req.purpose, timeoutMs: req.timeoutMs, compareGroup: req.compareGroup });
+  return run(deps, r, { requested: req.model, body: { ...body, model: r.model }, purpose: req.purpose, timeoutMs: req.timeoutMs, compareGroup: req.compareGroup, scope: "client" });
 }
 
 /** One embedding from an OpenAI-compatible provider. Null on any failure (logged as commons.embed_failed); null without a call when the provider is not configured. */

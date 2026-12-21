@@ -831,3 +831,77 @@ test("402: falls back at once (no same-model retry), the attempt keeps the provi
   const last = await forward(req({}), sink());
   expect(last.error).toEqual({ code: "upstream.http_402", owner: "provider", retry: "never", status: 402, message: "Insufficient credits" });
 });
+
+// --- Outbound hardening Stage A: what the provider receives ------------------------
+
+const SK = "sk-ant-abcdefghijklmnopqrstu"; // masked as sk-ant…rstu
+const MASKED = "sk-ant…rstu";
+const OUT = { maskSecrets: true, piiDetect: true, piiMaxChars: 100_000, ownSecrets: [] as string[] };
+const anthropicOk = JSON.stringify({ id: "m", type: "message", role: "assistant", model: "served-model", content: [{ type: "text", text: "ok" }], stop_reason: "end_turn", usage: { input_tokens: 1, output_tokens: 1 } });
+const openaiOk = JSON.stringify({ id: "c", object: "chat.completion", model: "served-model", choices: [{ index: 0, message: { role: "assistant", content: "ok" }, finish_reason: "stop" }], usage: { prompt_tokens: 1, completion_tokens: 1 } });
+const loopBody = () => ({
+  model: "x",
+  max_tokens: 10,
+  messages: [
+    { role: "user", content: `key ${SK}` },
+    { role: "assistant", content: [{ type: "tool_use", id: "a", name: "read", input: {} }] },
+    { role: "user", content: [{ type: "tool_result", tool_use_id: "a", content: `file ${SK}` }, { type: "text", text: "ת.ז. 123456782 and dana@example.com" }] },
+  ],
+});
+const deepFreeze = <T>(v: T): T => {
+  if (v && typeof v === "object") for (const x of Object.values(v)) deepFreeze(x);
+  return Object.freeze(v);
+};
+
+test("outbound: the provider gets masked user text and untouched tool results; the count and the PII scan ride on Captured; the input is not mutated", async () => {
+  script = { body: anthropicOk };
+  const body = deepFreeze(loopBody());
+  const cap = await forward(req({ body, outbound: OUT }), sink());
+  const got = received!.body as any;
+  expect(got.messages[0].content).toBe(`key ${MASKED}`);
+  expect(got.messages[2].content[0].content).toBe(`file ${SK}`); // a tool result is never masked
+  expect(cap.outboundMasked).toBe(1);
+  const scan = await cap.piiScan;
+  expect(scan).toEqual({ pii: { il_id: 1, email: 1 }, toolResultSecrets: 1, skipped: false }); // new content only: the first message is not scanned again
+  for (const leak of ["123456782", "dana", SK]) expect(JSON.stringify(scan)).not.toContain(leak);
+});
+
+test("outbound off, or absent: the body goes as typed and Captured carries nothing", async () => {
+  script = { body: anthropicOk };
+  for (const outbound of [undefined, { ...OUT, maskSecrets: false, piiDetect: false }]) {
+    const cap = await forward(req({ body: loopBody(), outbound }), sink());
+    expect((received!.body as any).messages[0].content).toBe(`key ${SK}`);
+    expect(cap.outboundMasked ?? null).toBeNull();
+    expect(cap.piiScan).toBeUndefined();
+  }
+});
+
+test("outbound: a translated body (anthropic client, openai provider) is masked in the shape sent, tool messages untouched", async () => {
+  script = { body: openaiOk };
+  await forward(req({ kind: "openai", format: "anthropic", body: loopBody(), outbound: OUT }), sink());
+  const msgs = (received!.body as any).messages as any[];
+  expect(msgs.find((m) => m.role === "user").content).toBe(`key ${MASKED}`);
+  expect(msgs.find((m) => m.role === "tool").content).toBe(`file ${SK}`);
+});
+
+test("outbound: a fallback hop is masked too, and the count is the answering hop's", async () => {
+  byModel = { "served-model": { status: 503, body: "{}" }, "fb-model": { body: anthropicOk } };
+  try {
+    const cap = await forward(req({ body: loopBody(), outbound: OUT, fallback: [{ ...resolved("anthropic"), model: "fb-model" }] }), sink());
+    expect(models.slice(-2)).toEqual(["served-model", "fb-model"]);
+    expect((received!.body as any).messages[0].content).toBe(`key ${MASKED}`);
+    expect(cap.outboundMasked).toBe(1);
+  } finally {
+    byModel = null;
+  }
+});
+
+test("outbound: prepareBody reports the count through its third argument (0 for a clean body)", () => {
+  const sent = { masked: 0 };
+  prepareBody(req({ body: loopBody(), outbound: OUT }), undefined, sent);
+  expect(sent.masked).toBe(1);
+  const clean = req({ outbound: OUT });
+  const out = prepareBody(clean, undefined, sent);
+  expect(sent.masked).toBe(0);
+  expect((out.messages as any[])[0].content).toBe("hi");
+});
