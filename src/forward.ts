@@ -207,7 +207,7 @@ export async function forward(req: UpstreamRequest, sink: Sink): Promise<Capture
     const hop = { ...req, resolved: chain[i]! };
     const more = i < chain.length - 1;
     let got = await attempt(hop, sink, t0, more || (i === 0 && req.retry === true));
-    if (i === 0 && req.retry && "reason" in got) {
+    if (i === 0 && req.retry && "reason" in got && got.reason !== "payment_required") { // a 402 does not pass in a second
       const wait = retryDelay(got.retryAfter);
       if (wait !== null) {
         attempts.push(got); // not cooled: a transient failure the retry fixes must not bench the model
@@ -227,6 +227,19 @@ export async function forward(req: UpstreamRequest, sink: Sink): Promise<Capture
     if (reason && attempts.length) req.onAttempt?.({ model: hop.resolved.model, provider: hop.resolved.providerName, reason, status: reason === "unreachable" ? null : got.status, retryAfter: got.retryAfter, ms: Date.now() - t0 });
     return got;
   }
+}
+
+/** The provider's own words from an error body (`error.message`, else the text), at most 300 chars; the record masks it. */
+export function errorMessage(text: string): string | undefined {
+  let m: unknown = text;
+  try { const e = JSON.parse(text)?.error; m = typeof e === "string" ? e : e?.message ?? text; } catch { /* not JSON: the text itself */ }
+  return typeof m === "string" && m.trim() ? m.trim().slice(0, 300) : undefined;
+}
+
+/** The error body of a response about to be dropped, read for at most 1 s; undefined when it does not come. */
+async function peekError(res: Response): Promise<string | undefined> {
+  const text = await Promise.race([res.text().catch(() => ""), new Promise<string>((done) => setTimeout(() => done(""), 1000).unref())]);
+  return errorMessage(text);
 }
 
 /** Wave 3: the pause before the one retry: 300–800 ms jittered, or a Retry-After of at most 1 s; null (no retry) for a longer one. */
@@ -256,8 +269,8 @@ async function attempt(req: UpstreamRequest, sink: Sink, t0: number, mayFallBack
     servedModel: req.resolved.model, servedProvider: req.resolved.providerName, attempts: [], retryAfter: null, firstByteMs: null, responseBody: null, error: null, parseFault: null,
     translated, droppedFields: [],
   };
-  const failed = (status: number | null, retryAfter: string | null): Attempt =>
-    ({ model: req.resolved.model, provider: req.resolved.providerName, reason: reasonOf(status, status === null)!, status, retryAfter, ms: Date.now() - t0 });
+  const failed = (status: number | null, retryAfter: string | null, message?: string): Attempt =>
+    ({ model: req.resolved.model, provider: req.resolved.providerName, reason: reasonOf(status, status === null)!, status, retryAfter, ms: Date.now() - t0, ...(message ? { message } : {}) });
   let headed = false;
   const head = (status: number, headers: Record<string, string>) => { headed = true; sink.writeHead(status, headers); };
   const fault = () => { cap.parseFault ??= { code: "commons.parse_failed", owner: "commons", retry: "never" }; };
@@ -273,8 +286,10 @@ async function attempt(req: UpstreamRequest, sink: Sink, t0: number, mayFallBack
     cap.status = res.status;
     cap.retryAfter = res.headers.get("retry-after");
     if (mayFallBack && reasonOf(res.status, false) && !aborted()) {
-      res.body?.cancel().catch(() => undefined); // the failed body is dropped, never sent; not awaited, so a body that never ends cannot hold the fallback
-      return failed(res.status, res.headers.get("retry-after"));
+      // the failed body is never sent; a 402's is read (1 s at most) so the event says why (balance cap or key limit); the rest is cancelled, not awaited
+      const message = res.status === 402 ? await peekError(res) : undefined;
+      res.body?.cancel().catch(() => undefined);
+      return failed(res.status, res.headers.get("retry-after"), message);
     }
     const outHeaders: Record<string, string> = {};
     for (const name of ["content-type", "retry-after", "request-id", "x-request-id"]) { const v = res.headers.get(name); if (v) outHeaders[name] = v; }
@@ -324,7 +339,8 @@ async function attempt(req: UpstreamRequest, sink: Sink, t0: number, mayFallBack
         sink.write(Buffer.from(built ?? text));
       }
       if (!res.ok) {
-        cap.error = { code: `upstream.http_${res.status}`, owner: "provider", retry: res.status === 429 || res.status >= 500 ? "backoff" : "never", status: res.status };
+        const message = errorMessage(text);
+        cap.error = { code: `upstream.http_${res.status}`, owner: "provider", retry: res.status === 429 || res.status >= 500 ? "backoff" : "never", status: res.status, ...(message ? { message } : {}) };
       } else if (req.endpoint !== "count_tokens" && cap.responseBody && typeof cap.responseBody === "object") {
         const body = cap.responseBody as Obj;
         cap.summary = summarize(body, kind);

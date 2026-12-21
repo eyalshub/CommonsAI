@@ -373,14 +373,14 @@ test("upstream 429: status and body pass through unchanged; error upstream.http_
   expect(s.text()).toBe(body);
   expect(s.ended).toBe(true);
   expect(cap.status).toBe(429);
-  expect(cap.error).toEqual({ code: "upstream.http_429", owner: "provider", retry: "backoff", status: 429 });
+  expect(cap.error).toEqual({ code: "upstream.http_429", owner: "provider", retry: "backoff", status: 429, message: "slow down" });
   expect(cap.usage).toEqual(nullUsage);
   expect(cap.summary.stopReason).toBeNull();
   expect(cap.responseBody).toEqual(JSON.parse(body));
 
   script = { status: 400, body: "nope" };
   const cap2 = await forward(req({}), sink());
-  expect(cap2.error).toEqual({ code: "upstream.http_400", owner: "provider", retry: "never", status: 400 });
+  expect(cap2.error).toEqual({ code: "upstream.http_400", owner: "provider", retry: "never", status: 400, message: "nope" });
   expect(cap2.responseBody).toBe("nope");
 
   script = { status: 503, body: "" };
@@ -521,7 +521,7 @@ test("translated 429: client gets the Anthropic error envelope rate_limit_error 
   expect(s.headers["retry-after"]).toBe("7");
   expect(s.text()).toBe(toAnthropicError(429, body));
   expect(JSON.parse(s.text())).toMatchObject({ type: "error", error: { type: "rate_limit_error" } });
-  expect(cap.error).toEqual({ code: "upstream.http_429", owner: "provider", retry: "backoff", status: 429 });
+  expect(cap.error).toEqual({ code: "upstream.http_429", owner: "provider", retry: "backoff", status: 429, message: "slow down" });
   expect(cap.responseBody).toEqual(JSON.parse(body));
 });
 
@@ -738,7 +738,7 @@ test("no fallback set: a 429 is passed through exactly as before (existing asser
   expect(s.status).toBe(429);
   expect(s.headers["retry-after"]).toBe("7");
   expect(s.text()).toBe(body);
-  expect(cap.error).toEqual({ code: "upstream.http_429", owner: "provider", retry: "backoff", status: 429 });
+  expect(cap.error).toEqual({ code: "upstream.http_429", owner: "provider", retry: "backoff", status: 429, message: expect.any(String) });
   expect(cap.servedModel).toBe("served-model");
   expect(cap.attempts).toEqual([]);
   fresh();
@@ -817,4 +817,17 @@ test("wave 3: reasoning tokens from completion_tokens_details (non-stream and st
   const cap2 = await forward(req({ kind: "openai", body: { model: "x", stream: true, messages: [] } }), sink());
   expect(cap2.usage).toMatchObject({ output: 50, reasoning: 30 });
   fresh();
+});
+
+test("402: falls back at once (no same-model retry), the attempt keeps the provider's message, a final 402 keeps it in error.message", async () => {
+  fresh();
+  const msg = JSON.stringify({ error: { message: "Insufficient credits", code: 402 } });
+  byModel = { "served-model": { status: 402, body: msg }, "fallback-model": ok("from b") };
+  const cap = await forward(fallbackReq({ retry: true }), sink());
+  expect(models).toEqual(["served-model", "fallback-model"]);
+  expect(cap.attempts).toEqual([{ model: "served-model", provider: "anthropic", reason: "payment_required", status: 402, retryAfter: null, ms: expect.any(Number), message: "Insufficient credits" }]);
+  fresh();
+  script = { status: 402, body: msg };
+  const last = await forward(req({}), sink());
+  expect(last.error).toEqual({ code: "upstream.http_402", owner: "provider", retry: "never", status: 402, message: "Insufficient credits" });
 });

@@ -164,7 +164,7 @@ export type MeasureConfig = {
 /** M10.5 §2.2: USD per local day over every request except dashboard actions; `false` in YAML (null here) turns a level off. */
 /** M10.5 §4.2: serve writes one copy of commons.db a day into `dir` and keeps the newest `keep`; off when dir is null. */
 export type BackupConfig = { dir: string | null; keep: number };
-export type SpendConfig = { warn_usd: number | null; hard_usd: number | null };
+export type SpendConfig = { warn_usd: number | null; hard_usd: number | null; conversation_warn_usd?: number | null };
 /** A client known by its token (M6 §6.1); project defaults to "personal" in chat mode (D3). */
 export type ClientProfile = {
   token?: string; // absent only for clients.app (refused there), which /v1 can therefore never select
@@ -330,7 +330,7 @@ const schema = z
       })
       .default({}),
     spend: z
-      .object({ warn_usd: usdOrOff.default(1), hard_usd: usdOrOff.default(3) })
+      .object({ warn_usd: usdOrOff.default(1), hard_usd: usdOrOff.default(3), conversation_warn_usd: usdOrOff.default(1) })
       .refine(
         (s) =>
           s.hard_usd === null ||
@@ -757,6 +757,7 @@ memory:
 spend:                    # USD per local day over every request except dashboard actions
   warn_usd: 1             # one spend.warn event a day and a red Overview line; false = off
   hard_usd: 3             # new requests refused (403 spend_cap) until "Allow more today" or tomorrow; false = no limit
+  conversation_warn_usd: 1   # one spend.conversation_warn event the first time a conversation's reported cost passes this; warns only; false = off
                           # per client: clients.<name>.limits: { daily_usd: 1, rpm: 20 } (403 client_spend_cap, 429 client_rate_limit)
 
 backup:

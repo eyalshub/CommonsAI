@@ -75,7 +75,21 @@ export type ServerDeps = {
   smart?: SmartState; // M11: per-process smart-routing state (regenerate detection, cap event day)
   clientWindow?: RateWindow; // row 11: each client's requests of the last minute, made on first use
   spendWarned?: string; // M10.5 §2.3: the local day spend.warn was written for, so it is written once a day per process
+  convWarned?: Set<string>; // conversations spend.conversation_warn was written for, once each per process
 };
+
+/** One `spend.conversation_warn` event when a conversation's reported cost passes `spend.conversation_warn_usd`; warns only, never refuses; fails open. */
+function warnConversation(deps: ServerDeps, conversationId: string): void {
+  const limit = deps.config.spend?.conversation_warn_usd;
+  const seen = (deps.convWarned ??= new Set());
+  if (limit == null || seen.has(conversationId)) return;
+  try {
+    const spent = (deps.store.db.prepare("select sum(cost_usd) as s from requests where conversation_id = ?").get(conversationId) as { s: number | null }).s ?? 0;
+    if (spent < limit) return;
+    seen.add(conversationId);
+    deps.event?.({ kind: "refusal", code: "spend.conversation_warn", owner: "commons", message: `$${spent.toFixed(4)} reported in this conversation, over spend.conversation_warn_usd $${limit.toFixed(2)}`, conversationId, json: { spent, limit_usd: limit } });
+  } catch { /* a busy database must not cost the client its answer */ }
+}
 const HOOK_ROUTE = "/v1/hooks/claude-code";
 
 // what the app chat route learns from the pipeline (Commons App G2): the commons.route, commons.memory and commons.done events
@@ -890,7 +904,7 @@ async function handle(
   let skipped: Resolved | undefined;
   if (tier) {
     const alts = pickFallbacks(all, resolved.model, cool);
-    if (alts.length && cool.isCool(resolved.model))
+    if (alts.length && cool.isCoolFor(resolved))
       [skipped, resolved, ...fallback] = [resolved, ...alts];
     else fallback = alts;
     fallback = fallback.slice(0, Math.min(deps.config.routing.fallback_hops ?? 1, MAX_HOPS)); // Wave 3: up to 2 hops
@@ -953,7 +967,10 @@ async function handle(
       headers[k] = v;
   const commonsMs = Math.ceil(since(arrival));
   // a failed model is cooled the moment its attempt is classified, not after the fallback's stream ends; forward only calls this when a fallback was attempted
-  const onAttempt = (a: Attempt) => cool.coolDown(a.model, a.retryAfter);
+  const onAttempt = (a: Attempt) => {
+    cool.coolDown(a.model, a.retryAfter);
+    if (a.status === 402) cool.coolProvider(a.provider); // the credit is the account's: every model of that provider is out, a fallback goes elsewhere
+  };
   const forwardBody = guardToolContext(
     ctx?.body ?? body,
     format,
@@ -1072,6 +1089,7 @@ async function handle(
         delta.kind !== "side_call"
       )
         deps.turns.apply(conversationId, requestId, seq, delta, captured.summary);
+      warnConversation(deps, conversationId);
     } catch (e) {
       log(typed(e, "record.turn_failed"), ids);
     }
@@ -1120,6 +1138,7 @@ async function handle(
           status: a.status,
           retry_after: a.retryAfter,
           tier,
+          ...(a.message ? { message: a.message } : {}),
         },
       });
     }

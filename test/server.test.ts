@@ -159,7 +159,7 @@ test("upstream 500 passes through and is recorded as upstream.http_500 with no t
   expect(res.status).toBe(500);
   expect(await res.text()).toBe(c.mock.calls[0]!.response);
   const [row] = rows();
-  expect(JSON.parse(row!.error_json)).toEqual({ code: "upstream.http_500", owner: "provider", retry: "backoff", status: 500 });
+  expect(JSON.parse(row!.error_json)).toMatchObject({ code: "upstream.http_500", owner: "provider", retry: "backoff", status: 500 });
   expect(row).toMatchObject({ turn_id: null, usage_input: null, cache_read: null, stop_reason: null });
   expect(turns()).toHaveLength(0);
   expect(c.logs).toEqual([expect.objectContaining({ code: "upstream.http_500" })]);

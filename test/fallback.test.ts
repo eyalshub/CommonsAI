@@ -110,3 +110,13 @@ test("config: routing.fallback defaults to true; false accepted; a string is a C
   expect(() => loadConfig(write(`${base}routing: { fallback: "yes" }\n`), { A: "k" })).toThrow(ConfigError);
   expect(() => loadConfig(write(`${base}routing: { fallback: "yes" }\n`), { A: "k" })).toThrow(/^routing\.fallback: /);
 });
+
+test("402 is payment_required; coolProvider cools every model of that provider and pickFallback goes to another provider", () => {
+  expect(reasonOf(402, false)).toBe("payment_required");
+  const c = new Cooldowns();
+  const all = [r("a", "openai"), r("b", "openai"), r("g", "anthropic")];
+  c.coolProvider("openai", 300, T);
+  expect(c.isCoolFor(all[1]!, T)).toBe(true);
+  expect(pickFallback(all, "a", c, T)?.model).toBe("g");
+  expect(pickFallback(all, "a", c, T + 301_000)?.model).toBe("b");
+});

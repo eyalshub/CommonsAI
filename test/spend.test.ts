@@ -93,7 +93,7 @@ models: [{ name: m, provider: anthropic, tier: fast }]
 ${extra}`);
     return loadConfig(file, {});
   };
-  expect(load("").spend).toEqual({ warn_usd: 1, hard_usd: 3 });
-  expect(load("spend: { hard_usd: false }").spend).toEqual({ warn_usd: 1, hard_usd: null });
+  expect(load("").spend).toEqual({ warn_usd: 1, hard_usd: 3, conversation_warn_usd: 1 });
+  expect(load("spend: { hard_usd: false }").spend).toEqual({ warn_usd: 1, hard_usd: null, conversation_warn_usd: 1 });
   expect(() => load("spend: { warn_usd: 5, hard_usd: 2 }")).toThrow(/spend\.hard_usd/);
 });

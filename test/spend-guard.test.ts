@@ -98,3 +98,14 @@ test("a failing spend check is logged and the request is served", async () => {
   }
 });
 
+
+test("conversation_warn_usd: one spend.conversation_warn per conversation however many requests, served as usual; off (null) writes none", async () => {
+  c.config.spend = { warn_usd: null, hard_usd: null, conversation_warn_usd: 0 }; // 0: the first reported cost (even $0) crosses it
+  expect((await post("/v1/messages", anthropic)).status).toBe(200);
+  expect((await post("/v1/messages", anthropic)).status).toBe(200);
+  expect(events("spend.conversation_warn")).toHaveLength(1);
+  c.config.spend = { warn_usd: null, hard_usd: null, conversation_warn_usd: null };
+  const before = events("spend.conversation_warn").length;
+  await post("/v1/chat/completions", openai);
+  expect(events("spend.conversation_warn")).toHaveLength(before);
+});

@@ -1,11 +1,13 @@
 import type { Resolved } from "./catalog.ts";
 
-export type FallbackReason = "rate_limited" | "unavailable" | "unreachable" | "cooldown";
+export type FallbackReason = "rate_limited" | "unavailable" | "unreachable" | "cooldown" | "payment_required";
 /** One attempt that did not answer: failed upstream before its first byte, or skipped by the server because its model was cool. */
-export type Attempt = { model: string; provider: string; reason: FallbackReason; status: number | null; retryAfter: string | null; ms: number };
+export type Attempt = { model: string; provider: string; reason: FallbackReason; status: number | null; retryAfter: string | null; ms: number; message?: string };
 
 export const COOLDOWN_DEFAULT_S = 5;
 export const COOLDOWN_MAX_S = 60;
+/** A 402 is the account's (credit gone), not the model's: the whole provider is cool this long, so a fallback goes to another provider. */
+export const PAYMENT_COOLDOWN_S = 300;
 
 /** Seconds from a Retry-After header: an integer, or an HTTP date relative to `now`; anything else, or a past date, is the default; capped. */
 function retrySeconds(retryAfter: string | null, now: number): number {
@@ -32,6 +34,16 @@ export class Cooldowns {
     return t;
   }
 
+  /** Cools every model of `provider` for `seconds` (a 402). */
+  coolProvider(provider: string, seconds = PAYMENT_COOLDOWN_S, now = Date.now()): void {
+    this.until.set(`provider:${provider}`, now + seconds * 1000);
+  }
+
+  /** The model is cool, or its whole provider is. */
+  isCoolFor(r: Pick<Resolved, "model" | "providerName">, now = Date.now()): boolean {
+    return this.isCool(r.model, now) || this.isCool(`provider:${r.providerName}`, now);
+  }
+
   isCool(model: string, now = Date.now()): boolean {
     const t = this.until.get(model);
     if (t === undefined) return false;
@@ -41,17 +53,18 @@ export class Cooldowns {
   }
 }
 
-/** The fallback class of a first attempt: 429, 5xx or a fetch that threw; a 4xx, a 200 and a mid-stream close are not. */
+/** The fallback class of a first attempt: 429, 402, 5xx or a fetch that threw; any other 4xx, a 200 and a mid-stream close are not. */
 export function reasonOf(status: number | null, unreachable: boolean): FallbackReason | null {
   if (unreachable) return "unreachable";
   if (status === 429) return "rate_limited";
+  if (status === 402) return "payment_required";
   if (status !== null && status >= 500) return "unavailable";
   return null;
 }
 
 /** Every candidate that is not the failed model and not cool, in catalog order (Wave 3: the server takes the first hops from it). */
 export function pickFallbacks(all: Resolved[], failed: string, cool: Cooldowns, now = Date.now()): Resolved[] {
-  return all.filter((r) => r.model !== failed && !cool.isCool(r.model, now));
+  return all.filter((r) => r.model !== failed && !cool.isCoolFor(r, now));
 }
 
 /** The first of `pickFallbacks`. */
