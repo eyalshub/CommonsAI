@@ -313,3 +313,36 @@ test("validateProposedSpace warnings: same tools, tool not in space.yaml, overri
     "agents/w1.md: the prompt has no out-of-scope, stop, output cue",
   ]);
 });
+
+// ---- createSpaceFromFiles ----
+import { createSpaceFromFiles } from "../src/spaces.ts";
+
+test("createSpaceFromFiles writes a valid proposal that loads", () => {
+  const root = tmp();
+  const files = templateFiles("space-architect");
+  createSpaceFromFiles(root, "arch", { ...files, spaceYaml: files.spaceYaml.replace("id: space-architect", "id: arch") });
+  expect(loadSpace(root, "arch")).toMatchObject({ id: "arch", def: { id: "arch", lead: "architect" } });
+  expect(readdirSync(join(root, "arch")).sort()).toEqual(["agents", "space.yaml"]);
+  expect(readdirSync(join(root, "arch", "agents"))).toEqual(["architect.md"]);
+});
+
+test("createSpaceFromFiles refuses errors and writes nothing", () => {
+  const root = tmp();
+  const blank = templateFiles("blank");
+  const e = err(() => createSpaceFromFiles(root, "x", { spaceYaml: blank.spaceYaml.replace("id: blank", "id: x"), agents: [...blank.agents, subAgent("extra", [])] }));
+  expect(e).toMatchObject({ status: 400 });
+  expect(e.message).toMatch(/^space\.invalid: .*orphan file/);
+  expect(existsSync(join(root, "x"))).toBe(false);
+  expect(existsSync(join(root, ".x.tmp"))).toBe(false);
+});
+
+test("createSpaceFromFiles: an agent name that is a path never reaches the disk; id rules; an existing id is 409", () => {
+  const root = tmp();
+  const blank = templateFiles("blank");
+  const yaml = blank.spaceYaml.replace("id: blank", "id: x");
+  expect(err(() => createSpaceFromFiles(root, "x", { spaceYaml: yaml, agents: [...blank.agents, { name: "../evil", content: blank.agents[0]!.content }] })).status).toBe(400);
+  expect(existsSync(join(root, "..", "evil.md"))).toBe(false);
+  expect(err(() => createSpaceFromFiles(root, "..", { ...blank, spaceYaml: yaml })).status).toBe(400);
+  createSpaceFromFiles(root, "x", { ...blank, spaceYaml: yaml });
+  expect(err(() => createSpaceFromFiles(root, "x", { ...blank, spaceYaml: yaml }))).toMatchObject({ status: 409, code: "space.exists" });
+});

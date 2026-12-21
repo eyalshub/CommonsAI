@@ -395,3 +395,24 @@ export function validateProposedSpace(files: ProposedSpace, id: string): SpaceCh
   }
   return result();
 }
+
+/** Writes an approved proposal as a new space: validated first (errors refuse, warnings do not), written to a temp sibling, then renamed into place. */
+export function createSpaceFromFiles(root: string, id: string, files: ProposedSpace): Space {
+  if (!SPACE_ID.test(id)) throw new SpaceError(400, "id: invalid");
+  const dir = join(root, id);
+  if (existsSync(dir)) throw new SpaceError(409, "space.exists");
+  const check = validateProposedSpace(files, id);
+  if (!check.ok) throw new SpaceError(400, `space.invalid: ${check.errors.join("; ")}`);
+  const tmp = join(root, `.${id}.tmp`);
+  rmSync(tmp, { recursive: true, force: true });
+  try {
+    mkdirSync(join(tmp, "agents"), { recursive: true });
+    writeFileSync(join(tmp, "space.yaml"), files.spaceYaml);
+    for (const a of files.agents) writeFileSync(join(tmp, "agents", `${a.name}.md`), a.content); // names passed validateProposedSpace: NAME only
+    renameSync(tmp, dir);
+  } catch (e) {
+    rmSync(tmp, { recursive: true, force: true });
+    throw e;
+  }
+  return loadSpace(root, id)!;
+}
