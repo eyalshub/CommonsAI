@@ -113,3 +113,11 @@ test("proposeSpace gives the architect the real tool list and warns on an invent
   expect(sent[0]!.system).toMatch(/no tool that reads or writes files/i);
   expect(p.check.warnings).toContain('tool "write_file" is not an available tool here: it can never run');
 });
+
+test("a Hebrew description reaches the architect intact and the proposal is still checked", async () => {
+  const description = 'מרחב שעוזר לי לתכנן ארוחות: "ערב" אחד בכל יום,\nבלי בשר';
+  const { ask, sent } = stub(reply());
+  const p = await proposeSpace(ask, { description, id: "mine" });
+  expect(sent[0]!.user).toContain(description);
+  expect(p.check.ok).toBe(true);
+});
