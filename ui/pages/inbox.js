@@ -4,6 +4,7 @@ import { html, Load, table, whenCell } from "../lib/view.js";
 import { get } from "../lib/api.js";
 import { link } from "../lib/url.js";
 import { metricText, num } from "../lib/format.js";
+import { t } from "../lib/i18n.js";
 
 /** A link to a conversation as a cell. @param {string | null | undefined} id */
 const conv = (id) => (id ? { text: id, href: link("conversations", id) } : "—");
@@ -16,69 +17,69 @@ const conv = (id) => (id ? { text: id, href: link("conversations", id) } : "—"
 export function inboxSections(inbox, tz) {
   return [
     {
-      key: "unassigned", title: "Memories with no project",
+      key: "unassigned", title: t("title.memoriesWithNoProject"),
       table: {
-        columns: ["Title", "Kind", "Content", "Updated"],
+        columns: [t("col.title"), t("col.kind"), t("col.content"), t("col.updated")],
         rows: inbox.unassigned.map((/** @type {any} */ m) => ({ key: m.id, href: link("memories", m.id), cells: [m.title, m.kind, m.content, whenCell(m.updated_at, tz)] })),
-        empty: "No memory waits for a project. Reflection files a memory under _unassigned when its conversation had none; you move it to a project from the Memory page.",
+        empty: t("empty.noMemoryWaitsFor"),
       },
     },
     {
-      key: "open_annotations", title: "Open flags",
+      key: "open_annotations", title: t("title.openFlags"),
       table: {
-        columns: ["Label", "Target", "Id", "Expected", "Note", "Flagged"],
+        columns: [t("col.label"), t("col.target"), t("col.id"), t("col.expected"), t("col.note"), t("col.flagged")],
         rows: inbox.open_annotations.map((/** @type {any} */ a) => ({
           key: a.id, cells: [a.label, a.target_kind, a.target_kind === "conversation" ? conv(a.target_id) : a.target_id, a.ref_id ?? "—", a.note ?? "—", whenCell(a.created_at, tz)],
         })),
-        empty: "No open flag. A flag set on a request, turn, conversation or memory (with a label and a line) waits here until it is resolved.",
+        empty: t("empty.noOpenFlagA"),
       },
     },
     {
-      key: "new_error_codes", title: "Error codes first seen this week",
+      key: "new_error_codes", title: t("title.errorCodesFirstSeen"),
       table: {
-        columns: ["Code", "Owner", "Kind", "First seen", "Last seen", "Count"],
+        columns: [t("col.code"), t("col.owner"), t("col.kind"), t("col.firstSeen"), t("col.lastSeen"), t("col.count")],
         rows: inbox.new_error_codes.map((/** @type {any} */ e) => ({ key: `${e.code}|${e.owner}|${e.kind}`, cells: [e.code, e.owner ?? "—", e.kind, whenCell(e.first_at, tz), whenCell(e.last_at, tz), { text: num(e.count), cls: "num" }] })),
         empty: `No error, refusal or auth code appeared for the first time in ${inbox.week}. A code never seen before this week lands here.`,
       },
     },
     {
-      key: "threshold_breaches", title: "Warnings (last 7 days)",
+      key: "threshold_breaches", title: t("title.warningsLast7Days"),
       table: {
-        columns: ["Metric", "Value"],
+        columns: [t("col.metric"), t("col.value")],
         rows: inbox.threshold_breaches.map((/** @type {any} */ b) => ({ key: b.name, cls: "warn", cells: [b.name.replaceAll("_", " "), metricText(b.name, b)] })),
-        empty: "No metric crossed its warning threshold over the last 7 days (thresholds: dashboard.thresholds, or the §8 defaults).",
+        empty: t("empty.noMetricCrossedIts"),
       },
     },
     {
-      key: "ui_memory", title: "Chat UIs sending their own memory",
+      key: "ui_memory", title: t("title.chatUisSendingTheir"),
       table: {
-        columns: ["Conversation", "Profile", "Requests", "Last"],
+        columns: [t("col.conversation"), t("col.profile"), t("col.requests"), t("col.last")],
         rows: inbox.ui_memory.map((/** @type {any} */ u) => ({ key: u.conversation_id, href: link("conversations", u.conversation_id), cells: [u.conversation_id, u.profile ?? "agent", { text: num(u.requests), cls: "num" }, whenCell(u.last_at, tz)] })),
-        empty: "No chat request this week carried the UI's own memory. When LibreChat or Open WebUI inject theirs next to Commons', the conversation shows here.",
+        empty: t("empty.noChatRequestThis"),
       },
     },
     {
-      key: "parked", title: "Reflection parked",
+      key: "parked", title: t("title.reflectionParked"),
       table: {
-        columns: ["Conversation", "Project", "Reflected through turn", "Last"],
+        columns: [t("col.conversation"), t("col.project"), t("col.reflectedThroughTurn"), t("col.last")],
         rows: inbox.parked.map((/** @type {any} */ c) => ({ key: c.id, href: link("conversations", c.id), cells: [c.id, c.project ?? "—", { text: num(c.reflected_through), cls: "num" }, whenCell(c.last_at, tz)] })),
-        empty: "No conversation is parked. Reflection parks one when saving its memories fails, and retries it later.",
+        empty: t("empty.noConversationIsParked"),
       },
     },
     {
-      key: "conversation_splits", title: "Conversation splits (last 7 days)",
+      key: "conversation_splits", title: t("title.conversationSplitsLast7"),
       table: {
-        columns: ["Earlier", "Later", "Kind", "Profile", "Project"],
+        columns: [t("col.earlier"), t("col.later"), t("col.kind"), t("col.profile"), t("col.project")],
         rows: inbox.conversation_splits.map((/** @type {any} */ p) => ({ key: `${p.a}|${p.b}`, cells: [conv(p.a), conv(p.b), p.kind, p.profile ?? "agent", p.project ?? "—"] })),
-        empty: "No conversation split in two. A chat whose history was trimmed, or whose key changed mid-history, shows here as a pair.",
+        empty: t("empty.noConversationSplitIn"),
       },
     },
     {
       key: "baseline_sample", title: `memory_baseline sample for ${inbox.week}`,
       table: {
-        columns: ["Request", "Conversation", "At", "Injected memories"],
+        columns: [t("col.request"), t("col.conversation"), t("col.at"), t("col.injectedMemories")],
         rows: inbox.baseline_sample.map((/** @type {any} */ r) => ({ key: r.request_id, href: link("conversations", r.conversation_id), cells: [r.request_id, conv(r.conversation_id), whenCell(r.at, tz), r.memory_ids.join(", ")] })),
-        empty: "No sample yet: it draws 5 turn-starting requests that had a memory injected, from before this week. Requests with injected memories fill it.",
+        empty: t("empty.noSampleYetIt"),
       },
     },
   ];
@@ -92,7 +93,7 @@ export const sectionView = (s) => html`<section class="inbox" aria-labelledby=${
 
 /** @param {import("../app.js").PageProps} p */
 export function Inbox({ tz }) {
-  return html`<h1>Inbox</h1>
+  return html`<h1>${t("inbox.inbox")}</h1>
     <p class="muted">The weekly pass (§13): triage memories with no project, read the flags and the warnings, flag the memory_baseline sample. Flagging comes with the Annotations page (stage 6).</p>
     <${Load} load=${() => get("inbox")} poll view=${(/** @type {any} */ d) => inboxSections(d, tz).map(sectionView)} />`;
 }

@@ -8,6 +8,7 @@ import { link } from "../lib/url.js";
 import { ms, num, when } from "../lib/format.js";
 import { requestView } from "./conversation.js";
 import { Act } from "./memory.js";
+import { t } from "../lib/i18n.js";
 
 const PAGE = 50;
 
@@ -16,7 +17,7 @@ export const outcomeOf = (r) => r.failure ?? (r.partial || r.failed ? "partial" 
 
 /** @param {any[]} items @param {string} tz @returns {import("../lib/view.js").TableModel} */
 export const runTable = (items, tz) => ({
-  columns: ["At", "Conversation", "Turns", "Returned", "Saved", "Unchanged", "Failed", "Outcome", "Model", "Usage in / out", "Duration", "Prompt hash"],
+  columns: [t("col.at"), t("col.conversation"), t("col.turns"), t("col.returned"), t("col.saved"), t("col.unchanged"), t("col.failed"), t("col.outcome"), t("col.model"), t("col.usageInOut"), t("col.duration"), t("col.promptHash")],
   rows: items.map((r) => ({
     key: r.id,
     href: link("reflection", r.id),
@@ -27,30 +28,30 @@ export const runTable = (items, tz) => ({
       outcomeOf(r), r.model, `${num(r.usage_input)} / ${num(r.usage_output)}`, { text: ms(r.ms), cls: "num" }, { text: r.prompt_hash ?? "—", cls: "mono" },
     ],
   })),
-  empty: "No reflection run matches. The worker reflects a conversation after it has been quiet (memory.quiet_minutes); Run now below starts one.",
+  empty: t("empty.noReflectionRunMatches"),
 });
 
 /** Conversations parked after failed saves: reflection skips them until Run now. @param {any[]} parked @param {string} tz @returns {import("../lib/view.js").TableModel} */
 export const parkedTable = (parked, tz) => ({
-  columns: ["Conversation", "Project", "Last failure", "Reflected through turn", "Last request"],
+  columns: [t("col.conversation"), t("col.project"), t("col.lastFailure"), t("col.reflectedThroughTurn"), t("col.lastRequest")],
   rows: parked.map((c) => ({ key: c.id, href: link("conversations", c.id), cells: [c.id, c.project ?? "—", c.last_failure, { text: num(c.reflected_through), cls: "num" }, whenCell(c.last_at, tz)] })),
-  empty: "No parked conversation. A conversation whose saves keep failing is parked here until Run now un-parks it.",
+  empty: t("empty.noParkedConversationA"),
 });
 
 /** Maintenance events (promotions, expiries, their failures). @param {any[]} events @param {string} tz @returns {import("../lib/view.js").TableModel} */
 export const maintenanceTable = (events, tz) => ({
-  columns: ["At", "Code", "Memory", "Message", "Details"],
+  columns: [t("col.at"), t("col.code"), t("col.memory"), t("col.message"), t("col.details")],
   rows: events.map((e) => ({
     key: e.id,
     cls: /failed/.test(e.code ?? "") ? "warn" : undefined,
     cells: [whenCell(e.at, tz), e.code ?? "—", e.ref_id ? { text: e.ref_id, href: link("memories", e.ref_id) } : "—", e.message ?? "—", e.json ?? "—"],
   })),
-  empty: "No maintenance yet. After each pass the worker promotes scheduled memories that came due and expires old ones, and records it here.",
+  empty: t("empty.noMaintenanceYetAfter"),
 });
 
 /** The run's save decisions: one per returned item, linked to its memory. @param {any[]} decisions @param {string} tz @returns {import("../lib/view.js").TableModel} */
 export const runDecisionTable = (decisions, tz) => ({
-  columns: ["At", "Memory", "Outcome", "Relationship", "Judge", "Judge time", "Candidates", "Best match", "Error"],
+  columns: [t("col.at"), t("col.memory"), t("col.outcome"), t("col.relationship"), t("col.judge"), t("col.judgeTime"), t("col.candidates"), t("col.bestMatch"), t("col.error")],
   rows: decisions.map((d) => ({
     key: d.id,
     cls: d.error_code ? "warn" : undefined,
@@ -59,7 +60,7 @@ export const runDecisionTable = (decisions, tz) => ({
       { text: ms(d.judge_ms), cls: "num" }, { text: num(d.candidates), cls: "num" }, d.best_json ?? "—", d.error_code ?? "—",
     ],
   })),
-  empty: "No save decision: the reply did not parse, the call failed, or it returned no item.",
+  empty: t("empty.noSaveDecisionThe"),
 });
 
 /** The reflection URL filters as the API query. @param {Record<string, string>} state */
@@ -69,13 +70,13 @@ export const runQuery = (state) => ({ failure: state.failure, cursor: state.curs
 export function listView(page, status, state, tz) {
   const { cursor, ...filters } = state;
   return html`${table(runTable(page.items, tz))}
-    <nav class="pager" aria-label="Pages">
-      ${cursor ? html`<a href=${link("reflection", null, filters)}>First page</a>` : null}
-      ${page.next ? html`<a href=${link("reflection", null, { ...filters, cursor: page.next })}>Next page</a>` : null}
+    <nav class="pager" aria-label=${t("common.pages")}>
+      ${cursor ? html`<a href=${link("reflection", null, filters)}>${t("common.firstPage")}</a>` : null}
+      ${page.next ? html`<a href=${link("reflection", null, { ...filters, cursor: page.next })}>${t("common.nextPage")}</a>` : null}
     </nav>
-    <h2>Parked conversations</h2>
+    <h2>${t("reflection.parkedConversations")}</h2>
     ${table(parkedTable(status.parked, tz))}
-    <h2>Maintenance</h2>
+    <h2>${t("reflection.maintenance")}</h2>
     ${table(maintenanceTable(status.maintenance, tz))}`;
 }
 
@@ -86,20 +87,20 @@ export function runView(d, tz, reload) {
   return html`<p><a href=${link("reflection")}>← Reflection</a></p>
     <h1>${`Reflection run ${r.id}`}</h1>
     ${facts([
-      ["Conversation", html`<a href=${link("conversations", r.conversation_id)}>${r.conversation_id}</a>`], ["At", when(r.at, tz)], ["Turns", `${r.from_turn}–${r.to_turn} (${num(r.turns)})`],
-      ["Returned", num(r.memories_returned)], ["Saved / unchanged / failed", `${num(r.saved)} / ${num(r.unchanged)} / ${num(r.failed)}`], ["Outcome", outcomeOf(r)],
-      ["Reply parsed", r.parse_ok ? "yes" : "no"], ["Attempts", num(r.attempts)], ["Model", r.model], ["Usage in / out", `${num(r.usage_input)} / ${num(r.usage_output)}`], ["Duration", ms(r.ms)],
-      ["Prompt hash", r.prompt_hash], ["Raw reply file", r.raw_reply_path ? `${r.raw_reply_path} (kept under data_dir; open it from there)` : "not kept (kept only when the reply failed to parse)"],
+      [t("label.conversation"), html`<a href=${link("conversations", r.conversation_id)}>${r.conversation_id}</a>`], [t("label.at"), when(r.at, tz)], [t("label.turns"), `${r.from_turn}–${r.to_turn} (${num(r.turns)})`],
+      [t("label.returned"), num(r.memories_returned)], [t("label.savedUnchangedFailed"), `${num(r.saved)} / ${num(r.unchanged)} / ${num(r.failed)}`], [t("label.outcome"), outcomeOf(r)],
+      [t("label.replyParsed"), r.parse_ok ? "yes" : "no"], [t("label.attempts"), num(r.attempts)], [t("label.model"), r.model], [t("label.usageInOut"), `${num(r.usage_input)} / ${num(r.usage_output)}`], [t("label.duration"), ms(r.ms)],
+      [t("label.promptHash"), r.prompt_hash], [t("label.rawReplyFile"), r.raw_reply_path ? `${r.raw_reply_path} (kept under data_dir; open it from there)` : "not kept (kept only when the reply failed to parse)"],
     ])}
     <div class="actions row">
       <${Act} action="run" id=${r.conversation_id} onDone=${reload} />
       <${Act} action="dry_run" id=${r.conversation_id} defaults=${range} onDone=${() => {}} />
       <${Act} action="flag" id=${r.id} kind="reflection_run" onDone=${reload} />
     </div>
-    <h2>Items and their save decisions</h2>
+    <h2>${t("reflection.itemsAndTheirSave")}</h2>
     ${table(runDecisionTable(d.decisions, tz))}
-    <h2>Own-call requests</h2>
-    ${d.requests.length ? d.requests.map((/** @type {any} */ q) => requestView(q, tz)) : empty("No own-call request linked to this run (runs before M6 recorded none).")}`;
+    <h2>${t("reflection.ownCallRequests")}</h2>
+    ${d.requests.length ? d.requests.map((/** @type {any} */ q) => requestView(q, tz)) : empty(t("empty.noOwnCallRequest"))}`;
 }
 
 /** @param {string} name @param {string} label @param {Record<string, string>} state @param {string[]} options */
@@ -121,10 +122,10 @@ export function Reflection({ id, state, tz }) {
     const [page, status] = await Promise.all([get("reflection/runs", runQuery(state)), get("reflection/status")]);
     return { page, status };
   };
-  return html`<h1>Reflection</h1>
+  return html`<h1>${t("reflection.reflection")}</h1>
     <form class="filters row" onSubmit=${apply} role="search">
       ${select("failure", "Outcome", state, ["none", "partial", "parse", "save", "call"])}
-      <button type="submit">Apply</button> <a href=${link("reflection")}>Clear</a>
+      <button type="submit">${t("common.apply")}</button> <a href=${link("reflection")}>${t("common.clear")}</a>
     </form>
     <div class="actions row">
       <${Act} action="run" id=${null} onDone=${() => {}} />

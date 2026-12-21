@@ -5,6 +5,7 @@ import { get, post } from "../lib/api.js";
 import { link } from "../lib/url.js";
 import { bytes, dayRange, metricText, money, num, pct, spendText } from "../lib/format.js";
 import { stackedBar } from "../lib/chart.js";
+import { t } from "../lib/i18n.js";
 
 /** D1: the two chat UIs and the agent are always side by side, in this order. */
 export const D1_COLUMNS = ["librechat", "openwebui", "agent"];
@@ -61,9 +62,9 @@ export function questionTile(metrics) {
 
 /** Top conversations by known cost, unknown rows beside it (never $0 for unknowns). @param {{ id: string, cost: number, unknown_rows: number }[]} top @returns {import("../lib/view.js").TableModel} */
 export const topTable = (top) => ({
-  columns: ["Conversation", "Cost"],
+  columns: [t("col.conversation"), t("col.cost")],
   rows: top.map((c) => ({ key: c.id, href: link("conversations", c.id), cells: [c.id, cellNum(spendText(c.cost, c.unknown_rows))] })),
-  empty: "No conversation had a request in this range. Requests through Commons (Claude Code, LibreChat, Open WebUI) fill this list.",
+  empty: t("empty.noConversationHadA"),
 });
 
 /** @param {ReturnType<typeof metricTiles>[number]} t */
@@ -77,40 +78,40 @@ function spendChart(cost, range) {
   const by = new Map((cost.groups ?? []).map((/** @type {any} */ g) => [g.key, g]));
   const labels = dayRange(range.from, range.to);
   const series = ["agent", "side", "overhead"].map((k) => ({ name: k, values: labels.map((d) => /** @type {any} */ (by.get(d))?.[k] ?? 0) }));
-  return html`<ul class="legend">${series.map((s, i) => html`<li><span class=${`key s${i}`}></span>${s.name}</li>`)}</ul>${figure(stackedBar({ title: "Spend per day (known cost)", labels, series, format: money }))}`;
+  return html`<ul class="legend">${series.map((s, i) => html`<li><span class=${`key s${i}`}></span>${s.name}</li>`)}</ul>${figure(stackedBar({ title: t("title.spendPerDayKnown"), labels, series, format: money }))}`;
 }
 
 /**
  * M10.5 §2.4: today's spend of every request against spend.warn_usd and the day's limit; over the limit, a form to allow more today.
- * @param {{ day: string, spent: number, warn_usd: number | null, hard_usd: number | null, allowed_usd: number, limit_usd: number | null }} t
+ * @param {{ day: string, spent: number, warn_usd: number | null, hard_usd: number | null, allowed_usd: number, limit_usd: number | null }} d
  */
-export function spendToday(t) {
-  const over = t.limit_usd !== null && t.spent >= t.limit_usd;
-  const warn = t.warn_usd !== null && t.spent >= t.warn_usd;
-  const levels = [t.warn_usd !== null ? `warn ${money(t.warn_usd)}` : null, t.limit_usd !== null ? `limit ${money(t.limit_usd)}${t.allowed_usd ? ` (${money(t.allowed_usd)} allowed today)` : ""}` : "no limit"];
+export function spendToday(d) {
+  const over = d.limit_usd !== null && d.spent >= d.limit_usd;
+  const warn = d.warn_usd !== null && d.spent >= d.warn_usd;
+  const levels = [d.warn_usd !== null ? `warn ${money(d.warn_usd)}` : null, d.limit_usd !== null ? `limit ${money(d.limit_usd)}${d.allowed_usd ? ` (${money(d.allowed_usd)} allowed today)` : ""}` : "no limit"];
   /** @param {SubmitEvent} e */
   const allow = async (e) => {
     e.preventDefault();
     const usd = Number(new FormData(/** @type {HTMLFormElement} */ (e.currentTarget)).get("usd"));
-    if (!(usd > 0) || !confirm(`Allow ${money(usd)} more spend today (${t.day})? Requests stop again once it is spent.`)) return;
+    if (!(usd > 0) || !confirm(`Allow ${money(usd)} more spend today (${d.day})? Requests stop again once it is spent.`)) return;
     try {
       await post("spend/allow", { usd });
     } catch (err) {
       alert(/** @type {Error} */ (err).message);
     }
   };
-  return html`<p class=${over || warn ? "bad" : "muted"}>Spent today (${t.day}, every request): ${money(t.spent)} · ${levels.filter(Boolean).join(" · ")}${over ? " · new requests are refused" : warn ? " · over the warning level" : ""}</p>
-    ${over ? html`<form class="row" onSubmit=${allow}><label>Allow more today (USD) <input name="usd" type="number" min="0.01" max="100" step="0.01" value=${t.hard_usd ?? 1} /></label> <button type="submit">Allow more today</button></form>` : null}`;
+  return html`<p class=${over || warn ? "bad" : "muted"}>Spent today (${d.day}, every request): ${money(d.spent)} · ${levels.filter(Boolean).join(" · ")}${over ? " · new requests are refused" : warn ? " · over the warning level" : ""}</p>
+    ${over ? html`<form class="row" onSubmit=${allow}><label>${t("overview.allowMoreTodayUsd")} <input name="usd" type="number" min="0.01" max="100" step="0.01" value=${d.hard_usd ?? 1} /></label> <button type="submit">${t("overview.allowMoreToday")}</button></form>` : null}`;
 }
 
 /**
  * Memory Stage 1c: today's five pipeline counters (`GET /sensors`), as facts; the embedding rate n/a with no call today.
- * @param {{ turns_detected: number, reflections_run: number, candidates_extracted: number, candidates_admitted: number, embed_success_rate: number | null }} t
+ * @param {{ turns_detected: number, reflections_run: number, candidates_extracted: number, candidates_admitted: number, embed_success_rate: number | null }} d
  * @returns {[string, string][]}
  */
-export const pipelineFacts = (t) => [
-  ["Turns detected", num(t.turns_detected)], ["Reflections run", num(t.reflections_run)], ["Candidates extracted", num(t.candidates_extracted)],
-  ["Candidates admitted", num(t.candidates_admitted)], ["Embedding success", t.embed_success_rate === null ? "n/a (no calls today)" : pct(t.embed_success_rate)],
+export const pipelineFacts = (d) => [
+  [t("label.turnsDetected"), num(d.turns_detected)], [t("label.reflectionsRun"), num(d.reflections_run)], [t("label.candidatesExtracted"), num(d.candidates_extracted)],
+  [t("label.candidatesAdmitted"), num(d.candidates_admitted)], [t("label.embeddingSuccess"), d.embed_success_rate === null ? "n/a (no calls today)" : pct(d.embed_success_rate)],
 ];
 
 /** The page body for one answer of each read (exported for the XSS test). @param {{ overview: any, metrics: any, cost: any, sensors?: any }} d */
@@ -120,29 +121,29 @@ export function view({ overview: o, metrics, cost, sensors }) {
   const s = o.storage;
   return html`
     <p class=${warned ? "warn tile" : "muted"}>${warned ? `${warned} metric${warned > 1 ? "s" : ""} over the warning threshold (marked "warning" below).` : "No metric over its warning threshold in this range."}</p>
-    <h2>Spend</h2>
+    <h2>${t("overview.spend")}</h2>
     ${facts([
-      ["Total", spendText(Math.round((o.spend.agent + o.spend.side + o.spend.overhead) * 1e6) / 1e6, o.spend.unknown_rows)],
-      ["Agent (known)", money(o.spend.agent)], ["Side models (known)", money(o.spend.side)], ["Commons overhead (known)", money(o.spend.overhead)],
+      [t("label.total"), spendText(Math.round((o.spend.agent + o.spend.side + o.spend.overhead) * 1e6) / 1e6, o.spend.unknown_rows)],
+      [t("label.agentKnown"), money(o.spend.agent)], [t("label.sideModelsKnown"), money(o.spend.side)], [t("label.commonsOverheadKnown"), money(o.spend.overhead)],
     ])}
     <div class="tiles">${tile(questionTile(metrics.metrics))}</div>
     ${spendToday(o.spend_today)}
     ${spendChart(cost, o.range)}
-    <h2>Clients side by side</h2>
+    <h2>${t("overview.clientsSideBySide")}</h2>
     <p class="muted">LibreChat and Open WebUI (chat profiles) and the agent (requests with no profile), ${o.range.from} to ${o.range.to}. Turns and context status count turn-starting requests; cost is known cost, unknown rows beside it.</p>
     ${table(profileTable(o.profiles))}
-    ${sensors ? html`<h2>Memory pipeline (today)</h2>
+    ${sensors ? html`<h2>${t("overview.memoryPipelineToday")}</h2>
       ${sensors.alerts.length ? html`<p class="warn tile">${sensors.alerts.map((/** @type {{ message: string }} */ a) => a.message).join(" ")}</p>` : html`<p class="muted">No pipeline alert in the last 24 hours.</p>`}
       ${facts(pipelineFacts(sensors.today))}` : null}
-    <h2>Metrics</h2>
+    <h2>${t("overview.metrics")}</h2>
     <div class="tiles">${tiles.map(tile)}</div>
-    <h2>Top conversations by cost</h2>
+    <h2>${t("overview.topConversationsByCost")}</h2>
     ${table(topTable(o.top_conversations))}
-    <h2>Inbox and storage</h2>
+    <h2>${t("overview.inboxAndStorage")}</h2>
     ${facts([
-      ["Inbox", html`<a href=${link("inbox")}>${o.inbox_count ? `${num(o.inbox_count)} items need you` : "nothing waiting"}</a>`],
-      ["Database", bytes(s.db_bytes)], ["Trajectories", bytes(s.trajectories_bytes)],
-      ["Requests per day (30 d)", num(Math.round(s.requests_per_day_30d * 10) / 10)], ["Growth per day", bytes(s.bytes_per_day)],
+      [t("label.inbox"), html`<a href=${link("inbox")}>${o.inbox_count ? `${num(o.inbox_count)} items need you` : "nothing waiting"}</a>`],
+      [t("label.database"), bytes(s.db_bytes)], [t("label.trajectories"), bytes(s.trajectories_bytes)],
+      ["Requests per day (30 d)", num(Math.round(s.requests_per_day_30d * 10) / 10)], [t("label.growthPerDay"), bytes(s.bytes_per_day)],
       ["Projected in 30 days", html`<span class=${s.warn ? "bad" : ""}>${bytes(s.projected_bytes_30d)}${s.warn ? " · over storage_warn_gb" : ""}</span>`],
     ])}`;
 }
@@ -154,7 +155,7 @@ export function Overview({ state, tz }) {
     const [overview, metrics, cost, sensors] = await Promise.all([get("overview", { range, tz }), get("metrics", { range, tz }), get("cost", { range, tz, group: "day" }), get("sensors").catch(() => null)]); // a failed /sensors leaves the rest of Overview working (no pipeline section)
     return { overview, metrics, cost, sensors };
   };
-  return html`<h1>Overview</h1>
-    <nav class="seg" aria-label="Range">${RANGES.map(([k, label]) => html`<a href=${link("overview", null, { range: k })} aria-current=${k === range ? "true" : undefined}>${label}</a>`)}</nav>
+  return html`<h1>${t("overview.overview")}</h1>
+    <nav class="seg" aria-label=${t("common.range")}>${RANGES.map(([k, label]) => html`<a href=${link("overview", null, { range: k })} aria-current=${k === range ? "true" : undefined}>${label}</a>`)}</nav>
     <${Load} load=${load} poll view=${view} />`;
 }

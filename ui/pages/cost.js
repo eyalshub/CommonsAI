@@ -6,6 +6,7 @@ import { get } from "../lib/api.js";
 import { link } from "../lib/url.js";
 import { dayRange, money, num, spendText, when } from "../lib/format.js";
 import { stackedBar } from "../lib/chart.js";
+import { t } from "../lib/i18n.js";
 
 export const GROUPS = ["day", "model", "provider", "profile", "project", "purpose"];
 const RANGES = [["1d", "Today"], ["7d", "7 days"], ["30d", "30 days"]];
@@ -14,7 +15,7 @@ const cellNum = (/** @type {string} */ text) => ({ text, cls: "num" });
 
 /** One row per group key: agent, side, overhead, the total with its unknown rows, reported and priced sums. @param {any[]} groups @param {string} group @returns {import("../lib/view.js").TableModel} */
 export const costTable = (groups, group) => ({
-  columns: [group[0]?.toUpperCase() + group.slice(1), "Agent (known)", "Side (known)", "Overhead (known)", "Total", "Reported", "Priced", "Unknown rows"],
+  columns: [group[0]?.toUpperCase() + group.slice(1), t("col.agentKnown"), t("col.sideKnown"), t("col.overheadKnown"), t("col.total"), t("col.reported"), t("col.priced"), t("col.unknownRows")],
   rows: groups.map((g) => ({
     key: g.key,
     cells: [
@@ -22,14 +23,14 @@ export const costTable = (groups, group) => ({
       cellNum(money(g.reported)), cellNum(money(g.priced)), cellNum(num(g.unknown_rows)),
     ],
   })),
-  empty: "No request in this range. Every request through Commons, and Commons' own calls, are priced here.",
+  empty: t("empty.noRequestInThis"),
 });
 
 /** Rows whose cost is unknown, with the reason. @param {any[]} unknown @param {string} tz @returns {import("../lib/view.js").TableModel} */
 export const unknownTable = (unknown, tz) => ({
-  columns: ["At", "Request", "Model", "Why unknown"],
+  columns: [t("col.at"), t("col.request"), t("col.model"), t("col.whyUnknown")],
   rows: unknown.map((u) => ({ key: u.request_id, href: u.conversation_id ? link("conversations", u.conversation_id) : undefined, cells: [whenCell(u.at, tz), u.request_id, u.model ?? "—", REASONS[u.reason] ?? u.reason ?? "—"] })),
-  empty: "Every row in this range has a known cost.",
+  empty: t("empty.everyRowInThis"),
 });
 
 /** $ per million tokens, or "—" when the model has no such price. @param {number | null | undefined} p */
@@ -37,14 +38,14 @@ const perM = (p) => (p === null || p === undefined ? "—" : `$${p}`);
 
 /** The price snapshot of each engine run: one row per run and model. @param {any[]} runs @param {string} tz @returns {import("../lib/view.js").TableModel} */
 export const priceTable = (runs, tz) => ({
-  columns: ["Run", "Version", "Started", "Model", "In / M", "Out / M", "Cache read / M", "Cache write / M"],
+  columns: [t("col.run"), t("col.version"), t("col.started"), t("col.model"), t("col.inM"), t("col.outM"), t("col.cacheReadM"), t("col.cacheWriteM")],
   rows: runs.flatMap((r) =>
     Object.entries(r.prices ?? {}).map(([model, p]) => ({
       key: `${r.id}|${model}`,
       cells: [r.id, r.version, when(r.started_at, tz), model, cellNum(perM(p?.in)), cellNum(perM(p?.out)), cellNum(perM(p?.cache_read)), cellNum(perM(p?.cache_write))],
     })),
   ),
-  empty: "No engine run with a price: models without a price in commons.yaml are priced unknown.",
+  empty: t("empty.noEngineRunWith"),
 });
 
 /** The chart's data: agent / side / overhead per key; days fill the range's gaps. @param {any} cost */
@@ -59,17 +60,17 @@ export function view(cost, tz) {
   const s = cost.spend;
   const { labels, series } = costSeries(cost);
   return html`${facts([
-      ["Total", spendText(Math.round((s.agent + s.side + s.overhead) * 1e6) / 1e6, s.unknown_rows)],
-      ["Agent (known)", money(s.agent)], ["Side models (known)", money(s.side)], ["Commons overhead (known)", money(s.overhead)], ["Rows of unknown cost", num(s.unknown_rows)],
+      [t("label.total"), spendText(Math.round((s.agent + s.side + s.overhead) * 1e6) / 1e6, s.unknown_rows)],
+      [t("label.agentKnown"), money(s.agent)], [t("label.sideModelsKnown"), money(s.side)], [t("label.commonsOverheadKnown"), money(s.overhead)], [t("label.rowsOfUnknownCost"), num(s.unknown_rows)],
     ])}
     <ul class="legend">${series.map((x, i) => html`<li><span class=${`key s${i}`}></span>${x.name}</li>`)}</ul>
     ${figure(stackedBar({ title: `Known cost by ${cost.group}`, labels, series, format: money }))}
     ${table(costTable(cost.groups, cost.group))}
     <p>Saved by routing ${typeof cost.saved_usd === "number" ? money(cost.saved_usd) : "n/a"} · <a href=${link("routing", null)}>Routing →</a></p>
-    <h2>Unknown cost</h2>
+    <h2>${t("cost.unknownCost")}</h2>
     <p class="muted">Rows priced unknown are counted, never as $0. Up to 200 shown; a row opens its conversation.</p>
     ${table(unknownTable(cost.unknown, tz))}
-    <h2>Prices as of each engine run</h2>
+    <h2>${t("cost.pricesAsOfEach")}</h2>
     <p class="muted">The snapshots of the latest 20 engine runs started by the end of this range, in dollars per million tokens. Each request is priced with the snapshot of the run that served it; a reported cost wins over it.</p>
     ${table(priceTable(cost.runs ?? [], tz))}`;
 }
@@ -78,8 +79,8 @@ export function view(cost, tz) {
 export function Cost({ state, tz }) {
   const range = ["1d", "7d", "30d"].includes(state.range ?? "") ? /** @type {string} */ (state.range) : "7d";
   const group = GROUPS.includes(state.group ?? "") ? /** @type {string} */ (state.group) : "day";
-  return html`<h1>Cost</h1>
-    <nav class="seg" aria-label="Range">${RANGES.map(([k, label]) => html`<a href=${link("cost", null, { range: k, group })} aria-current=${k === range ? "true" : undefined}>${label}</a>`)}</nav>
+  return html`<h1>${t("cost.cost")}</h1>
+    <nav class="seg" aria-label=${t("common.range")}>${RANGES.map(([k, label]) => html`<a href=${link("cost", null, { range: k, group })} aria-current=${k === range ? "true" : undefined}>${label}</a>`)}</nav>
     <nav class="seg" aria-label="Group by">${GROUPS.map((g) => html`<a href=${link("cost", null, { range, group: g })} aria-current=${g === group ? "true" : undefined}>${g}</a>`)}</nav>
     <${Load} load=${() => get("cost", { range, tz, group })} poll view=${(/** @type {any} */ d) => view(d, tz)} />`;
 }

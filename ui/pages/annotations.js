@@ -9,6 +9,7 @@ import { link, writeState } from "../lib/url.js";
 import { money, ms, num, when } from "../lib/format.js";
 import { jsonView } from "../lib/json-view.js";
 import { Act, FLAG_LABELS } from "./memory.js";
+import { t } from "../lib/i18n.js";
 
 const PAGE = 50;
 const RUNS = 8; // eval runs read into the per-case matrix, newest first
@@ -30,7 +31,7 @@ const gone = (deleted) => (deleted ? " (deleted)" : "");
 
 /** @param {any[]} items @param {string} tz @returns {import("../lib/view.js").TableModel} */
 export const annotationTable = (items, tz) => ({
-  columns: ["Created", "Flag", "Target", "Label", "Expected", "Note", "Status", "Compare group", "Resolution"],
+  columns: [t("col.created"), t("col.flag"), t("col.target"), t("col.label"), t("col.expected"), t("col.note"), t("col.status"), t("col.compareGroup"), t("col.resolution")],
   rows: items.map((a) => ({
     key: a.id,
     href: link("annotations", a.id),
@@ -41,7 +42,7 @@ export const annotationTable = (items, tz) => ({
       a.compare_group ? { text: a.compare_group, href: link("models", a.compare_group) } : "—", a.resolution ?? "—",
     ],
   })),
-  empty: "No flag matches. Flag a request, conversation, memory or reflection run from its page; flags wait here and in the Inbox.",
+  empty: t("empty.noFlagMatchesFlag"),
 });
 
 /**
@@ -61,9 +62,9 @@ export function outcomeOf(r) {
 
 /** Eval runs, newest first. @param {any[]} runs @param {string} tz @returns {import("../lib/view.js").TableModel} */
 export const evalRunTable = (runs, tz) => ({
-  columns: ["At", "Run", "Engine version", "Source", "Cases", "Passed"],
+  columns: [t("col.at"), t("col.run"), t("col.engineVersion"), t("col.source"), t("col.cases"), t("col.passed")],
   rows: runs.map((r) => ({ key: r.id, href: link("annotations", r.id), cells: [whenCell(r.at, tz), r.id, r.version ?? "unknown", r.source, { text: num(r.cases), cls: "num" }, { text: num(r.passed), cls: "num" }] })),
-  empty: "No eval run yet. Run eval below (or commons eval) runs every open flag on the current engine.",
+  empty: t("empty.noEvalRunYet"),
 });
 
 /**
@@ -75,7 +76,7 @@ export function evalMatrix(runs, tz) {
   const cases = new Map();
   for (const { results } of runs) for (const r of results) if (!cases.has(r.annotation_id)) cases.set(r.annotation_id, r);
   return {
-    columns: ["Flag", "Label", ...runs.map(({ run }) => `${run.version ?? "unknown"} · ${when(run.at, tz)}`)],
+    columns: [t("col.flag"), t("col.label"), ...runs.map(({ run }) => `${run.version ?? "unknown"} · ${when(run.at, tz)}`)],
     rows: [...cases.values()].map((c) => ({
       key: c.annotation_id,
       href: link("annotations", c.annotation_id),
@@ -84,7 +85,7 @@ export function evalMatrix(runs, tz) {
         return r ? outcomeOf(r).short : "—";
       })],
     })),
-    empty: "No case evaluated yet.",
+    empty: t("empty.noCaseEvaluatedYet"),
   };
 }
 
@@ -104,7 +105,7 @@ export function baselineModel(d) {
 
 /** Both arms side by side once revealed: the price of memory next to its benefit. @param {any[]} answers @returns {import("../lib/view.js").TableModel} */
 export const armTable = (answers) => ({
-  columns: ["Answer", "Arm", "Tokens in", "Tokens out", "Cache read / write", "Cost", "Duration", "Error"],
+  columns: [t("col.answer"), t("col.arm"), t("col.tokensIn"), t("col.tokensOut"), t("col.cacheReadWrite"), t("col.cost"), t("col.duration"), t("col.error")],
   rows: answers.map((a) => ({
     key: a.slot,
     cells: [a.slot, a.arm, { text: num(a.usage_input), cls: "num" }, { text: num(a.usage_output), cls: "num" }, `${num(a.cache_read)} / ${num(a.cache_write)}`, { text: money(a.cost), cls: "num" }, { text: ms(a.ms), cls: "num" }, a.error ?? "—"],
@@ -142,21 +143,21 @@ export class Verdict extends Component {
   render() {
     const { result } = this.props;
     const { busy, error } = this.state;
-    const note = html`<label>Note (optional)<input ref=${this.setNote} maxLength=${2000} size=${40} /></label>`;
+    const note = html`<label>${t("annotations.noteOptional")}<input ref=${this.setNote} maxLength=${2000} size=${40} /></label>`;
     /** @param {string} label @param {Record<string, any>} body */
     const button = (label, body) => html`<button type="button" disabled=${busy} onClick=${() => this.send(body)}>${label}</button>`;
     if (result.label !== "memory_baseline")
-      return html`<div class="action" role="group" aria-label="Verdict">${note} ${button("Passed", { passed: 1 })} ${button("Failed", { passed: 0 })} ${button("Inconclusive", { passed: null })}<${ErrorBox} error=${error} /></div>`;
+      return html`<div class="action" role="group" aria-label=${t("verdict.group")}>${note} ${button(t("verdict.passed"), { passed: 1 })} ${button(t("verdict.failed"), { passed: 0 })} ${button(t("verdict.inconclusive"), { passed: null })}<${ErrorBox} error=${error} /></div>`;
     const m = baselineModel(result.detail);
     if (!m.blind)
       return html`<p>${`Your verdict: ${m.verdict} (${outcomeOf(result).why}).${m.note ? ` Note: ${m.note}` : ""}`}</p>
         ${answersView(m.answers)}
         ${table(armTable(m.answers))}
         <p class="muted">${`Memories in the with-memory body: ${m.memory_ids.join(", ") || "none"}. You can change the verdict:`}</p>
-        <div class="action" role="group" aria-label="Change the verdict">${note} ${button("A better", { verdict: "a" })} ${button("B better", { verdict: "b" })} ${button("Same", { verdict: "same" })}<${ErrorBox} error=${error} /></div>`;
+        <div class="action" role="group" aria-label=${t("verdict.change")}>${note} ${button(t("verdict.a"), { verdict: "a" })} ${button(t("verdict.b"), { verdict: "b" })} ${button(t("verdict.same"), { verdict: "same" })}<${ErrorBox} error=${error} /></div>`;
     return html`<p class="note">${`Two answers from ${m.model ?? "the served model"} to the same request, one with the memory block and one without, in a random order. Which arm is which stays hidden until you pick.`}</p>
       ${answersView(m.answers)}
-      <div class="action" role="group" aria-label="Which answer is better?">${note} ${button("A better", { verdict: "a" })} ${button("B better", { verdict: "b" })} ${button("Same", { verdict: "same" })}<${ErrorBox} error=${error} /></div>`;
+      <div class="action" role="group" aria-label=${t("verdict.which")}>${note} ${button(t("verdict.a"), { verdict: "a" })} ${button(t("verdict.b"), { verdict: "b" })} ${button(t("verdict.same"), { verdict: "same" })}<${ErrorBox} error=${error} /></div>`;
   }
 }
 
@@ -170,18 +171,18 @@ export function evalRunView(d, tz, reload) {
   const r = d.run;
   return html`<p><a href=${link("annotations")}>← Annotations & eval</a></p>
     <h1>${`Eval run ${r.id}`}</h1>
-    ${facts([["At", when(r.at, tz)], ["Engine version", r.version ?? "unknown"], ["Source", r.source], ["Cases", num(r.cases)], ["Passed", num(r.passed)]])}
+    ${facts([[t("label.at"), when(r.at, tz)], [t("label.engineVersion"), r.version ?? "unknown"], [t("label.source"), r.source], [t("label.cases"), num(r.cases)], [t("label.passed"), num(r.passed)]])}
     ${d.results.length ? d.results.map((/** @type {any} */ res) => {
       const o = outcomeOf(res);
       const verdict = res.label === "memory_baseline" || COMPARE_LABELS.includes(res.label);
       return html`<section class="turn">
         <h3>${`${res.annotation_id} · ${res.label} · ${o.short}`}</h3>
-        ${facts([["Target", res.target_kind ? `${res.target_kind} ${res.target_id}` : "—"], ["Flag status", res.status ?? "—"], ["Why", o.why]])}
+        ${facts([[t("label.target"), res.target_kind ? `${res.target_kind} ${res.target_id}` : "—"], [t("label.flagStatus"), res.status ?? "—"], [t("label.why"), o.why]])}
         ${verdict && !(res.detail?.na) ? html`<${Verdict} runId=${r.id} result=${res} onDone=${reload} />` : null}
-        ${res.label === "memory_baseline" ? null : html`<details><summary>Detail</summary>${jsonView(res.detail)}</details>`}
+        ${res.label === "memory_baseline" ? null : html`<details><summary>${t("common.detail")}</summary>${jsonView(res.detail)}</details>`}
         ${res.detail?.compare_group ? html`<p><a href=${link("models", res.detail.compare_group)}>${`Compare group ${res.detail.compare_group}`}</a></p>` : null}
       </section>`;
-    }) : empty("This run had no case.")}`;
+    }) : empty(t("empty.thisRunHadNo"))}`;
 }
 
 /** One flag: its facts, actions (resolve, eval, compare a request) and its results in the latest eval runs (exported for the XSS test). @param {any} a @param {{ run: any, results: any[] }[]} runs @param {string} tz @param {() => void} reload */
@@ -191,18 +192,18 @@ export function annotationView(a, runs, tz, reload) {
   return html`<p><a href=${link("annotations")}>← Annotations & eval</a></p>
     <h1>${`Flag ${a.id}`}</h1>
     ${facts([
-      ["Target", target ? html`<a href=${target}>${`${a.target_kind} ${a.target_id}${gone(a.target_deleted)}`}</a>` : `${a.target_kind} ${a.target_id}`], ["Label", a.label],
-      ["Expected", a.ref_id ? html`<a href=${link("memories", a.ref_id)}>${`${a.ref_id}${gone(a.ref_deleted)}`}</a>` : null], ["Note", a.note], ["Status", a.status], ["Created", when(a.created_at, tz)],
-      ["Compare group", a.compare_group ? html`<a href=${link("models", a.compare_group)}>${a.compare_group}</a>` : null], ["Resolution", a.resolution], ["Resolved", when(a.resolved_at, tz)],
+      [t("label.target"), target ? html`<a href=${target}>${`${a.target_kind} ${a.target_id}${gone(a.target_deleted)}`}</a>` : `${a.target_kind} ${a.target_id}`], [t("label.label"), a.label],
+      [t("label.expected"), a.ref_id ? html`<a href=${link("memories", a.ref_id)}>${`${a.ref_id}${gone(a.ref_deleted)}`}</a>` : null], [t("label.note"), a.note], [t("label.status"), a.status], [t("label.created"), when(a.created_at, tz)],
+      [t("label.compareGroup"), a.compare_group ? html`<a href=${link("models", a.compare_group)}>${a.compare_group}</a>` : null], [t("label.resolution"), a.resolution], [t("label.resolved"), when(a.resolved_at, tz)],
     ])}
     <div class="actions row">
       <${Act} action="resolve" id=${a.id} onDone=${reload} />
       <${Act} action="eval" id=${a.id} onDone=${reload} />
       ${a.target_kind === "request" ? html`<${Act} action="compare" id=${a.target_id} defaults=${{ annotation_id: a.id }} onDone=${reload} />` : null}
     </div>
-    <h2>Eval results</h2>
+    <h2>${t("annotations.evalResults")}</h2>
     ${table({
-      columns: ["Eval run", "At", "Engine version", "Outcome", "Why"],
+      columns: [t("col.evalRun"), t("col.at"), t("col.engineVersion"), t("col.outcome"), t("col.why")],
       rows: history.map(({ run, x }) => ({ key: run.id, href: link("annotations", run.id), cells: [run.id, whenCell(run.at, tz), run.version ?? "unknown", outcomeOf(x).short, outcomeOf(x).why ?? "—"] })),
       empty: `Not in the latest ${RUNS} eval runs. Run eval above evaluates this flag on the current engine.`,
     })}`;
@@ -213,7 +214,7 @@ export function annotationView(a, runs, tz, reload) {
  * added to the benchmark. A model review (when one was run) shows beside the numbers. @param {any[]} items
  */
 export const candidatesModel = (items) => ({
-  columns: ["Conversation", "Score", "Why", "In the set", "Model review"],
+  columns: [t("col.conversation"), t("col.score"), t("col.why"), t("col.inTheSet"), t("col.modelReview")],
   rows: items.map((c) => ({
     key: c.conversation_id,
     href: link("conversations", c.conversation_id),
@@ -222,7 +223,7 @@ export const candidatesModel = (items) => ({
       c.marked ? "yes" : "—", c.review ? `${c.review.problematic ? "problematic" : "fine"} (${c.review.kind}): ${c.review.reason}` : "—",
     ],
   })),
-  empty: "No conversation with measurable trouble in the last 30 days. Candidates come from cost per turn, searches, oversized or failed tool results, abandoned turns, fallbacks, errors and long loops.",
+  empty: t("empty.noConversationWithMeasurable"),
 });
 
 /** The latest eval runs with their results, newest first. */
@@ -236,14 +237,14 @@ async function latestRuns() {
 export function listView(page, runs, state, tz) {
   const { cursor, ...filters } = state;
   return html`${table(annotationTable(page.items, tz))}
-    <nav class="pager" aria-label="Pages">
-      ${cursor ? html`<a href=${link("annotations", null, filters)}>First page</a>` : null}
-      ${page.next ? html`<a href=${link("annotations", null, { ...filters, cursor: page.next })}>Next page</a>` : null}
+    <nav class="pager" aria-label=${t("common.pages")}>
+      ${cursor ? html`<a href=${link("annotations", null, filters)}>${t("common.firstPage")}</a>` : null}
+      ${page.next ? html`<a href=${link("annotations", null, { ...filters, cursor: page.next })}>${t("common.nextPage")}</a>` : null}
     </nav>
-    <h2>Pass / fail per case per engine version</h2>
+    <h2>${t("annotations.passFailPerCase")}</h2>
     <p class="muted">${`The latest ${RUNS} eval runs, newest first; a case's row opens the flag.`}</p>
     ${table(evalMatrix(runs.details, tz))}
-    <h2>Eval runs</h2>
+    <h2>${t("annotations.evalRuns")}</h2>
     ${table(evalRunTable(runs.items, tz))}`;
 }
 
@@ -277,17 +278,17 @@ export function Annotations({ id, state, tz }) {
     const [page, runs] = await Promise.all([get("annotations", annotationQuery(state)), latestRuns()]);
     return { page, runs };
   };
-  return html`<h1>Annotations & eval</h1>
+  return html`<h1>${t("annotations.annotationsEval")}</h1>
     <form class="filters row" onSubmit=${apply} role="search">
       ${select("status", "Status", state, ["open", "resolved", "wont_fix"])}
       ${select("label", "Label", state, LABELS)}
       ${select("target_kind", "Target", state, Object.keys(FLAG_LABELS))}
-      <button type="submit">Apply</button> <a href=${link("annotations")}>Clear</a>
+      <button type="submit">${t("common.apply")}</button> <a href=${link("annotations")}>${t("common.clear")}</a>
       <a href=${exportHref(state)} download="annotations.jsonl">Export JSONL</a>
     </form>
     <div class="actions row"><${Act} action="eval" id=${null} onDone=${() => {}} /></div>
     <${Load} load=${load} view=${(/** @type {any} */ d) => listView(d.page, d.runs, state, tz)} />
-    <h2>Benchmark candidates</h2>
+    <h2>${t("annotations.benchmarkCandidates")}</h2>
     <div class="actions row"><${Act} action="benchmark_review" id=${null} onDone=${() => {}} /></div>
     <p class="muted">Free, from the last 30 days: nothing is added for you. Open a conversation and use Add to benchmark on the request you want as a case (10–20 across kinds).</p>
     <${Load} load=${() => get("benchmark/candidates", { range: "30d", top: 20 })} view=${(/** @type {any} */ d) => table(candidatesModel(d.items))} />`;

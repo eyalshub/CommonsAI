@@ -34,55 +34,55 @@ const appView = (s) => html`${facts(appProfileFacts(s))}<p class="muted">${t("se
 
 /** Providers with the presence of their key, never its text. @param {Record<string, any>} providers @returns {import("../lib/view.js").TableModel} */
 export const providerTable = (providers) => ({
-  columns: ["Provider", "Kind", "URL", "Key"],
+  columns: [t("col.provider"), t("col.kind"), t("col.url"), t("col.key")],
   rows: Object.entries(providers).map(([name, p]) => ({ key: name, cls: p.key ? undefined : "warn", cells: [name, p.kind, p.url ?? "default", present(!!p.key)] })),
-  empty: "No provider in commons.yaml.",
+  empty: t("empty.noProviderInCommons"),
 });
 
 /** Client profiles with the presence of their token. @param {Record<string, any>} clients @returns {import("../lib/view.js").TableModel} */
 export const clientTable = (clients) => ({
-  columns: ["Profile", "Mode", "Project", "Side models", "Session header", "Token"],
+  columns: [t("col.profile"), t("col.mode"), t("col.project"), t("col.sideModels"), t("col.sessionHeader"), t("col.token")],
   rows: Object.entries(clients).map(([name, c]) => ({ key: name, cells: [name, c.mode, c.project ?? "—", (c.side_models ?? []).join(", ") || "—", c.session_header ?? "—", present(!!c.token)] })),
-  empty: "No client profile: every request is an agent request (LibreChat and Open WebUI need a profile each, see the README).",
+  empty: t("empty.noClientProfileEvery"),
 });
 
 /** Engine runs, newest first. @param {any[]} runs @param {string} tz @returns {import("../lib/view.js").TableModel} */
 export const engineRunTable = (runs, tz) => ({
-  columns: ["Started", "Run", "Kind", "Command", "Version", "Git", "Config hash"],
+  columns: [t("col.started"), t("col.run"), t("col.kind"), t("col.command"), t("col.version"), t("col.git"), t("col.configHash")],
   rows: runs.map((r) => ({ key: r.id, cells: [whenCell(r.started_at, tz), r.id, r.kind, r.command ?? "—", r.version, { text: r.git_sha ?? "—", cls: "mono" }, { text: r.config_hash || "—", cls: "mono" }] })),
-  empty: "No engine run recorded.",
+  empty: t("empty.noEngineRunRecorded"),
 });
 
 /** Rows per table, bytes when measured. @param {any[]} tables @returns {import("../lib/view.js").TableModel} */
 export const tableSizes = (tables) => ({
-  columns: ["Table", "Rows", "Bytes"],
+  columns: [t("col.table"), t("col.rows"), t("col.bytes")],
   rows: tables.map((t) => ({ key: t.name, cells: [t.name, cellNum(num(t.rows)), cellNum(t.bytes === null ? "not measured" : bytes(t.bytes))] })),
 });
 
 /** §11.3 storage: sizes, growth, the 30-day projection against storage_warn_gb. @param {any} s @param {number} warnGb @returns {[string, string][]} */
 export const storageFacts = (s, warnGb) => [
-  ["Database", bytes(s.db_bytes)], ["Trajectories", bytes(s.trajectories_bytes)], ["Requests per day (30 d)", num(Math.round(s.requests_per_day_30d * 10) / 10)],
-  ["Growth per day", bytes(s.bytes_per_day)], ["Projected in 30 days", bytes(s.projected_bytes_30d)],
+  [t("label.database"), bytes(s.db_bytes)], [t("label.trajectories"), bytes(s.trajectories_bytes)], ["Requests per day (30 d)", num(Math.round(s.requests_per_day_30d * 10) / 10)],
+  [t("label.growthPerDay"), bytes(s.bytes_per_day)], ["Projected in 30 days", bytes(s.projected_bytes_30d)],
   ["Warning at (storage_warn_gb)", `${num(warnGb)} GB${s.warn ? " · over it now" : s.projected_bytes_30d !== null && s.projected_bytes_30d > warnGb * 1e9 ? " · the projection passes it" : ""}`],
 ];
 
 /** The page body for one answer (exported for the XSS test). @param {any} d @param {boolean} sized @param {string} tz */
 export function view(d, sized, tz) {
   const { providers, clients, ...rest } = d.config;
-  return html`<h2>Running</h2>
-    ${facts([["Dashboard API p95 (30 d)", metricText("dashboard_api_ms_p95", d.dashboard_api_ms_p95)], ["Port", String(d.config.port)], ["Time zone", d.config.timezone], ["Data directory", d.config.data_dir]])}
-    <h2>Providers</h2>
+  return html`<h2>${t("settings.running")}</h2>
+    ${facts([["Dashboard API p95 (30 d)", metricText("dashboard_api_ms_p95", d.dashboard_api_ms_p95)], [t("label.port"), String(d.config.port)], [t("label.timeZone"), d.config.timezone], [t("label.dataDirectory"), d.config.data_dir]])}
+    <h2>${t("settings.providers")}</h2>
     ${table(providerTable(providers))}
-    <h2>Client profiles</h2>
+    <h2>${t("settings.clientProfiles")}</h2>
     ${table(clientTable(clients))}
-    <h2>Engine runs</h2>
+    <h2>${t("settings.engineRuns")}</h2>
     ${table(engineRunTable(d.runs, tz))}
-    <h2>Storage</h2>
+    <h2>${t("settings.storage")}</h2>
     ${facts(storageFacts(d.storage, d.config.dashboard.storage_warn_gb))}
-    <h2>Tables</h2>
+    <h2>${t("settings.tables")}</h2>
     ${sized ? null : html`<p><a href=${link("settings", null, { sizes: "1" })}>Measure each table's bytes</a> (walks every page of the database: seconds on a large one).</p>`}
     ${table(tableSizes(d.tables))}
-    <h2>Configuration</h2>
+    <h2>${t("settings.configuration")}</h2>
     <p class="muted">Read-only; keys and tokens show only whether they are set. Change commons.yaml and restart serve.</p>
     ${jsonView(rest)}`;
 }
@@ -90,7 +90,7 @@ export function view(d, sized, tz) {
 /** @param {import("../app.js").PageProps} p */
 export function Settings({ state, tz }) {
   const sized = state.sizes === "1";
-  return html`<h1>Settings</h1>
+  return html`<h1>${t("settings.settings")}</h1>
     <h2 id="app-profile">${t("settings.app.title")}</h2>
     <${Load} load=${() => get("app")} view=${appView} />
     <${Load} load=${() => get("settings", { sizes: sized ? 1 : undefined })} view=${(/** @type {any} */ d) => view(d, sized, tz)} />`;

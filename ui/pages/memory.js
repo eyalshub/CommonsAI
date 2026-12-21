@@ -8,6 +8,7 @@ import { get, post } from "../lib/api.js";
 import { link } from "../lib/url.js";
 import { money, ms, num, when } from "../lib/format.js";
 import { jsonView } from "../lib/json-view.js";
+import { t } from "../lib/i18n.js";
 
 /** A memory's project as read: null is global, `_unassigned` waits for one. @param {string | null | undefined} p */
 export const projectText = (p) => (p === null || p === undefined ? "global" : p === "_unassigned" ? "_unassigned (no project yet)" : p);
@@ -42,26 +43,26 @@ export function chainTable(chain, memory, tz) {
   const relation = (/** @type {any} */ r) =>
     r.id === memory.superseded_by ? "live value" : r.state === "scheduled" ? `scheduled from ${r.valid_from}` : r.state === "superseded" ? "older value (superseded)" : r.state;
   return {
-    columns: ["Memory", "Relation", "Title", "Content", "Valid from", "Updated"],
+    columns: [t("col.memory"), t("col.relation"), t("col.title"), t("col.content"), t("col.validFrom"), t("col.updated")],
     rows: chain.filter((r) => r.id !== memory.id).map((r) => ({ key: r.id, href: link("memories", r.id), cells: [r.id, relation(r), r.title, r.content, r.valid_from, whenCell(r.updated_at, tz)] })),
-    empty: "No other value: a correction or a conflicting save keeps the old value here as a superseded row, and a value dated in the future waits here as scheduled.",
+    empty: t("empty.noOtherValueA"),
   };
 }
 
 /** The save decisions that touched this memory (§9.1). @param {any[]} decisions @param {string} tz @returns {import("../lib/view.js").TableModel} */
 export const decisionTable = (decisions, tz) => ({
-  columns: ["At", "Source", "Outcome", "Relationship", "Judge", "Judge time", "Candidates", "Reflection run", "Error"],
+  columns: [t("col.at"), t("col.source"), t("col.outcome"), t("col.relationship"), t("col.judge"), t("col.judgeTime"), t("col.candidates"), t("col.reflectionRun"), t("col.error")],
   rows: decisions.map((d) => ({
     key: d.id,
     cls: d.error_code ? "warn" : undefined,
     cells: [whenCell(d.at, tz), d.source, d.outcome, d.relationship, d.judge, { text: ms(d.judge_ms), cls: "num" }, { text: num(d.candidates), cls: "num" }, d.reflection_run_id ?? "—", d.error_code ?? "—"],
   })),
-  empty: "No save decision: memories saved before M6, or rows written by a move, delete or restore only, have none. Each save from reflection, the CLI or this page records one.",
+  empty: t("empty.noSaveDecisionMemories"),
 });
 
 /** Retrievals of this memory: the requests it was injected into, or where it was a candidate below the floor. @param {any[]} items @param {string} tz @param {string} emptyText @returns {import("../lib/view.js").TableModel} */
 export const retrievalTable = (items, tz, emptyText) => ({
-  columns: ["At", "Conversation", "Turn", "Request", "Rank", "Score", "Cosine", "Keyword"],
+  columns: [t("col.at"), t("col.conversation"), t("col.turn"), t("col.request"), t("col.rank"), t("col.score"), t("col.cosine"), t("col.keyword")],
   rows: items.map((i) => ({
     key: `${i.request_id}|${i.rank}`,
     href: link("conversations", i.conversation_id),
@@ -393,19 +394,19 @@ export class Act extends Dialog {
     if (step === "closed") return html`<button type="button" onClick=${this.open}>${`${label}…`}</button>`;
     if (step === "form")
       return html`<form class="action filters row" onSubmit=${this.review} aria-label=${label}>${this.fields()}
-        <button type="submit">Review</button> <button type="button" onClick=${this.close}>Cancel</button></form>`;
+        <button type="submit">${t("memory.review")}</button> <button type="button" onClick=${this.close}>${t("memory.cancel")}</button></form>`;
     if (step === "confirm")
       return html`<div class="action" role="group" aria-label=${`${label}: confirm`}>
         <p dir="auto">${confirmText(action, { memory, chain, input, id, kind })}</p>
         ${spending ? estimateView(est, estError) : null}
         <${ErrorBox} error=${error} />
-        <button type="button" onClick=${this.confirm} disabled=${busy || (spending && (!est || !!est.refusal))}>${busy ? "Working…" : `Yes, ${label.toLowerCase()}`}</button> <button type="button" onClick=${this.close}>Cancel</button>
+        <button type="button" onClick=${this.confirm} disabled=${busy || (spending && (!est || !!est.refusal))}>${busy ? "Working…" : `Yes, ${label.toLowerCase()}`}</button> <button type="button" onClick=${this.close}>${t("memory.cancel")}</button>
       </div>`;
     return html`<div class="action" role="status">
       <p>${`${label}: done. The server answered:`}</p>
       ${answerLink(result)}
       ${jsonView(result)}
-      <button type="button" onClick=${this.finish}>Close and reload</button>
+      <button type="button" onClick=${this.finish}>${t("memory.closeAndReload")}</button>
     </div>`;
   }
 }
@@ -419,7 +420,7 @@ function answerLink(r) {
 /** @param {any} a @param {string} tz */
 const auditView = (a, tz) => html`<section class="audit">
   <h3 dir="auto">${`${when(a.at, tz)} · ${a.action} · reason ${a.reason ?? "—"} · source ${a.source ?? "unknown (before M6)"}`}</h3>
-  ${table({ columns: ["Field", "Before", "After"], rows: auditDiff(a.before, a.after).map((d) => ({ key: d.field, cells: [d.field, d.before, d.after] })), empty: "No field changed." })}
+  ${table({ columns: [t("col.field"), t("col.before"), t("col.after")], rows: auditDiff(a.before, a.after).map((d) => ({ key: d.field, cells: [d.field, d.before, d.after] })), empty: t("empty.noFieldChanged") })}
 </section>`;
 
 /**
@@ -436,24 +437,24 @@ export function detailView(d, tz, reload, id = d.memory?.id) {
     ${m
       ? html`<p class="prompt" dir="auto">${m.content}</p>
         ${facts([
-          ["Id", m.id], ["Kind", m.kind], ["Project", projectText(m.project)], ["State", m.state], ["Valid from", m.valid_from], ["Confidence", num(m.confidence)], ["Source", m.source ?? "unknown (before M6)"],
-          ["Recorded by", m.recorded_by], ["Embedding", m.has_embedding ? "yes" : "none (keyword search only)"], ["Created", when(m.created_at, tz)], ["Updated", when(m.updated_at, tz)], ["Last reviewed", when(m.last_reviewed_at, tz)],
+          [t("label.id"), m.id], [t("label.kind"), m.kind], [t("label.project"), projectText(m.project)], [t("label.state"), m.state], [t("label.validFrom"), m.valid_from], [t("label.confidence"), num(m.confidence)], [t("label.source"), m.source ?? "unknown (before M6)"],
+          [t("label.recordedBy"), m.recorded_by], [t("label.embedding"), m.has_embedding ? "yes" : "none (keyword search only)"], [t("label.created"), when(m.created_at, tz)], [t("label.updated"), when(m.updated_at, tz)], [t("label.lastReviewed"), when(m.last_reviewed_at, tz)],
         ])}`
       : html`<p class="warn">${actions.includes("undelete") ? "This memory is deleted. Undelete brings it back as it was, with the rows deleted with it." : "This memory is gone and cannot be undeleted: its last change was not a delete (it expired, or was promoted or restored)."}</p>`}
     <div class="actions row">${actions.map((a) => html`<${Act} key=${a} action=${a} id=${id ?? null} memory=${m} chain=${d.chain} onDone=${reload} />`)}</div>
-    <h2>Chain</h2>
-    ${m ? table(chainTable(d.chain, m, tz)) : empty("A deleted memory has no chain on record; its rows come back with Undelete.")}
-    <h2>Audit</h2>
-    ${d.audit.length ? d.audit.map((/** @type {any} */ a) => auditView(a, tz)) : empty("No audit row. Every change through the store writes one.")}
-    <h2>Save decisions</h2>
+    <h2>${t("memory.chain")}</h2>
+    ${m ? table(chainTable(d.chain, m, tz)) : empty(t("empty.aDeletedMemoryHas"))}
+    <h2>${t("memory.audit")}</h2>
+    ${d.audit.length ? d.audit.map((/** @type {any} */ a) => auditView(a, tz)) : empty(t("empty.noAuditRowEvery"))}
+    <h2>${t("memory.saveDecisions")}</h2>
     ${table(decisionTable(d.decisions, tz))}
-    <h2>Source conversation</h2>
+    <h2>${t("memory.sourceConversation")}</h2>
     ${sc
-      ? facts([["Conversation", html`<a href=${link("conversations", sc.id)}>${sc.id}</a>`], ["Client", sc.client], ["Profile", sc.profile ?? "agent"], ["Project", sc.project], ["First", when(sc.first_at, tz)], ["Last", when(sc.last_at, tz)]])
-      : empty("No source conversation: memories added from the CLI or this page have none; reflection records the conversation it read.")}
-    <h2>Injected into</h2>
+      ? facts([[t("label.conversation"), html`<a href=${link("conversations", sc.id)}>${sc.id}</a>`], [t("label.client"), sc.client], [t("label.profile"), sc.profile ?? "agent"], [t("label.project"), sc.project], [t("label.first"), when(sc.first_at, tz)], [t("label.last"), when(sc.last_at, tz)]])
+      : empty(t("empty.noSourceConversationMemories"))}
+    <h2>${t("memory.injectedInto")}</h2>
     ${table(retrievalTable(d.injected, tz, "Not injected yet. A turn whose search ranks this memory above the floor gets it in its context block."))}
-    <h2>Below the floor</h2>
+    <h2>${t("memory.belowTheFloor")}</h2>
     ${table(retrievalTable(d.below_floor, tz, "Never a candidate below the floor. Searches keep up to 8 candidates that scored under the cosine floor."))}`;
 }
 

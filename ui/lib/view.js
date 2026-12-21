@@ -4,6 +4,7 @@
 import { Component, h } from "../vendor/preact.module.js";
 import htm from "../vendor/htm.module.js";
 import { when } from "./format.js";
+import { t } from "./i18n.js";
 
 /** @type {(strings: TemplateStringsArray, ...values: any[]) => any} */
 export const html = htm.bind(h);
@@ -25,8 +26,8 @@ function cell(c, rowHref, first) {
 
 /** A table from a model; rows with an `href` open their detail on click, Enter or j/k then Enter. @param {TableModel} m */
 export function table(m) {
-  if (!m.rows.length) return empty(m.empty ?? "Nothing here yet.");
-  return html`<div class="table-wrap"><table class="list">
+  if (!m.rows.length) return empty(m.empty ?? t("view.nothing"));
+  return html`<div class="table-wrap" tabindex="0" role="region" aria-label=${t("view.tableScroll")}><table class="list">
     <thead><tr>${m.columns.map((c, i) => html`<th scope="col" class=${isNum(m.rows[0]?.cells[i]) ? "num" : undefined}>${c}</th>`)}</tr></thead>
     <tbody>${m.rows.map(
       (r) => html`<tr key=${r.key} class=${r.cls} onClick=${r.href ? (/** @type {MouseEvent} */ e) => openRow(e, /** @type {string} */ (r.href)) : undefined}>${r.cells.map((c, i) => cell(c, r.href, i === 0))}</tr>`,
@@ -57,7 +58,7 @@ export const ErrorBox = ({ error }) => (error ? html`<p class="error" role="aler
 export const facts = (pairs) => html`<dl class="facts">${pairs.map(([k, v]) => html`<div><dt>${k}</dt><dd dir="auto">${v ?? "—"}</dd></div>`)}</dl>`;
 
 /** A chart with its text table one click behind it. @param {{ svg: any, table: any }} c */
-export const figure = (c) => html`<figure class="figure">${c.svg}<details><summary>Table</summary>${c.table}</details></figure>`;
+export const figure = (c) => html`<figure class="figure">${c.svg}<details><summary>${t("view.table")}</summary>${c.table}</details></figure>`;
 
 export const POLL_MS = 10_000; // §7.2 polling: at most every 10 s, only while the page is visible
 
@@ -86,6 +87,7 @@ export class Load extends Component {
       this.setState({ data: await this.props.load(), error: null, loading: false });
     } catch (e) {
       this.setState({ error: /** @type {Error} */ (e), loading: false });
+      if (/** @type {{ status?: number }} */ (e).status === 401) this.stopPolling(); // an ended session stays ended: polling only repeats the banner
     } finally {
       this.busy = false;
     }
@@ -98,14 +100,18 @@ export class Load extends Component {
     document.addEventListener("visibilitychange", this.onVisible);
   }
 
-  componentWillUnmount() {
+  stopPolling() {
     clearInterval(this.timer);
     document.removeEventListener("visibilitychange", this.onVisible);
   }
 
+  componentWillUnmount() {
+    this.stopPolling();
+  }
+
   render() {
     const { data, error, loading } = this.state;
-    if (loading && data === undefined) return html`<p class="loading" role="status">Loading…</p>`;
+    if (loading && data === undefined) return html`<p class="loading" role="status">${t("view.loading")}</p>`;
     // a failed refresh keeps the last answer on screen, with the error above it
     return html`<${ErrorBox} error=${error} />${data === undefined ? null : this.props.view(data, this.reload)}`;
   }

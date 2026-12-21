@@ -6,6 +6,7 @@ import { get } from "../lib/api.js";
 import { link } from "../lib/url.js";
 import { num } from "../lib/format.js";
 import { Act, confirmText, Dialog, estimateView, onEscape, projectText, score } from "./memory.js";
+import { t } from "../lib/i18n.js";
 
 const PAGE = 50;
 const PASS = ["project", "state", "kind", "source", "q", "cursor"];
@@ -28,18 +29,18 @@ const stateText = (m) => (m.state === "scheduled" ? `scheduled (from ${m.valid_f
 
 /** @param {any[]} items @param {string} tz @returns {import("../lib/view.js").TableModel} */
 export const memoryTable = (items, tz) => ({
-  columns: ["Memory", "Content", "Kind", "Project", "State", "Confidence", "Source", "Updated"],
+  columns: [t("col.memory"), t("col.content"), t("col.kind"), t("col.project"), t("col.state"), t("col.confidence"), t("col.source"), t("col.updated")],
   rows: items.map((m) => ({
     key: m.id,
     href: link("memories", m.id),
     cells: [m.title, { text: m.content, cls: "clip", title: m.content }, m.kind, projectText(m.project), stateText(m), { text: num(m.confidence), cls: "num" }, m.source ?? "unknown (before M6)", whenCell(m.updated_at, tz)],
   })),
-  empty: "No memory matches. Reflection over quiet conversations, commons memory add and Add below fill this list; clear the filters to see them all.",
+  empty: t("empty.noMemoryMatchesReflection"),
 });
 
 /** The preview's hits in rank order, then the candidates below the floor. @param {any[]} items @returns {import("../lib/view.js").TableModel} */
 export const previewTable = (items) => ({
-  columns: ["Rank", "Memory", "Project", "Score", "Cosine", "Keyword", "Outcome"],
+  columns: [t("col.rank"), t("col.memory"), t("col.project"), t("col.score"), t("col.cosine"), t("col.keyword"), t("col.outcome")],
   rows: items.map((h, i) => ({
     key: h.id,
     href: link("memories", h.id),
@@ -49,16 +50,16 @@ export const previewTable = (items) => ({
       { text: score(h.score), cls: "num" }, { text: score(h.cosine), cls: "num" }, { text: num(h.keyword ?? null), cls: "num" }, h.injected ? "injected" : "below the floor",
     ],
   })),
-  empty: "Nothing would be injected: no memory of this project or global matched this text.",
+  empty: t("empty.nothingWouldBeInjected"),
 });
 
 /** The list and its pager, exported for the XSS test. @param {any} page @param {Record<string, string>} state @param {string} tz */
 export function listView(page, state, tz) {
   const { cursor, ...filters } = state;
   return html`${table(memoryTable(page.items, tz))}
-    <nav class="pager" aria-label="Pages">
-      ${cursor ? html`<a href=${link("memories", null, filters)}>First page</a>` : null}
-      ${page.next ? html`<a href=${link("memories", null, { ...filters, cursor: page.next })}>Next page</a>` : null}
+    <nav class="pager" aria-label=${t("common.pages")}>
+      ${cursor ? html`<a href=${link("memories", null, filters)}>${t("common.firstPage")}</a>` : null}
+      ${page.next ? html`<a href=${link("memories", null, { ...filters, cursor: page.next })}>${t("common.nextPage")}</a>` : null}
     </nav>`;
 }
 
@@ -103,15 +104,15 @@ export class Preview extends Dialog {
   step() {
     const { q, project, step, items, error, busy, est, estError } = this.state;
     const form = html`<form class="filters row" onSubmit=${this.review} aria-label="Preview search">
-      <label>Text<input name="q" value=${q} required maxLength=${2000} size=${50} /></label>
-      <label>Project (blank: global only)<input name="project" value=${project} /></label>
-      <button type="submit">Preview…</button></form>`;
+      <label>${t("memories.text")}<input name="q" value=${q} required maxLength=${2000} size=${50} /></label>
+      <label>${t("memories.projectBlankGlobalOnly")}<input name="project" value=${project} /></label>
+      <button type="submit">${t("memories.preview")}</button></form>`;
     if (step === "form") return form;
     if (step === "confirm")
       return html`<div class="action" role="group" aria-label="Preview search: confirm"><p dir="auto">${confirmText("preview", { input: { q, project } })}</p>
         ${estimateView(est, estError)}
         <${ErrorBox} error=${error} />
-        <button type="button" onClick=${this.run} disabled=${busy || !est || !!est.refusal}>${busy ? "Searching…" : "Yes, search"}</button> <button type="button" onClick=${this.cancel}>Cancel</button></div>`;
+        <button type="button" onClick=${this.run} disabled=${busy || !est || !!est.refusal}>${busy ? "Searching…" : "Yes, search"}</button> <button type="button" onClick=${this.cancel}>${t("memories.cancel")}</button></div>`;
     return html`${form}<${ErrorBox} error=${error} /><p class="muted" dir="auto">${`For "${q}" in ${project ? `project ${project}` : "global memories only"}:`}</p>${table(previewTable(items ?? []))}`;
   }
 }
@@ -134,20 +135,20 @@ const same = (xs) => xs.map((x) => [x, x]);
 
 /** @param {import("../app.js").PageProps} p */
 export function Memories({ state, tz }) {
-  return html`<h1>Memory</h1>
+  return html`<h1>${t("memories.memory")}</h1>
     <form class="filters row" onSubmit=${apply} role="search">
-      <label>Text in title or content (/)<input name="q" type="search" value=${state.q ?? ""} data-search="" /></label>
+      <label>${t("memories.textInTitleOr")}<input name="q" type="search" value=${state.q ?? ""} data-search="" /></label>
       ${select("scope", "Scope", state, [["global", "global only"], ["unassigned", "_unassigned only"]])}
-      <label>Project<input name="project" value=${state.project ?? ""} /></label>
+      <label>${t("memories.project")}<input name="project" value=${state.project ?? ""} /></label>
       ${select("state", "State", state, same(["active", "scheduled", "superseded"]))}
       ${select("kind", "Kind", state, same(["fact", "preference", "procedure", "contact"]))}
       ${select("source", "Source", state, same(["cli", "dashboard", "correction", "reflection", "maintenance"]))}
-      <button type="submit">Apply</button> <a href=${link("memories")}>Clear</a>
+      <button type="submit">${t("common.apply")}</button> <a href=${link("memories")}>${t("common.clear")}</a>
     </form>
     <${Load} load=${() => get("memories", memoryQuery(state))} poll=${!state.cursor} view=${(/** @type {any} */ page) => listView(page, state, tz)} />
-    <h2>Preview search</h2>
+    <h2>${t("memories.previewSearch")}</h2>
     <p class="muted">What the request path would inject for a text in a project, through the same search, and what fell below the floor.</p>
     <${Preview} project=${state.scope ? "" : state.project ?? ""} />
-    <h2>Add a memory</h2>
+    <h2>${t("memories.addAMemory")}</h2>
     <${Act} action="add" id=${null} project=${state.scope ? "" : state.project ?? ""} onDone=${(/** @type {any} */ r) => { if (r?.memoryId) location.hash = link("memories", r.memoryId); }} />`;
 }

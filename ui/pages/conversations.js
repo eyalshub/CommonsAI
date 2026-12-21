@@ -4,6 +4,7 @@ import { html, Load, table, whenCell } from "../lib/view.js";
 import { get } from "../lib/api.js";
 import { link } from "../lib/url.js";
 import { localMidnight, num, spendText } from "../lib/format.js";
+import { t } from "../lib/i18n.js";
 
 const PAGE = 50;
 const PASS = ["client", "profile", "project", "model", "has_error", "has_flag", "min_cost", "q", "cursor"];
@@ -29,7 +30,7 @@ export function toQuery(state, tz) {
 export function conversationTable(items, tz) {
   const n = (/** @type {number} */ v) => ({ text: num(v), cls: "num" });
   return {
-    columns: ["Conversation", "Client", "Profile", "Project", "Bound model", "First", "Last", "Turns", "Requests", "Cost", "Errors", "Flags"],
+    columns: [t("col.conversation"), t("col.client"), t("col.profile"), t("col.project"), t("col.boundModel"), t("col.first"), t("col.last"), t("col.turns"), t("col.requests"), t("col.cost"), t("col.errors"), t("col.flags")],
     rows: items.map((c) => ({
       key: c.id,
       href: link("conversations", c.id),
@@ -41,7 +42,7 @@ export function conversationTable(items, tz) {
         { text: spendText(c.cost, c.cost_unknown_rows), cls: "num" }, { text: num(c.errors), cls: c.errors ? "num bad" : "num" }, n(c.flags),
       ],
     })),
-    empty: "No conversation matches. Requests through Commons (Claude Code, LibreChat, Open WebUI) create conversations; clear the filters to see them all.",
+    empty: t("empty.noConversationMatchesRequests"),
   };
 }
 
@@ -65,22 +66,22 @@ const yesNo = (name, label, state) => html`<label>${label}<select name=${name} v
 /** @param {import("../app.js").PageProps} p */
 export function Conversations({ state, tz }) {
   const { cursor, ...filters } = state;
-  return html`<h1>Conversations</h1>
+  return html`<h1>${t("conversations.conversations")}</h1>
     <form class="filters row" onSubmit=${apply} role="search">
       ${field("q", "Text in prompts (/)", state, { type: "search", "data-search": "" })}
       ${field("client", "Client", state)} ${field("profile", "Profile", state)} ${field("project", "Project", state)} ${field("model", "Served model", state)}
       ${field("from", "From", state, { type: "date" })} ${field("to", "To", state, { type: "date" })}
       ${yesNo("has_error", "Has error", state)} ${yesNo("has_flag", "Has flag", state)}
       ${field("min_cost", "Min cost ($)", state, { type: "number", min: "0", step: "any" })}
-      <button type="submit">Apply</button> <a href=${link("conversations")}>Clear</a>
+      <button type="submit">${t("common.apply")}</button> <a href=${link("conversations")}>${t("common.clear")}</a>
     </form>
     <${Load}
       load=${() => get("conversations", toQuery(state, tz))}
       poll=${!cursor}
       view=${(/** @type {any} */ page) => html`${table(conversationTable(page.items, tz))}
-        <nav class="pager" aria-label="Pages">
-          ${cursor ? html`<a href=${link("conversations", null, filters)}>First page</a>` : null}
-          ${page.next ? html`<a href=${link("conversations", null, { ...filters, cursor: page.next })}>Next page</a>` : null}
+        <nav class="pager" aria-label=${t("common.pages")}>
+          ${cursor ? html`<a href=${link("conversations", null, filters)}>${t("common.firstPage")}</a>` : null}
+          ${page.next ? html`<a href=${link("conversations", null, { ...filters, cursor: page.next })}>${t("common.nextPage")}</a>` : null}
         </nav>`}
     />`;
 }

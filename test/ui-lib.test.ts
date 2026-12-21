@@ -841,6 +841,16 @@ describe("string table", () => {
     for (const k of keys) expect(EN[k], k).toBeDefined();
     for (const k of [...GROUPS.map((g) => g.label), ...Object.values(PAGE_TITLES)]) expect(EN[k], k).toBeDefined();
   });
+
+  test("pages carry no inline heading, table column or empty-state text (it goes through t())", () => {
+    const dir = join(import.meta.dirname, "..", "ui", "pages");
+    const inline = /<(?:h[1-4]|th|label|button|summary)[^>]*>[A-Z][A-Za-z ,.()/&'…?:-]*<|\bempty:\s*"|\bempty\("|columns: \[[^\]]*"[A-Z]/;
+    const found: string[] = [];
+    for (const n of readdirSync(dir).filter((f) => f.endsWith(".js"))) {
+      readFileSync(join(dir, n), "utf8").split("\n").forEach((line, i) => inline.test(line) && found.push(`${n}:${i + 1} ${line.trim().slice(0, 90)}`));
+    }
+    expect(found).toEqual([]);
+  });
 });
 
 describe("rail", () => {

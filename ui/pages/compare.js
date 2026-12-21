@@ -7,6 +7,7 @@ import { link } from "../lib/url.js";
 import { metricText } from "../lib/format.js";
 import { DIRECTION, VOLUME } from "../lib/direction.js";
 import { trendChip } from "../lib/signal.js";
+import { t } from "../lib/i18n.js";
 
 /** Days in a baseline range, both ends included; null for a file without one. @param {any} r */
 const daysOf = (r) => (r?.from && r?.to ? Math.round((Date.parse(r.to) - Date.parse(r.from)) / 86_400_000) + 1 : null);
@@ -20,7 +21,7 @@ export function compareView(a, b) {
   const sameLength = daysOf(a.range) === daysOf(b.range);
   const names = [...new Set([...Object.keys(DIRECTION), ...Object.keys(a.metrics), ...Object.keys(b.metrics)])].filter((n) => n in a.metrics || n in b.metrics);
   return {
-    columns: ["Metric", a.label, b.label, "Change", "Verdict"],
+    columns: [t("col.metric"), a.label, b.label, t("col.change"), t("col.verdict")],
     rows: names.map((name) => {
       const x = a.metrics[name] ?? { value: null }, y = b.metrics[name] ?? { value: null };
       let change = null, verdict = "n/a";
@@ -39,7 +40,7 @@ export function compareView(a, b) {
           { text: verdict, chip: ["better", "worse", "changed"].includes(verdict) ? trendChip(name, x.value, y.value) : null }],
       };
     }),
-    empty: "Neither file holds a metric.",
+    empty: t("empty.neitherFileHoldsA"),
   };
 }
 
@@ -58,9 +59,9 @@ export function Compare({ state }) {
   const select = (key, label, items) => html`<label>${label} <select name=${key} onChange=${pick}>
     <option value="">—</option>${items.map((i) => html`<option value=${i.name} selected=${state[key] === i.name}>${`${i.name} (${i.range.from} to ${i.range.to})`}</option>`)}
   </select></label>`;
-  return html`<h1>Compare</h1>
+  return html`<h1>${t("compare.compare")}</h1>
     <p class="muted">Baselines are files written by <span class="mono">commons baseline</span>. Lower is better for cost, tokens, depth, errors and oversize; higher for cache reads.</p>
     <${Load} load=${load} view=${(/** @type {any} */ d) => d.items.length
-      ? html`<form class="row">${select("a", "Before", d.items)} ${select("b", "After", d.items)}</form>${d.both ? table(compareView(d.both[0], d.both[1])) : empty("Pick two baselines.")}`
-      : empty("No baseline yet. Run commons baseline --range 7d --label <name> to write one.")} />`;
+      ? html`<form class="row">${select("a", "Before", d.items)} ${select("b", "After", d.items)}</form>${d.both ? table(compareView(d.both[0], d.both[1])) : empty(t("empty.pickTwoBaselines"))}`
+      : empty(t("empty.noBaselineYetRun"))} />`;
 }

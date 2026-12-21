@@ -45,7 +45,7 @@ const message = (e) => (e instanceof Error ? e.message : String(e));
 /** @param {ReturnType<typeof spaceListModel>} m */
 export const listView = (m) =>
   table({
-    columns: [t("spaces.col.name"), t("spaces.col.description"), t("spaces.col.status")],
+    columns: [t(t("col.spacesColName")), t(t("col.spacesColDescription")), t(t("col.spacesColStatus"))],
     rows: m.rows.map((r) => ({ key: r.id, href: link("spaces", r.id), cells: [r.name, r.description, r.status === "ok" ? t("spaces.ok") : `${t("spaces.broken")}: ${r.reason}`] })),
     empty: t("spaces.empty"),
   });

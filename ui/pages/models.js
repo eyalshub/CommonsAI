@@ -8,6 +8,7 @@ import { money, ms, num, pct, when } from "../lib/format.js";
 import { bar } from "../lib/chart.js";
 import { requestView } from "./conversation.js";
 import { Act } from "./memory.js";
+import { t } from "../lib/i18n.js";
 
 const RANGES = [["1d", "Today"], ["7d", "7 days"], ["30d", "30 days"]];
 const cellNum = (/** @type {string} */ text) => ({ text, cls: "num" });
@@ -16,7 +17,7 @@ const perM = (p) => (p === null || p === undefined ? "—" : `$${p}`);
 
 /** The catalog: one row per model, with the aliases that name it. @param {any[]} catalog @param {Record<string, { model?: string, pick?: string }>} aliases @returns {import("../lib/view.js").TableModel} */
 export const catalogTable = (catalog, aliases) => ({
-  columns: ["Model", "Provider", "Kind", "Tier", "In / M", "Out / M", "Cache read / M", "Cache write / M", "Aliases"],
+  columns: [t("col.model"), t("col.provider"), t("col.kind"), t("col.tier"), t("col.inM"), t("col.outM"), t("col.cacheReadM"), t("col.cacheWriteM"), t("col.aliases")],
   rows: catalog.map((m) => ({
     key: m.name,
     cells: [
@@ -24,14 +25,14 @@ export const catalogTable = (catalog, aliases) => ({
       Object.entries(aliases).filter(([, a]) => a.model === m.name).map(([n]) => n).join(", ") || "—",
     ],
   })),
-  empty: "No model in commons.yaml.",
+  empty: t("empty.noModelInCommons"),
 });
 
 /** Aliases: a name for a model, or for the tier's pick. @param {Record<string, { model?: string, pick?: string }>} aliases @returns {import("../lib/view.js").TableModel} */
 export const aliasTable = (aliases) => ({
-  columns: ["Alias", "Resolves to"],
+  columns: [t("col.alias"), t("col.resolvesTo")],
   rows: Object.entries(aliases).map(([name, a]) => ({ key: name, cells: [name, a.model ?? `the ${a.pick} tier's pick`] })),
-  empty: "No alias in commons.yaml.",
+  empty: t("empty.noAliasInCommons"),
 });
 
 /**
@@ -39,24 +40,24 @@ export const aliasTable = (aliases) => ({
  * @param {any[]} bindings @param {string} tz @param {number} [now] @returns {import("../lib/view.js").TableModel}
  */
 export const bindingTable = (bindings, tz, now = Date.now()) => ({
-  columns: ["Conversation", "Bound model", "Bound at", "Expires"],
+  columns: [t("col.conversation"), t("col.boundModel"), t("col.boundAt"), t("col.expires")],
   rows: bindings.map((b) => {
     const expired = Date.parse(b.expires_at) <= now;
     return { key: b.conversation_id, href: link("conversations", b.conversation_id), cls: expired ? "muted" : undefined, cells: [b.conversation_id, b.bound_model, whenCell(b.bound_at, tz), expired ? `expired ${when(b.expires_at, tz)}` : whenCell(b.expires_at, tz)] };
   }),
-  empty: "No conversation is bound to a model yet. A request naming an alias that picks a tier binds its conversation to the pick for a day.",
+  empty: t("empty.noConversationIsBound"),
 });
 
 /** Fallbacks in the range per model moved off, with the last reason (rate_limited, unavailable, unreachable, cooldown). @param {any[]} fallbacks @param {string} tz @returns {import("../lib/view.js").TableModel} */
 export const fallbackTable = (fallbacks, tz) => ({
-  columns: ["Model", "Fallbacks", "Last reason", "Last at"],
+  columns: [t("col.model"), t("col.fallbacks"), t("col.lastReason"), t("col.lastAt")],
   rows: fallbacks.map((f) => ({ key: f.model, cells: [f.model, cellNum(num(f.count)), f.lastReason, whenCell(f.lastAt, tz)] })),
-  empty: "No fallback in this range. A tier alias (pick:) whose model answers 429, 5xx or no connection before its first byte tries one other model of the tier once.",
+  empty: t("empty.noFallbackInThis"),
 });
 
 /** Latency and errors per model and provider, native vs translated. @param {any[]} stats @returns {import("../lib/view.js").TableModel} */
 export const statsTable = (stats) => ({
-  columns: ["Model", "Provider", "Requests", "Errors", "Error rate", "Switches", "Native", "Translated", "TTFB p50", "TTFB p95", "Duration p95"],
+  columns: [t("col.model"), t("col.provider"), t("col.requests"), t("col.errors"), t("col.errorRate"), t("col.switches"), t("col.native"), t("col.translated"), t("col.ttfbP50"), t("col.ttfbP95"), t("col.durationP95")],
   rows: stats.map((s) => ({
     key: `${s.model}|${s.provider}`,
     cls: s.errors ? "warn" : undefined,
@@ -65,14 +66,14 @@ export const statsTable = (stats) => ({
       cellNum(ms(s.ttfb_ms_p50)), cellNum(ms(s.ttfb_ms_p95)), cellNum(ms(s.duration_ms_p95)),
     ],
   })),
-  empty: "No client request in this range. Requests from Claude Code and the chat UIs fill this table.",
+  empty: t("empty.noClientRequestIn"),
 });
 
 /** Compare groups, newest first. @param {any[]} groups @param {string} tz @returns {import("../lib/view.js").TableModel} */
 export const groupTable = (groups, tz) => ({
-  columns: ["Compare group", "Answers", "First"],
+  columns: [t("col.compareGroup"), t("col.answers"), t("col.first")],
   rows: groups.map((g) => ({ key: g.id, href: link("models", g.id), cells: [g.id, cellNum(num(g.requests)), whenCell(g.first_at, tz)] })),
-  empty: "No compare yet. Compare below (or on a request in a conversation) sends one recorded request to several models.",
+  empty: t("empty.noCompareYetCompare"),
 });
 
 /** A compare group side by side: one column per answer, one row per figure. @param {any[]} requests @returns {import("../lib/view.js").TableModel} */
@@ -97,20 +98,20 @@ export function compareTable(requests) {
 
 /** The models page body for one answer (exported for the XSS test). @param {any} d @param {string} tz */
 export function view(d, tz) {
-  const latency = bar({ title: "Duration p95 per model and provider", labels: d.stats.map((/** @type {any} */ s) => `${s.model} · ${s.provider}`), series: [{ name: "duration p95", values: d.stats.map((/** @type {any} */ s) => s.duration_ms_p95) }], format: ms });
-  return html`<h2>Catalog</h2>
+  const latency = bar({ title: t("title.durationP95PerModel"), labels: d.stats.map((/** @type {any} */ s) => `${s.model} · ${s.provider}`), series: [{ name: "duration p95", values: d.stats.map((/** @type {any} */ s) => s.duration_ms_p95) }], format: ms });
+  return html`<h2>${t("models.catalog")}</h2>
     ${table(catalogTable(d.catalog, d.aliases))}
-    <h2>Aliases</h2>
+    <h2>${t("models.aliases")}</h2>
     ${table(aliasTable(d.aliases))}
-    <h2>Latency and errors</h2>
+    <h2>${t("models.latencyAndErrors")}</h2>
     <p class="muted">${`Client requests ${d.range.from} to ${d.range.to}: TTFB counts streamed, successful requests; a switch is a request the router moved off its first model.`}</p>
     ${table(statsTable(d.stats))}
     ${d.stats.length ? figure(latency) : null}
-    <h2>Fallbacks</h2>
+    <h2>${t("models.fallbacks")}</h2>
     ${table(fallbackTable(d.fallbacks, tz))}
-    <h2>Bindings</h2>
+    <h2>${t("models.bindings")}</h2>
     ${table(bindingTable(d.bindings, tz))}
-    <h2>Compare groups</h2>
+    <h2>${t("models.compareGroups")}</h2>
     ${table(groupTable(d.compare_groups, tz))}`;
 }
 
@@ -119,23 +120,23 @@ export function groupView(g, tz) {
   return html`<p><a href=${link("models")}>← Models</a></p>
     <h1>${`Compare group ${g.id}`}</h1>
     ${table(compareTable(g.requests))}
-    <h2>Flags on this group</h2>
+    <h2>${t("models.flagsOnThisGroup")}</h2>
     ${table({
-      columns: ["Flag", "Label", "Target", "Note", "Status"],
+      columns: [t("col.flag"), t("col.label"), t("col.target"), t("col.note"), t("col.status")],
       rows: g.annotations.map((/** @type {any} */ a) => ({ key: a.id, cells: [a.id, a.label, `${a.target_kind} ${a.target_id}`, a.note ?? "—", a.status] })),
-      empty: "No flag carries this group. Compare with a flag's id stores the group on that flag, for its eval.",
+      empty: t("empty.noFlagCarriesThis"),
     })}
-    <h2>Answers</h2>
-    ${g.requests.length ? g.requests.map((/** @type {any} */ r) => requestView(r, tz)) : empty("No answer recorded.")}`;
+    <h2>${t("models.answers")}</h2>
+    ${g.requests.length ? g.requests.map((/** @type {any} */ r) => requestView(r, tz)) : empty(t("empty.noAnswerRecorded"))}`;
 }
 
 /** @param {import("../app.js").PageProps} p */
 export function Models({ id, state, tz }) {
   if (id !== null) return html`<${Load} load=${() => get(`compare/groups/${encodeURIComponent(id)}`)} view=${(/** @type {any} */ g) => groupView(g, tz)} />`;
   const range = ["1d", "7d", "30d"].includes(state.range ?? "") ? /** @type {string} */ (state.range) : "30d";
-  return html`<h1>Models</h1>
-    <nav class="seg" aria-label="Range">${RANGES.map(([k, label]) => html`<a href=${link("models", null, { range: k })} aria-current=${k === range ? "true" : undefined}>${label}</a>`)}</nav>
-    <h2>Compare a recorded request</h2>
+  return html`<h1>${t("models.models")}</h1>
+    <nav class="seg" aria-label=${t("common.range")}>${RANGES.map(([k, label]) => html`<a href=${link("models", null, { range: k })} aria-current=${k === range ? "true" : undefined}>${label}</a>`)}</nav>
+    <h2>${t("models.compareARecordedRequest")}</h2>
     <p class="muted">Sends one recorded request again to the models you name and keeps the answers as a group to read side by side.</p>
     <${Act} action="compare" id=${null} defaults=${{ request_id: state.request ?? "" }} onDone=${() => {}} />
     <${Load} load=${() => get("models", { range, tz })} poll view=${(/** @type {any} */ d) => view(d, tz)} />`;
