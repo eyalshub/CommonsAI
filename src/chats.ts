@@ -182,6 +182,11 @@ export class ChatStore {
     return (this.db.prepare("select id, chat_id, name, kind, bytes, chars, pages, sha256, created_at, text from chat_files where chat_id = ? and id = ?").get(chatId, id) as (FileRow & { text: string }) | undefined) ?? null;
   }
 
+  /** The files of a chat without their text, oldest first (the page names the doc parts from it). */
+  filesList(chatId: string): FileRow[] {
+    return this.db.prepare("select id, chat_id, name, kind, bytes, chars, pages, sha256, created_at from chat_files where chat_id = ? order by created_at, rowid").all(chatId) as FileRow[];
+  }
+
   /** The files among `ids` that belong to this chat; an id of another chat is simply absent. */
   filesOf(chatId: string, ids: string[]): Map<string, { name: string; pages: number | null; text: string }> {
     const out = new Map<string, { name: string; pages: number | null; text: string }>();

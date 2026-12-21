@@ -6,6 +6,7 @@ import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { openDb } from "../src/db.ts";
 import { ChatStore } from "../src/chats.ts";
+import { makeDocx } from "./helpers/zip.ts";
 import { redactCount } from "../src/redact.ts";
 import { spentToday } from "../src/dashboard/spend.ts";
 import type { ReflectDeps } from "../src/memory/reflect.ts";
@@ -40,11 +41,11 @@ function workerFor(db: DatabaseSync, reply: () => string, judge: Judge = async (
 }
 
 /** Commons with the dashboard and a session; `post` sends JSON from the dashboard's origin, `get` reads. */
-async function start(opts: { memory?: MemoryInput[]; reply?: () => string; judge?: Judge; web?: object } = {}) {
+async function start(opts: { memory?: MemoryInput[]; reply?: () => string; judge?: Judge; web?: object; documents?: object } = {}) {
   const db = openDb(":memory:");
   // every call answered 200 (the fixture's 529 lines would fail whichever action's call lands on them)
   const c = await startCommons(fixture.map((l) => ({ ...l, response: { ...l.response, status: 200 } })), {
-    db, uiDir: mkdtempSync(join(tmpdir(), "commons-ui-")), ...(opts.web ? { web: opts.web } : {}), memory: { enabled: true, seed: opts.memory ?? [] }, worker: workerFor(db, opts.reply ?? (() => REFLECTED), opts.judge),
+    db, uiDir: mkdtempSync(join(tmpdir(), "commons-ui-")), ...(opts.web ? { web: opts.web } : {}), ...(opts.documents ? { documents: opts.documents } : {}), memory: { enabled: true, seed: opts.memory ?? [] }, worker: workerFor(db, opts.reply ?? (() => REFLECTED), opts.judge),
   });
   open.push(c);
   const raw = (method: string, path: string, headers: Record<string, string>, body?: string) =>
@@ -522,6 +523,28 @@ test("POST chats/:id/rename and delete", async () => {
   expect(s.open("chat-0001")).toBeUndefined();
   expect((await c.post("/chats/chat-0001/delete")).status).toBe(404);
   expect((await c.post("/chats/chat-0001/rename", { title: "back" })).status).toBe(404);
+});
+
+test("POST chat/files: txt and docx are 201 and listed with the chat; the refusals are 422 with a code; documents off is 404", async () => {
+  const c = await start({ documents: { file_max_bytes: 20_000, full_text_chars: 1000 } });
+  const up = (data: Uint8Array | string, name = "notes.txt") => c.post("/chat/files", { chat_id: "chat-0001", name, mime: "x", data_base64: Buffer.from(data).toString("base64") });
+  const t = await up("שלום עולם, hello");
+  expect(t).toMatchObject({ status: 201, body: { name: "notes.txt", kind: "txt", chars: 16, pages: null, tokens_est: 6 } });
+  const d = await up(makeDocx("<w:p><w:r><w:t>docx text</w:t></w:r></w:p>"), "a.docx");
+  expect(d).toMatchObject({ status: 201, body: { kind: "docx", chars: 9 } });
+  new ChatStore(c.db, (x) => redactCount(x)).ensure("chat-0001", "cv_1", "m", "2026-12-21T10:00:00.000Z");
+  expect((await c.get("/chats/chat-0001")).body.files.map((f: Obj) => [f.id, f.name])).toEqual([[t.body.id, "notes.txt"], [d.body.id, "a.docx"]]);
+  const code = async (r: Promise<{ status: number; body: Obj }>) => { const x = await r; return [x.status, x.body.error.code]; };
+  expect(await code(up(new Uint8Array([0x89, 0x50, 0x4e, 0x47, 1]), "a.png"))).toEqual([422, "unsupported"]);
+  expect(await code(up("x".repeat(20_001)))).toEqual([422, "too_big"]);
+  expect(await code(up("y".repeat(1001)))).toEqual([422, "too_long"]);
+  expect(await code(up(""))).toEqual([422, "empty"]);
+  expect(await code(up("%PDF-1.7 x", "a.pdf"))).toEqual([422, "pdf_unavailable"]);
+  const events = c.events().filter((e) => e.kind === "document");
+  expect(events.map((e) => e.code)).toEqual(["document.extracted", "document.extracted", "document.refused", "document.refused", "document.refused", "document.refused", "document.refused"]);
+  expect(JSON.stringify(events)).not.toMatch(/notes\.txt|a\.docx|a\.png/);
+  const off = await start();
+  expect((await off.post("/chat/files", { chat_id: "chat-0001", name: "a", mime: "x", data_base64: "" })).status).toBe(404);
 });
 
 test("spaces API: create, list, get, grants, file round trip, stale save, tools filter, broken space", async () => {

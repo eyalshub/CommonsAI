@@ -53,8 +53,8 @@ const open: { close(): Promise<void> }[] = [];
 afterEach(async () => {
   for (const c of open.splice(0)) await c.close();
 });
-async function start() {
-  const c = await startCommons(fixture, { uiDir: uiDir() });
+async function start(opts: { documents?: object } = {}) {
+  const c = await startCommons(fixture, { uiDir: uiDir(), ...opts });
   open.push(c);
   return c;
 }
@@ -206,6 +206,24 @@ test("POST without application/json or with another Origin → 403; GET routes n
   }
   for (const p of ["/_commons/", "/_commons/app.js", "/_commons/missing.js", "/_commons"]) await call(c.port, p, { headers: { cookie } });
   expect(counts(c.db)).toEqual(before);
+});
+
+test("POST /chat/files refuses: no session 401, another Origin 403, another Host 403, text/plain 403, a bad body 400, over its limit 413", async () => {
+  const c = await start({ documents: { file_max_bytes: 3000 } });
+  const cookie = await login(c);
+  const origin = `http://127.0.0.1:${c.port}`;
+  const ok = JSON.stringify({ chat_id: "tab_abc12345", name: "a.txt", mime: "text/plain", data_base64: Buffer.from("hello").toString("base64") });
+  const post = (headers: Record<string, string>, body = ok) => call(c.port, "/_commons/api/v1/chat/files", { method: "POST", headers: { "content-type": "application/json", ...headers }, body });
+  expect((await post({ origin })).status).toBe(401);
+  expect((await post({ cookie, origin: "http://evil.example" })).status).toBe(403);
+  expect((await post({ cookie })).status).toBe(403);
+  expect((await post({ cookie, origin: "http://evil.example:1", host: "evil.example:1" })).status).toBe(403);
+  expect((await post({ cookie, origin, "content-type": "text/plain" })).status).toBe(403);
+  expect((await post({ cookie, origin }, "{")).status).toBe(400);
+  expect((await post({ cookie, origin }, JSON.stringify({ chat_id: "x", name: "a", mime: "", data_base64: "" }))).status).toBe(400);
+  expect((await post({ cookie, origin }, JSON.stringify({ chat_id: "tab_abc12345", name: "a", mime: "", data_base64: "A".repeat(4000 * 4 / 3 + 5000) }))).status).toBe(413); // past 4/3 of file_max_bytes + 4 KB
+  expect((await post({ cookie, origin })).status).toBe(201);
+  expect(c.mock.calls).toHaveLength(0);
 });
 
 test("POST /chat refuses: no session 401, another Origin 403, another Host 403, text/plain 403, a bad body 400, and no upstream call is made", async () => {

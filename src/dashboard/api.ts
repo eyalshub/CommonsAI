@@ -267,7 +267,7 @@ export function readRoutes(deps: DashboardDeps): Route[] {
     get("/chats", (_, query) => chats().list(parse(z.object({ q: text, cursor: z.string().max(200).optional(), limit }), query))),
     get("/chats/:id", ({ id }) => {
       const opened = found(chats().open(id!, new Date().toISOString(), deps.config.routing.read_agent_timeout_s ?? 900) ?? null, `chat ${id}`);
-      return { ...opened, tasks: chats().tasks(id!) };
+      return { ...opened, tasks: chats().tasks(id!), files: chats().filesList(id!).map((f) => ({ id: f.id, name: f.name, kind: f.kind, bytes: f.bytes, chars: f.chars, pages: f.pages })) };
     }),
     // Agent Spaces Stage 1: the list, the templates, one space (404 when missing), and one of its two kinds of file
     get("/spaces", () => ({ items: listSpaces(spacesRoot(deps.config)).map((s) => ("broken" in s ? { id: s.id, name: s.id, description: "", broken: s.broken } : { id: s.id, name: s.def.name, description: s.def.description, broken: null })) })),

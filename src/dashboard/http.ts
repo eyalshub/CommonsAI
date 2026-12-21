@@ -14,6 +14,7 @@ import type { AppChat } from "../server.ts";
 import { writeRoutes } from "./actions.ts";
 import { ApiError, Download, readRoutes, type Route } from "./api.ts";
 import { CHAT_BODY_LIMIT, chatRoute } from "./chat.ts";
+import { filesBodyLimit, uploadFile } from "./files.ts";
 import type { Reader } from "./reader.ts";
 import type { Tools } from "../tools/server.ts";
 
@@ -163,6 +164,16 @@ export function createDashboard(deps: DashboardDeps): Dashboard {
       if (!deps.chat) return fail(res, 503, "chat is not wired");
       try {
         await chatRoute(deps, req, res, await readJson(req, CHAT_BODY_LIMIT));
+      } catch (e) {
+        failed(res, e);
+      }
+      return;
+    }
+    // Documents Stage 1: a file as base64 JSON, its own body limit (every other route keeps 1 MB); a refusal is 422 { error: { code, message } }
+    if (method === "POST" && sub === "/chat/files") {
+      try {
+        const r = await uploadFile(deps, await readJson(req, filesBodyLimit(deps.config)));
+        json(res, r.status, r.body);
       } catch (e) {
         failed(res, e);
       }
