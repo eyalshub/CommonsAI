@@ -1,5 +1,6 @@
 import { randomBytes } from "node:crypto";
-import { readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { z } from "zod";
 import { candidates, REVIEW_SYSTEM, reviewCandidates } from "../benchmark.ts";
 import type { Format } from "../catalog.ts";
@@ -12,7 +13,9 @@ import { maintain, reflectNow } from "../memory/worker.ts";
 import { ChatStore } from "../chats.ts";
 import { asks } from "./ask.ts";
 import { ApiError, parse, PREVIEW, previewParts, spaceCall, spaceView, type Route } from "./api.ts";
-import { createSpace, deleteSkill, loadSpace, SPACE_ID, SpaceGrants, spacesRoot, writeSpaceFile } from "../spaces.ts";
+import { complete } from "../llm.ts";
+import { AGENTS_MAX, createSpace, createSpaceFromFiles, deleteSkill, loadSpace, SPACE_ID, SpaceGrants, spacesRoot, writeSpaceFile } from "../spaces.ts";
+import { architectPrompt, proposeSpace, WizardError, type Ask } from "../space-wizard.ts";
 import type { DashboardDeps } from "./http.ts";
 import { contextDeps, embedder, embedParts, judgeOf, logOf, ownCalls, spendRefusal, todayOf, tokens, type Part } from "./own.ts";
 import * as q from "./queries.ts";
@@ -21,6 +24,7 @@ import { allowSpend, DASHBOARD_PURPOSE, estimateUsd, spendLimit, spentToday } fr
 
 type Obj = Record<string, any>;
 
+const WIZARD_MAX_TOKENS = 6000; // spaces/propose: the room one proposal gets
 const JUDGED = 3; // save.ts asks the judge about at most 3 candidates per save
 const JUDGE_CHARS = 4000;
 const JUDGE_OUT = 1024;
@@ -280,10 +284,35 @@ export function writeRoutes(deps: DashboardDeps): Route[] {
     }),
     // Agent Spaces Stage 1: create from a template, save one file (optimistic), approve or revoke a tool
     post("/spaces", (_, __, body) => {
-      const p = parse(z.object({ id: z.string().regex(SPACE_ID), name: z.string().trim().min(1).max(80), description: z.string().max(500), template: z.string().min(1).max(40) }).strict(), body);
-      const space = spaceCall(() => createSpace(spacesRoot(config), p));
+      const p = parse(
+        z.union([
+          z.object({ id: z.string().regex(SPACE_ID), name: z.string().trim().min(1).max(80), description: z.string().max(500), template: z.string().min(1).max(40) }).strict(),
+          // the wizard's path: the files the user approved; name and description come from the yaml
+          z.object({ id: z.string().regex(SPACE_ID), files: z.object({ space_yaml: z.string().max(200_000), agents: z.array(z.object({ name: z.string().max(100), content: z.string().max(200_000) }).strict()).min(1).max(AGENTS_MAX) }).strict() }).strict(),
+        ]),
+        body,
+      );
+      const space = spaceCall(() => ("files" in p ? createSpaceFromFiles(spacesRoot(config), p.id, { spaceYaml: p.files.space_yaml, agents: p.files.agents }) : createSpace(spacesRoot(config), p)));
       new SpaceGrants(db).clear(p.id); // a folder deleted by hand leaves its grants behind: a new space starts with none
       return spaceView(deps, space);
+    }),
+    // the wizard: the architect agent proposes a space from a description; nothing is written, no tool is granted
+    post("/spaces/propose", async (_, __, body) => {
+      const p = parse(z.object({ description: z.string().trim().min(1).max(4000), model: z.string().min(1).max(100), id: z.string().regex(SPACE_ID) }).strict(), body);
+      if (existsSync(join(spacesRoot(config), p.id))) throw new ApiError(409, "space.exists");
+      if (!catalog.has(p.model)) throw new ApiError(400, `model: ${p.model} is not a catalog model`);
+      const chars = architectPrompt().length + 1500 + p.description.length;
+      const call = { call: "completion" as const, model: p.model, input_tokens: tokens(chars), output_tokens: WIZARD_MAX_TOKENS, usd: estimateUsd(catalog, p.model, "anthropic", chars, WIZARD_MAX_TOKENS) };
+      charge([call, call]); // the retry is a second call
+      const ask: Ask = async (system, user) => {
+        const r = await complete(ownCalls(deps), { model: p.model, system, user, maxTokens: WIZARD_MAX_TOKENS, purpose: "wizard.propose", timeoutMs: 120_000 });
+        return { text: r.text, model: r.model, costUsd: r.costUsd };
+      };
+      try {
+        return await proposeSpace(ask, { description: p.description, id: p.id });
+      } catch (e) {
+        throw e instanceof WizardError ? new ApiError(e.status, e.code) : upstream(e);
+      }
     }),
     post("/spaces/:id/file", ({ id }, __, body) => {
       const p = parse(z.object({ path: z.string().min(1).max(100), text: z.string().max(200_000), expect: z.object({ mtime: z.number(), hash: z.string().max(64) }).strict().nullable() }).strict(), body);

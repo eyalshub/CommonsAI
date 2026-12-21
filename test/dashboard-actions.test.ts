@@ -588,3 +588,64 @@ test("spaces API: skills are listed, saved with expect null once, over the limit
   expect((await c.post("/spaces/cook/skills/metric/delete", { extra: 1 })).status).toBe(400);
   expect((await c.post("/spaces/nope/skills/x/delete", {})).status).toBe(404);
 });
+
+// ---- the space wizard routes ----
+const BLANK_FILES = () => {
+  const dir = join(process.cwd(), "spaces-library", "templates", "blank");
+  return { space_yaml: readFileSync(join(dir, "space.yaml"), "utf8").replace("id: blank", "id: made"), agents: [{ name: "lead", content: readFileSync(join(dir, "agents", "lead.md"), "utf8") }] };
+};
+
+test("spaces/propose refuses a bad request before any model call", async () => {
+  const c = await start({ web: {} });
+  await c.post("/spaces", { id: "taken", name: "T", description: "", template: "blank" });
+  const calls = c.mock.calls.length;
+  const ok = { description: "A reading list space", model: "claude-haiku-4-5", id: "fresh" };
+  for (const [body, status] of [
+    [{ ...ok, description: "   " }, 400],
+    [{ ...ok, description: "x".repeat(4001) }, 400],
+    [{ ...ok, extra: 1 }, 400],
+    [{ ...ok, id: "Bad Id" }, 400],
+    [{ ...ok, id: "taken" }, 409],
+    [{ ...ok, model: "no-such-model" }, 400],
+  ] as const) expect((await c.post("/spaces/propose", body)).status, JSON.stringify(body).slice(0, 60)).toBe(status);
+  expect(c.mock.calls.length).toBe(calls);
+});
+
+test("spaces/propose: an unreadable model reply is 502 wizard.unparseable after two calls, recorded as wizard.propose", async () => {
+  const c = await start({ web: {} });
+  const calls = c.mock.calls.length;
+  const r = await c.post("/spaces/propose", { description: "A reading list space", model: "claude-haiku-4-5", id: "fresh" });
+  expect(r.status).toBe(502);
+  expect(JSON.stringify(r.body)).toContain("wizard.unparseable");
+  expect(c.mock.calls.length - calls).toBe(2);
+  const purposes = (c.db.prepare("select purpose from requests where purpose like '%wizard.propose%'").all() as { purpose: string }[]).length;
+  expect(purposes).toBe(2);
+  expect((await c.get("/spaces")).body.items).toEqual([]); // nothing written
+});
+
+test("POST /spaces from approved files: created, no grants; errors, mixed bodies and path names are refused", async () => {
+  const c = await start({ web: {} });
+  const files = BLANK_FILES();
+  const made = await c.post("/spaces", { id: "made", files });
+  expect(made.status).toBe(200);
+  expect(made.body).toMatchObject({ id: "made", granted: [], effective: [], broken: null });
+  expect((await c.get("/spaces/made")).body).toMatchObject({ name: "Blank space" });
+  const orphan = await c.post("/spaces", { id: "bad1", files: { ...files, space_yaml: files.space_yaml.replace("id: made", "id: bad1"), agents: [...files.agents, { name: "extra", content: files.agents[0]!.content }] } });
+  expect(orphan.status).toBe(400);
+  expect(JSON.stringify(orphan.body)).toContain("space.invalid");
+  expect((await c.post("/spaces", { id: "bad2", files: { ...files, agents: [{ name: "../evil", content: files.agents[0]!.content }] } })).status).toBe(400);
+  expect((await c.get("/spaces")).body.items.map((i: Obj) => i.id)).toEqual(["made"]);
+  expect((await c.post("/spaces", { id: "both", template: "blank", name: "N", description: "", files })).status).toBe(400);
+  expect((await c.post("/spaces", { id: "none" })).status).toBe(400);
+  expect((await c.post("/spaces", { id: "named", name: "N", files })).status).toBe(400);
+  expect((await c.post("/spaces", { id: "made", files })).status).toBe(409);
+});
+
+test("POST /spaces from files clears the grants an earlier space of that id left", async () => {
+  const c = await start({ web: {} });
+  const files = BLANK_FILES();
+  await c.post("/spaces", { id: "made", files });
+  expect((await c.post("/spaces/made/grants", { tool: "search_web", granted: true })).body).toEqual({ granted: ["search_web"] });
+  rmSync(join(c.config.data_dir, "spaces", "made"), { recursive: true });
+  expect((await c.post("/spaces", { id: "made", files })).body).toMatchObject({ granted: [], effective: [] });
+});

@@ -158,7 +158,7 @@ function reasoningOff(r: Resolved, reasoning: "off" | undefined): Obj {
 /** One non-streamed completion on a catalog model; `system: ""` sends no system prompt. Throws an Error carrying the TypedError fields on any failure; a row is written either way. */
 export async function complete(
   deps: OwnCallDeps,
-  req: { model: string; system: string; user: string; maxTokens: number; purpose: "judge" | "route_judge" | "reflection" | "compare" | "route" | "benchmark.review" | "title"; timeoutMs: number; signal?: AbortSignal; compareGroup?: string; reasoning?: "off" },
+  req: { model: string; system: string; user: string; maxTokens: number; purpose: "judge" | "route_judge" | "reflection" | "compare" | "route" | "benchmark.review" | "title" | "wizard.propose"; timeoutMs: number; signal?: AbortSignal; compareGroup?: string; reasoning?: "off" },
 ): Promise<Sent> {
   const r = deps.catalog.resolve(req.model, "anthropic"); // the format only matters for passthrough names; memory models are catalog names
   const user = { role: "user", content: req.user };
