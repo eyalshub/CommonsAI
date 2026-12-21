@@ -236,12 +236,13 @@ class SpaceView extends Component {
   }
 }
 
-/** "New space": name, id (filled from the name until typed over), description, template. @extends {Component<{ open: boolean, onClose: () => void }, { name: string, id: string, idTyped: boolean, description: string, template: string, templates: { id: string, name: string, description: string }[], error: string, busy: boolean }>} */
+/** "New space": from a template, or described in words (the architect agent proposes the files; the user reads and edits them, and nothing is written until Create). @extends {Component<{ open: boolean, onClose: () => void }, { mode: "template" | "describe", name: string, id: string, idTyped: boolean, description: string, template: string, templates: { id: string, name: string, description: string }[], wizDescription: string, wizModel: string, models: string[], proposal: ReturnType<typeof proposalModel> | null, edited: boolean, error: string, busy: boolean }>} */
 class NewSpace extends Component {
   /** @param {{ open: boolean, onClose: () => void }} props */
   constructor(props) {
     super(props);
-    this.state = { name: "", id: "", idTyped: false, description: "", template: "blank", templates: [], error: "", busy: false };
+    this.state = { mode: /** @type {"template" | "describe"} */ ("template"), name: "", id: "", idTyped: false, description: "", template: "blank", templates: [], wizDescription: "", wizModel: "", models: /** @type {string[]} */ ([]), proposal: /** @type {ReturnType<typeof proposalModel> | null} */ (null), edited: false, error: "", busy: false };
+    this.unmounted = false; // a call that answers after the dialog closed must not touch its state
     this.onName = (/** @type {Event} */ e) => {
       const name = /** @type {HTMLInputElement} */ (e.target).value;
       this.setState(this.state.idTyped ? { name } : { name, id: slugOf(name) });
@@ -249,6 +250,8 @@ class NewSpace extends Component {
     this.onId = (/** @type {Event} */ e) => this.setState({ id: /** @type {HTMLInputElement} */ (e.target).value, idTyped: true });
     this.onDescription = (/** @type {Event} */ e) => this.setState({ description: /** @type {HTMLInputElement} */ (e.target).value });
     this.onTemplate = (/** @type {Event} */ e) => this.setState({ template: /** @type {HTMLSelectElement} */ (e.target).value });
+    this.onWizDescription = (/** @type {Event} */ e) => this.setState({ wizDescription: /** @type {HTMLTextAreaElement} */ (e.target).value });
+    this.onWizModel = (/** @type {Event} */ e) => this.setState({ wizModel: /** @type {HTMLSelectElement} */ (e.target).value });
     this.onCreate = async (/** @type {Event} */ e) => {
       e.preventDefault();
       const { name, id, description, template } = this.state;
@@ -261,17 +264,58 @@ class NewSpace extends Component {
         this.setState({ busy: false, error: message(err) });
       }
     };
+    this.onPropose = async (/** @type {Event} */ e) => {
+      e.preventDefault();
+      const { busy, id, wizDescription, wizModel } = this.state;
+      if (busy) return;
+      this.setState({ busy: true, error: "" });
+      try {
+        const p = await post("spaces/propose", { description: wizDescription.trim(), model: wizModel, id });
+        if (!this.unmounted) this.setState({ busy: false, proposal: proposalModel(p), edited: false });
+      } catch (err) {
+        if (!this.unmounted) this.setState({ busy: false, error: message(err) });
+      }
+    };
+    this.onFile = (/** @type {string} */ path, /** @type {string} */ text) => {
+      const p = this.state.proposal;
+      if (p) this.setState({ proposal: { ...p, files: p.files.map((f) => (f.path === path ? { ...f, text } : f)) }, edited: true });
+    };
+    this.onBack = () => this.setState({ proposal: null, error: "" });
+    this.onCreateFiles = async () => {
+      const { busy, id, proposal } = this.state;
+      if (busy || !proposal) return;
+      this.setState({ busy: true, error: "" });
+      try {
+        const s = await post("spaces", createBody(id, proposal.files));
+        if (this.unmounted) return;
+        this.setState({ busy: false });
+        location.hash = link("spaces", s.id);
+      } catch (err) {
+        if (!this.unmounted) this.setState({ busy: false, error: message(err) });
+      }
+    };
   }
   componentDidMount() {
     get("spaces/templates").then((b) => this.setState({ templates: b.items }), () => {});
+    get("models").then((b) => {
+      const models = modelChoices(b.catalog ?? []);
+      if (!this.unmounted) this.setState({ models, wizModel: this.state.wizModel || models[0] || "" });
+    }, () => {});
   }
-  render() {
+  componentWillUnmount() {
+    this.unmounted = true;
+  }
+  /** The name and id fields both modes share. */
+  identity() {
+    const { name, id } = this.state;
+    return html`<label>${t("spaces.field.name")}<input class="input" dir="auto" required maxlength="80" value=${name} onInput=${this.onName} /></label>
+        <label>${t("spaces.field.id")}<input class="input" dir="ltr" required pattern="[a-z0-9][a-z0-9\\-]{0,39}" spellcheck="false" value=${id} onInput=${this.onId} /></label>`;
+  }
+  templateForm() {
     const { name, id, description, template, templates, error, busy } = this.state;
-    return html`<${Dialog} open=${this.props.open} label=${t("spaces.new")} onClose=${this.props.onClose}>
-      <form class="setup" onSubmit=${this.onCreate}>
+    return html`<form class="setup" onSubmit=${this.onCreate}>
         <h2>${t("spaces.new")}</h2>
-        <label>${t("spaces.field.name")}<input class="input" dir="auto" required maxlength="80" value=${name} onInput=${this.onName} /></label>
-        <label>${t("spaces.field.id")}<input class="input" dir="ltr" required pattern="[a-z0-9][a-z0-9\\-]{0,39}" spellcheck="false" value=${id} onInput=${this.onId} /></label>
+        ${this.identity()}
         <label>${t("spaces.field.description")}<input class="input" dir="auto" maxlength="500" value=${description} onInput=${this.onDescription} /></label>
         <label>${t("spaces.field.template")}<select class="select" value=${template} onChange=${this.onTemplate}>${(templates.length ? templates : [{ id: "blank", name: "blank", description: "" }]).map((x) => html`<option key=${x.id} value=${x.id}>${x.name}</option>`)}</select></label>
         ${error ? html`<p class="error" role="alert">${error}</p>` : null}
@@ -279,7 +323,53 @@ class NewSpace extends Component {
           <button type="button" class="btn btn-ghost" onClick=${this.props.onClose}>${t("spaces.close")}</button>
           <button type="submit" class="btn btn-primary" disabled=${busy || !name.trim() || !id}>${t("spaces.create")}</button>
         </div>
-      </form>
+      </form>`;
+  }
+  describeForm() {
+    const { name, id, wizDescription, wizModel, models, error, busy } = this.state;
+    return html`<form class="setup" onSubmit=${this.onPropose}>
+        <h2>${t("spaces.new")}</h2>
+        ${this.identity()}
+        <label>${t("spaces.wizard.description")}<textarea class="textarea" dir="auto" required rows="6" maxlength="4000" value=${wizDescription} onInput=${this.onWizDescription}></textarea></label>
+        <p class="muted">${t("spaces.wizard.descriptionHint")}</p>
+        <label>${t("spaces.wizard.model")}<select class="select" dir="ltr" value=${wizModel} onChange=${this.onWizModel}>${models.map((m) => html`<option key=${m} value=${m}>${m}</option>`)}</select></label>
+        ${busy ? html`<p class="loading" role="status">${t("spaces.wizard.working")}</p>` : null}
+        ${error ? html`<p class="error" role="alert">${error}</p>` : null}
+        <div class="setup-actions">
+          <button type="button" class="btn btn-ghost" onClick=${this.props.onClose}>${t("spaces.close")}</button>
+          <button type="submit" class="btn btn-primary" disabled=${busy || !name.trim() || !id || !wizDescription.trim() || !wizModel}>${t("spaces.wizard.propose")}</button>
+        </div>
+      </form>`;
+  }
+  /** The architect's proposal: everything is text; the files are editable. */
+  proposalView() {
+    const { proposal: p, edited, error, busy } = this.state;
+    if (!p) return null;
+    return html`<div class="setup">
+        <h2>${t("spaces.wizard.summary")}</h2>
+        <p dir="auto">${p.summary}</p>
+        ${p.assumptions.length ? html`<h3>${t("spaces.wizard.assumptions")}</h3><ul class="plain">${p.assumptions.map((a, i) => html`<li key=${i} dir="auto">${a}</li>`)}</ul>` : null}
+        <h3>${t("spaces.wizard.tools")}</h3>
+        <ul class="plain">${p.tools.map((r) => html`<li key=${r.agent}><b dir="ltr">${r.agent}</b>: <span dir="ltr">${r.tools.length ? r.tools.join(", ") : "-"}</span></li>`)}</ul>
+        <p class="muted">${t("spaces.wizard.toolsNote")}</p>
+        ${p.errors.length ? html`<h3>${t("spaces.wizard.errors")}</h3><ul class="plain error" role="alert">${p.errors.map((x, i) => html`<li key=${i} dir="auto">${x}</li>`)}</ul>` : null}
+        ${p.warnings.length ? html`<h3>${t("spaces.wizard.warnings")}</h3><ul class="plain muted">${p.warnings.map((x, i) => html`<li key=${i} dir="auto">${x}</li>`)}</ul>` : null}
+        <h3>${t("spaces.wizard.files")}</h3>
+        ${p.files.map((f) => html`<label key=${f.path} dir="ltr">${f.path}<textarea class="textarea" dir="ltr" spellcheck="false" rows="10" value=${f.text} onInput=${(/** @type {Event} */ e) => this.onFile(f.path, /** @type {HTMLTextAreaElement} */ (e.target).value)}></textarea></label>`)}
+        ${p.cost ? html`<p class="muted" dir="ltr">${t("spaces.wizard.cost", { cost: p.cost })}</p>` : null}
+        ${error ? html`<p class="error" role="alert">${error}</p>` : null}
+        <div class="setup-actions">
+          <button type="button" class="btn btn-ghost" onClick=${this.onBack}>${t("spaces.wizard.again")}</button>
+          <button type="button" class="btn btn-primary" disabled=${busy || (!p.canCreate && !edited)} onClick=${this.onCreateFiles}>${t("spaces.wizard.create")}</button>
+        </div>
+      </div>`;
+  }
+  render() {
+    const { mode, proposal } = this.state;
+    const modes = /** @type {const} */ ([["template", t("spaces.mode.template")], ["describe", t("spaces.mode.describe")]]);
+    return html`<${Dialog} open=${this.props.open} label=${t("spaces.new")} onClose=${this.props.onClose}>
+      <div class="tabs" role="group" aria-label=${t("spaces.new")}>${modes.map(([k, label]) => html`<button key=${k} type="button" class="btn btn-ghost" aria-pressed=${String(mode === k)} onClick=${() => this.setState({ mode: k, error: "" })}>${label}</button>`)}</div>
+      ${mode === "template" ? this.templateForm() : proposal ? this.proposalView() : this.describeForm()}
     <//>`;
   }
 }
