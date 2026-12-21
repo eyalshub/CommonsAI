@@ -2032,7 +2032,7 @@ test("GET /chat/tools lists what the picker offers and whether SearXNG and the e
   const login = await fetch(`${c.base}/_commons/?t=${c.dashboard!.oneTimeToken()}`, { redirect: "manual" });
   const cookie = String(login.headers.get("set-cookie")).split(";")[0]!;
   const res = await fetch(`${c.base}/_commons/api/v1/chat/tools`, { headers: { cookie } });
-  expect(await res.json()).toEqual({ tools: [expect.objectContaining({ name: "search_web", group: "search" }), expect.objectContaining({ name: "fetch_url", group: "search" }), expect.objectContaining({ name: "search_chats", group: "tools" }), expect.objectContaining({ name: "view_chat", group: "tools" }), expect.objectContaining({ name: "create_tasks", group: "tools" }), expect.objectContaining({ name: "update_task", group: "tools" }), expect.objectContaining({ name: "ask_user", group: "tools" })], web: { searxng: false, extract: false } });
+  expect(await res.json()).toEqual({ tools: [expect.objectContaining({ name: "search_web", group: "search" }), expect.objectContaining({ name: "fetch_url", group: "search" }), ...["wikipedia_lookup", "wikipedia_search", "linkedin_search_profiles", "linkedin_get_profile", "linkedin_search_jobs"].map((name) => expect.objectContaining({ name, group: "tools" })), expect.objectContaining({ name: "search_chats", group: "tools" }), expect.objectContaining({ name: "view_chat", group: "tools" }), expect.objectContaining({ name: "create_tasks", group: "tools" }), expect.objectContaining({ name: "update_task", group: "tools" }), expect.objectContaining({ name: "ask_user", group: "tools" })], web: { searxng: false, extract: false } });
 });
 
 // --- @read run record (Commons App Stage 3, §10a): the agent keeps working when the page closes ---
@@ -2285,4 +2285,19 @@ test("skillsBlock: empty for none, else the header, one line per skill, the no-f
 test("spaceSystem: blocks go after the lead's prompt and before the override line", () => {
   const lead = { name: "l", description: "", model: "cheap" as const, tools: [], skills: [], max_turns: null, prompt: "Be brief." };
   expect(spaceSystem(lead, "BASE", ["K", "", "S"])).toBe("BASE\n\nBe brief.\n\nK\n\nS\nInstructions of this space override general preferences.");
+});
+
+test("guardToolContext with trim shrinks old OpenAI tool results; without it, or over Anthropic format, the body is as before", async () => {
+  const { guardToolContext } = await import("../src/server.ts");
+  const msgs = [{ role: "user", content: "go" }, ...[0, 1, 2].flatMap((i) => [
+    { role: "assistant", content: null, tool_calls: [{ id: `c${i}`, type: "function", function: { name: "f", arguments: "{}" } }] },
+    { role: "tool", tool_call_id: `c${i}`, content: "y".repeat(3000) },
+  ])];
+  const body = { model: "m", messages: msgs, tools: [{ type: "function" }] };
+  const trim = { over_chars: 1000, keep_rounds: 1, keep_chars: 100 };
+  const out = guardToolContext(body, "openai", 50_000, 99, trim).messages as { content: string }[];
+  expect(out[2]!.content.length).toBeLessThan(300);
+  expect(out[6]!.content).toHaveLength(3000);
+  expect(guardToolContext(body, "openai", 50_000, 99).messages).toEqual(msgs);
+  expect(guardToolContext(body, "anthropic", 50_000, 99, trim).messages).toEqual(msgs);
 });

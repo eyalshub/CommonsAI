@@ -70,6 +70,7 @@ routing:
   # read_agent_timeout_s: 900   # the app chat marks an @read run with no end after this long as failed (default 900)
   max_tool_rounds: 6            # circuit breaker: max tool rounds per turn before forcing final synthesis
   tool_result_max_chars: 4000   # trims oversized tool results in the active turn without breaking prompt cache
+  tool_trim: { over_chars: 400000, keep_rounds: 10, keep_chars: 300 }   # OpenAI-format requests over ~100k tokens: tool results older than the last 10 assistant turns shrink to 300 chars; false = off
   non_stream_timeout_ms: 120000 # a non-stream upstream call with no complete answer by then counts as unreachable (retry, then fallback)
   cache_cold_ms: 1800000        # with jev: a chat idle this long (provider prompt cache cold) is re-judged and may move down
   daily_cap_usd: null     # USD a day; over it new routed chats bind fast (nothing is blocked)

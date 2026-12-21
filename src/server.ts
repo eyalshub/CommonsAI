@@ -31,6 +31,7 @@ import {
 import { errorBody } from "./errors.ts";
 import type { EventInput } from "./events.ts";
 import { Cooldowns, pickFallbacks, type Attempt } from "./fallback.ts";
+import { trimOldToolResults, type ToolTrim } from "./tool-trim.ts";
 import { forward, MAX_HOPS, type Captured, type Sink } from "./forward.ts";
 import { sensePassive } from "./guardrails/passive.ts";
 import {
@@ -442,6 +443,7 @@ export function guardToolContext(
   format: Format,
   maxChars: number,
   maxRounds: number,
+  trim?: ToolTrim | false,
 ): Record<string, unknown> {
   const msgs = Array.isArray(body.messages)
     ? [...(body.messages as Record<string, unknown>[])]
@@ -470,6 +472,7 @@ export function guardToolContext(
   };
 
   let changed = false;
+  if (trim && trimOldToolResults(msgs, format, trim)) changed = true; // old results of a long OpenAI-format chat shrink (src/tool-trim.ts)
   for (let i = lastUserIdx + 1; i < msgs.length; i++) {
     const m = msgs[i]!;
     if (
@@ -977,6 +980,7 @@ async function handle(
     format,
     deps.config.routing.tool_result_max_chars ?? 4000,
     deps.config.routing.max_tool_rounds ?? 6,
+    deps.config.routing.tool_trim,
   );
   const captured = await forward(
     {
