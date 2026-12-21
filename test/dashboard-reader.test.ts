@@ -135,7 +135,7 @@ test("a worker over its heap cap dies with an out-of-memory exit: the dashboard 
       'never' as retry, 'a message ' || i as message, null as conversation_id, null as request_id from n`);
   const { conn } = fileDb();
   const c = await serve({ db: conn() });
-  const capped = startReader(big.file, { config: c.config, catalog: new Catalog(c.config) }, 16);
+  const capped = startReader(big.file, { config: c.config, catalog: new Catalog(c.config) }, 32);
   cleanup.push(() => capped.close());
   const s = await serve({ db: conn(), reader: capped });
   const r = await s.api("/errors?range=1d");

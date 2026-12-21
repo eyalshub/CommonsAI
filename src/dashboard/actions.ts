@@ -60,8 +60,8 @@ function upstream(e: unknown): unknown {
 }
 
 const memoryOut = ({ embedding, ...r }: MemoryRow) => ({ ...r, has_embedding: embedding !== null });
-const target = z.union([z.object({ project: z.string().min(1).max(200), global: z.undefined() }), z.object({ global: z.literal(true), project: z.undefined() })], {
-  errorMap: () => ({ message: "give project or global: true, exactly one" }),
+const target = z.union([z.object({ project: z.string().min(1).max(200), global: z.undefined().optional() }), z.object({ global: z.literal(true), project: z.undefined().optional() })], {
+  error: "give project or global: true, exactly one",
 });
 const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "a YYYY-MM-DD date").refine((s) => !Number.isNaN(Date.parse(s)) && new Date(s).toISOString().slice(0, 10) === s, "not a real date");
 const id = z.string().min(1).max(200);
@@ -229,8 +229,8 @@ export function writeRoutes(deps: DashboardDeps): Route[] {
       return { p: { ...p, model }, ids, parts: ids.map(() => ({ call: "completion" as const, model, input_tokens: tokens(chars), output_tokens: 200, usd: estimateUsd(catalog, model, "anthropic", chars, 200) })) };
     },
     eval: (body: unknown) => {
-      const p = parse(z.union([z.object({ annotation_ids: z.array(id).min(1).max(200), status: z.undefined() }), z.object({ status: z.enum(["open", "resolved", "wont_fix"]), annotation_ids: z.undefined() })], {
-        errorMap: () => ({ message: "give annotation_ids or status, exactly one" }),
+      const p = parse(z.union([z.object({ annotation_ids: z.array(id).min(1).max(200), status: z.undefined().optional() }), z.object({ status: z.enum(["open", "resolved", "wont_fix"]), annotation_ids: z.undefined().optional() })], {
+        error: "give annotation_ids or status, exactly one",
       }), body);
       const annotations = p.annotation_ids
         ? p.annotation_ids.map((a) => (db.prepare("select * from annotations where id = ?").get(a) as Obj | undefined) ?? (() => { throw new ApiError(404, `annotation ${a} not found`); })())

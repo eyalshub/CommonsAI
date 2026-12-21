@@ -4,8 +4,12 @@
   "description": "A local LLM gateway on your own keys: records every call, remembers across conversations, routes between models and shows what it costs.",
   "license": "MIT",
   "type": "module",
-  "bin": { "commons": "src/cli.ts" },
-  "engines": { "node": ">=22.18.0" },
+  "bin": {
+    "commons": "src/cli.ts"
+  },
+  "engines": {
+    "node": ">=22.18.0"
+  },
   "scripts": {
     "test": "vitest run",
     "check": "node scripts/check-no-private-material.mjs .",
@@ -15,11 +19,11 @@
   },
   "dependencies": {
     "yaml": "^2.8.0",
-    "zod": "^3.25.0"
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@types/node": "^22.15.0",
     "typescript": "^5.8.0",
-    "vitest": "^3.2.0"
+    "vitest": "^5.1.2"
   }
 }

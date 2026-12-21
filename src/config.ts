@@ -196,7 +196,7 @@ const schema = z
   .object({
     port: z.number().int().default(4000),
     data_dir: z.string().default("~/.commons"),
-    providers: z.record(
+    providers: z.record(z.string(), 
       z.object({
         kind: z.enum(KINDS),
         key: z.string().optional(),
@@ -206,6 +206,7 @@ const schema = z
         session_user: z.boolean().default(false),
         strip_tools: z.boolean().default(false),
       }),
+      { error: "Required" }, // zod 4 words a missing record as "expected record"; keep the plain one
     ),
     models: z
       .array(
@@ -228,7 +229,7 @@ const schema = z
       )
       .default([]),
     aliases: z
-      .record(
+      .record(z.string(),
         z
           .object({
             pick: z.enum(TIERS).optional(),
@@ -237,13 +238,13 @@ const schema = z
           .refine((a) => a.pick || a.model, "needs pick or model")
           .refine((a) => !(a.pick && a.model), "pick or model, not both"),
       )
-      .default({}),
+      .prefault({}),
     defaults: z
       .object({
         anthropic: z.string().optional(),
         openai: z.string().optional(),
       })
-      .default({}),
+      .prefault({}),
     memory: z
       .object({
         enabled: z.boolean().optional(), // default in superRefine: on unless no judge model can be found
@@ -277,15 +278,15 @@ const schema = z
             "geo_compare",
           ]),
       })
-      .default({}),
+      .prefault({}),
     trajectory: z
       .object({
         store_bodies: z.enum(["full", "delta", "none"]).default("full"),
         mask_secrets: z.boolean().default(true),
       })
-      .default({}),
+      .prefault({}),
     clients: z
-      .record(
+      .record(z.string(),
         z
           .object({
             token: z.string().optional(), // only clients.app (Commons App, reached through the dashboard session) omits it, and must
@@ -315,7 +316,7 @@ const schema = z
             // the app profile is reached only through the dashboard session: a token would let a /v1 request select it
             ctx.addIssue({ code: z.ZodIssueCode.custom, path: [name, "token"], message: "not allowed: the Commons App is reached through the dashboard session, so /v1 can never select clients.app" });
       })
-      .default({}),
+      .prefault({}),
     require_token: z.boolean().default(false),
     timezone: z
       .string()
@@ -329,11 +330,11 @@ const schema = z
       .default([]),
     dashboard: z
       .object({
-        thresholds: z.record(z.number()).default({}),
+        thresholds: z.record(z.string(), z.number()).prefault({}),
         daily_spend_cap_usd: z.number().nonnegative().default(1),
         storage_warn_gb: z.number().positive().default(10),
       })
-      .default({}),
+      .prefault({}),
     spend: z
       .object({ warn_usd: usdOrOff.default(1), hard_usd: usdOrOff.default(3), conversation_warn_usd: usdOrOff.default(1) })
       .refine(
@@ -343,7 +344,7 @@ const schema = z
           s.hard_usd >= s.warn_usd,
         { message: "must be at least spend.warn_usd", path: ["hard_usd"] },
       )
-      .default({}),
+      .prefault({}),
     backup: z
       .object({
         dir: z
@@ -353,7 +354,7 @@ const schema = z
           .transform((d) => d ?? null),
         keep: z.number().int().min(1).default(7),
       })
-      .default({}),
+      .prefault({}),
     measure: z
       .object({
         tool_result_warn_chars: z.number().int().min(1000).default(30000),
@@ -365,10 +366,10 @@ const schema = z
           .transform((m) => m ?? null),
         review_max_chars: z.number().int().min(1000).default(12000),
       })
-      .default({}),
+      .prefault({}),
     discovery: z
       .object({ refresh_hours: z.number().min(0.1).default(6) })
-      .default({}),
+      .prefault({}),
     routing: z
       .object({
         fallback: z.boolean().default(true),
@@ -426,7 +427,7 @@ const schema = z
           })
           .optional(),
       })
-      .default({}),
+      .prefault({}),
     tools: z
       .object({
         reach: z
@@ -438,14 +439,14 @@ const schema = z
             max_chars: z.number().int().min(100).default(20000),
             concurrency: z.number().int().min(1).max(32).default(4),
           })
-          .default({}),
+          .prefault({}),
         cookbook: z
           .object({
             enabled: z.boolean().default(false),
             db: z.string().min(1).default("~/commons-data/cookbook.db"),
             max_chars: z.number().int().min(100).default(20000),
           })
-          .default({}),
+          .prefault({}),
         scrape: z
           .object({
             enabled: z.boolean().default(false),
@@ -453,7 +454,7 @@ const schema = z
             timeout_ms: z.number().int().min(1000).default(25000),
             max_concurrency: z.number().int().min(1).max(8).default(2),
           })
-          .default({}),
+          .prefault({}),
         web: z
           .object({
             enabled: z.boolean().default(false),
@@ -462,8 +463,8 @@ const schema = z
             timeout_ms: z.number().int().min(1000).default(15000),
             max_chars: z.number().int().min(100).default(12000),
           })
-          .default({}),
-        mcp: z.object({ enabled: z.boolean().default(false) }).default({}),
+          .prefault({}),
+        mcp: z.object({ enabled: z.boolean().default(false) }).prefault({}),
         mcp_upstream: z
           .object({
             enabled: z.boolean().default(false),
@@ -480,11 +481,11 @@ const schema = z
                   max_concurrency: z.number().int().min(1).max(8).default(2),
                 }),
               )
-              .default({}),
+              .prefault({}),
           })
-          .default({}),
+          .prefault({}),
       })
-      .default({}),
+      .prefault({}),
     guardrails: z
       .object({
         enabled: z.boolean().default(false),
@@ -496,14 +497,14 @@ const schema = z
         concurrency: z.number().int().min(1).max(8).default(2),
         data_dir: z.string().min(1).default("~/.commons/guardrails"),
       })
-      .default({}),
+      .prefault({}),
     outbound: z
       .object({
         mask_secrets: z.boolean().default(true),
         pii_detect: z.boolean().default(true),
         pii_max_scan_chars: z.number().int().positive().default(100000),
       })
-      .default({}),
+      .prefault({}),
   })
   .superRefine((c, ctx) => {
     const bad = (path: (string | number)[], name: string) =>
@@ -602,9 +603,9 @@ const schema = z
       });
   });
 
-const dotted = (path: (string | number)[]) =>
+const dotted = (path: PropertyKey[]) =>
   path
-    .map((p, i) => (typeof p === "number" ? `[${p}]` : i ? `.${p}` : p))
+    .map((p, i) => (typeof p === "number" ? `[${p}]` : i ? `.${String(p)}` : String(p)))
     .join("");
 
 /** Replaces $NAME in every string with env[NAME]; drops nulls so zod defaults apply to empty yaml sections. */
@@ -668,7 +669,7 @@ export function loadConfig(
         .map((i) => `${dotted(i.path)}: ${i.message}`)
         .join("\n"),
     );
-  const config = result.data as Config; // superRefine filled memory.judge_model and reflection_model
+  const config = result.data as unknown as Config; // superRefine filled memory.judge_model and reflection_model
   for (const kind of KINDS)
     config.defaults[kind] ??= Object.keys(config.providers).find(
       (n) => config.providers[n].kind === kind,
