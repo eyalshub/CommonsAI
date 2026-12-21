@@ -19,6 +19,36 @@ export const spaceListModel = (items) => ({
   rows: items.map((s) => ({ id: s.id, name: s.name, description: s.description, status: /** @type {"ok" | "broken"} */ (s.broken ? "broken" : "ok"), reason: s.broken })),
 });
 
+/** The wizard's answer as what the dialog shows: the files (space.yaml first), one tools row per agent, the check, the cost line. @param {{ summary: string, assumptions: string[], files: { space_yaml: string, agents: { name: string, content: string }[] }, check: { ok: boolean, errors: string[], warnings: string[], requestedTools: { space: string[], byAgent: Record<string, string[]> } }, model: string, cost_usd: number | null }} p */
+export const proposalModel = (p) => ({
+  summary: p.summary,
+  assumptions: p.assumptions,
+  tools: Object.entries(p.check.requestedTools.byAgent).map(([agent, tools]) => ({ agent, tools })),
+  spaceTools: p.check.requestedTools.space,
+  errors: p.check.errors,
+  warnings: p.check.warnings,
+  files: [{ path: "space.yaml", text: p.files.space_yaml }, ...p.files.agents.map((a) => ({ path: `agents/${a.name}.md`, text: a.content }))],
+  cost: p.cost_usd === null ? null : `$${p.cost_usd.toFixed(4)} · ${p.model}`,
+  canCreate: p.check.ok,
+});
+
+/** The POST /spaces body for the files the user approved (edited or not). Throws on a path that is not space.yaml or agents/<name>.md. @param {string} id @param {{ path: string, text: string }[]} files */
+export const createBody = (id, files) => {
+  /** @type {{ name: string, content: string }[]} */
+  const agents = [];
+  let spaceYaml = "";
+  for (const f of files) {
+    const agent = /^agents\/([a-z0-9][a-z0-9-]{0,39})\.md$/.exec(f.path);
+    if (f.path === "space.yaml") spaceYaml = f.text;
+    else if (agent) agents.push({ name: /** @type {string} */ (agent[1]), content: f.text });
+    else throw new Error(`not a space file: ${f.path}`);
+  }
+  return { id, files: { space_yaml: spaceYaml, agents } };
+};
+
+/** The models the wizard may use: catalog names; the commons-auto alias is not a catalog entry, so the route would refuse it. @param {{ name: string }[]} catalog */
+export const modelChoices = (catalog) => catalog.map((m) => m.name).filter((n) => n !== "commons-auto");
+
 /** What the Tools tab shows: each tool the space and its lead both ask for. @param {{ requested_tools: string[], granted: string[], effective: string[] }} space */
 export const grantRows = (space) =>
   space.requested_tools.map((tool) => ({ tool, requested: /** @type {true} */ (true), granted: space.granted.includes(tool), effective: space.effective.includes(tool) }));

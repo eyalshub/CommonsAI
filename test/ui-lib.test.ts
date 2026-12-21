@@ -15,7 +15,7 @@ import { table } from "../ui/lib/view.js";
 import { ICON_NAMES, icon } from "../ui/lib/icons.js";
 import { bar, line, scale, sparkline, stackedBar } from "../ui/lib/chart.js";
 import { textOf, walk } from "./helpers/vnodes.ts";
-import { grantRows, skillNameOf, skillRows, skillTemplate, slugOf, spaceListModel } from "../ui/pages/spaces.js";
+import { createBody, grantRows, modelChoices, proposalModel, skillNameOf, skillRows, skillTemplate, slugOf, spaceListModel } from "../ui/pages/spaces.js";
 import { parseSkillFile } from "../src/spaces.ts";
 
 describe("format", () => {
@@ -1728,6 +1728,36 @@ describe("spaces page (pure parts)", () => {
   });
   test("skillTemplate parses as a skill of that name", () => {
     expect(parseSkillFile(skillTemplate("a"), "a")).toMatchObject({ name: "a" });
+  });
+  const PROPOSAL = (over = {}) => ({
+    summary: "One lead.",
+    assumptions: ["English answers"],
+    files: { space_yaml: "id: mine\nname: Mine\n", agents: [{ name: "lead", content: "---\nname: lead\n---\nLead.\n" }, { name: "w1", content: "---\nname: w1\n---\nW.\n" }] },
+    check: { ok: true, errors: [], warnings: ["a warning"], requestedTools: { space: ["search_web"], byAgent: { lead: ["search_web"], w1: [] } } },
+    model: "m1",
+    cost_usd: 0.00046647,
+    calls: 1,
+    ...over,
+  });
+  test("proposalModel orders the files, rows and flags", () => {
+    const m = proposalModel(PROPOSAL());
+    expect(m.files.map((f) => f.path)).toEqual(["space.yaml", "agents/lead.md", "agents/w1.md"]);
+    expect(m.tools).toEqual([{ agent: "lead", tools: ["search_web"] }, { agent: "w1", tools: [] }]);
+    expect(m).toMatchObject({ summary: "One lead.", assumptions: ["English answers"], spaceTools: ["search_web"], errors: [], warnings: ["a warning"], canCreate: true, cost: "$0.0005 · m1" });
+    const bad = proposalModel(PROPOSAL({ check: { ok: false, errors: ["agents/x.md: orphan file"], warnings: [], requestedTools: { space: [], byAgent: {} } }, cost_usd: null }));
+    expect(bad).toMatchObject({ canCreate: false, errors: ["agents/x.md: orphan file"], cost: null });
+  });
+  test("createBody round-trips proposalModel, carries an edit, and refuses an unknown path", () => {
+    const p = PROPOSAL();
+    expect(createBody("mine", proposalModel(p).files)).toEqual({ id: "mine", files: p.files });
+    const edited = proposalModel(p).files.map((f) => (f.path === "agents/lead.md" ? { ...f, text: "changed" } : f));
+    expect(createBody("mine", edited).files.agents[0]).toEqual({ name: "lead", content: "changed" });
+    expect(() => createBody("x", [{ path: "notes.txt", text: "" }])).toThrow();
+    expect(() => createBody("x", [{ path: "agents/../x.md", text: "" }])).toThrow();
+  });
+  test("modelChoices drops commons-auto and keeps the order", () => {
+    expect(modelChoices([{ name: "commons-auto" }, { name: "b" }, { name: "a" }])).toEqual(["b", "a"]);
+    expect(modelChoices([])).toEqual([]);
   });
   test("skillRows lists ok skills and marks broken ones with the reason", () => {
     expect(skillRows({ skills: [{ name: "a", description: "d", references: [] }], broken_skills: [{ name: "b", reason: "name: must match the folder" }] })).toEqual([
