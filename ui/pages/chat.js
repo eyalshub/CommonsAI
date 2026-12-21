@@ -16,7 +16,7 @@ import { Copy, renderMarkdown } from "../lib/chat/markdown.js";
 import { leafFrom } from "../lib/chat/tree.js";
 import { IMAGES_MAX, readImage, safeImage } from "../lib/chat/image.js";
 import { chatsChanged } from "../lib/chat/history.js";
-import { appWarning, displayPath, footerModel, httpHref, newChatId, replyText, runView, searchWarning, servedModel, stopKey, toolsFor, toolSummary } from "../lib/chat/view.js";
+import { appWarning, displayPath, footerModel, httpHref, langOf, newChatId, replyText, runView, searchWarning, servedModel, stopKey, toolsFor, toolSummary } from "../lib/chat/view.js";
 
 /** @typedef {import("../lib/chat/view.js").Msg} Msg */
 /** @typedef {import("../lib/chat/reducer.js").Reply} Reply */
@@ -316,7 +316,7 @@ function replyView(m) {
   const streaming = r.status === "streaming";
   const hasText = r.parts.some((p) => p.type === "text" && p.text);
   const hasError = r.parts.some((p) => p.type === "error");
-  return html`<article key=${m.id} class="msg msg-reply" dir="auto" aria-label=${t("chat.assistant")} aria-busy=${String(streaming)}>
+  return html`<article key=${m.id} class="msg msg-reply" dir="auto" lang=${langOf(replyText(r))} aria-label=${t("chat.assistant")} aria-busy=${String(streaming)}>
     ${toolCards(r.tools ?? [])}
     ${askCard(r.ask)}
     ${r.parts.map((p, i) => {
@@ -370,7 +370,7 @@ export function threadView(msgs) {
   return msgs.map((m) => {
     if (m.role === "assistant") return replyView(m);
     if (thread.editing?.id === m.id) return editor(m);
-    return html`<article key=${m.id} class="msg msg-user" dir="auto" aria-label=${t("chat.you")}>
+    return html`<article key=${m.id} class="msg msg-user" dir="auto" lang=${langOf(m.text ?? "")} aria-label=${t("chat.you")}>
       ${thumbs(m.images)}
       ${m.text ? html`<p>${m.text}</p>` : null}
       ${m.redact ? secretBadge(m.redact) : null}

@@ -85,6 +85,9 @@ export function footerModel(r) {
 /** Esc stops the reply, except while an input method composes (there Esc cancels the composition). @param {{ key: string, isComposing: boolean, keyCode: number }} e */
 export const stopKey = (e) => e.key === "Escape" && !e.isComposing && e.keyCode !== 229;
 
+/** The `lang` for a message: "he" when it holds Hebrew letters (so a screen reader switches voice), else none (the page's "en"). @param {string} text */
+export const langOf = (text) => (/[\u0590-\u05FF]/.test(text) ? "he" : undefined);
+
 /** The line above the thread when the chat would run without Open WebUI's memories (§10a); null when fine or not known yet. @param {AppState | null} s */
 export function appWarning(s) {
   if (!s) return null;

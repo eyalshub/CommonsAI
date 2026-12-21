@@ -1269,7 +1269,7 @@ describe("chat stream", () => {
   });
 });
 
-import { appWarning, displayPath, footerModel, httpHref, newChatId, runView, searchWarning, stopKey, toolsFor, toolSummary } from "../ui/lib/chat/view.js";
+import { appWarning, displayPath, footerModel, httpHref, langOf, newChatId, runView, searchWarning, stopKey, toolsFor, toolSummary } from "../ui/lib/chat/view.js";
 import { leafFrom, pathTo, siblings } from "../ui/lib/chat/tree.js";
 import { dayGroups } from "../ui/lib/chat/history.js";
 import { IMAGE_MAX_BYTES, readImage, safeImage } from "../ui/lib/chat/image.js";
@@ -1374,6 +1374,11 @@ describe("chat view", () => {
     expect(appWarning(null)).toBeNull();
     expect(EN["chat.app_missing"]).toBeDefined();
     expect(EN["chat.app_not_shared"]).toBeDefined();
+  });
+
+  test("langOf: Hebrew text gets lang=he, other text none", () => {
+    expect(langOf("שלום world")).toBe("he");
+    expect(langOf("hello")).toBeUndefined();
   });
 
   test("stopKey: Esc stops a reply, but not while an input method is composing", () => {

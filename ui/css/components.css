@@ -128,3 +128,10 @@ pre.snippet { background: var(--c-panel); border: 1px solid var(--c-line); borde
   .btn-icon { min-inline-size: 44px; }
   .input, .textarea, .select, input, select, textarea { font-size: 16px; }
 }
+
+/* Windows high contrast: keep the shapes that colour alone draws (system colours only) */
+@media (forced-colors: active) {
+  .badge, .tag, .trend, .rail-badge, .alert-banner, .error:not(.toast, .badge) { border: 1px solid CanvasText; }
+  .btn-primary { border-color: Highlight; }
+  svg.chart .bar { stroke: CanvasText; }
+}
