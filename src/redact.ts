@@ -58,3 +58,63 @@ export function redactCount(text: string, ownSecrets: readonly string[] = []): {
   for (const [re, group, skip, mask = maskToken] of RULES) text = maskGroup(text, re, group, skip, counted(mask));
   return { text, count };
 }
+
+type Obj = Record<string, any>;
+
+/**
+ * Outbound masking: what a provider is about to receive, with `redactCount` applied to text the person or Commons wrote. A copy on write: unchanged
+ * messages are shared, the input is never mutated, and with no edit the same body object comes back (count 0).
+ * scope "client" (a client's body, either format): only `user` messages' string content and `text` parts. Never tool results (`tool_result` blocks,
+ * `role: tool`): a model that reads a masked key from a file and writes the file back would overwrite the real secret. Never the system prompt,
+ * assistant messages, object keys or tool definitions.
+ * scope "own" (Commons's own prompts and embedding inputs): every string of `messages[].content`, the Anthropic `system` field and `input`.
+ */
+export function maskOutbound(
+  body: Record<string, unknown>,
+  ownSecrets: readonly string[] = [],
+  scope: "client" | "own" = "client",
+): { body: Record<string, unknown>; count: number } {
+  let count = 0;
+  const mask = (s: string) => {
+    const r = redactCount(s, ownSecrets);
+    count += r.count;
+    return r.text;
+  };
+  // a string, or the `text` parts of a parts array; the same value back when nothing changed
+  const content = (c: unknown): unknown => {
+    if (typeof c === "string") return mask(c);
+    if (!Array.isArray(c)) return c;
+    let out: unknown[] | null = null;
+    c.forEach((p: Obj, i) => {
+      if (p?.type === "text" && typeof p.text === "string") {
+        const t = mask(p.text);
+        if (t !== p.text) (out ??= c.slice())[i] = { ...p, text: t };
+      }
+    });
+    return out ?? c;
+  };
+  const edits: Obj = {};
+  const messages = body.messages;
+  if (Array.isArray(messages)) {
+    let next: unknown[] | null = null;
+    messages.forEach((m: Obj, i) => {
+      if (!m || typeof m !== "object" || (scope === "client" && m.role !== "user")) return;
+      const c = content(m.content);
+      if (c !== m.content) (next ??= messages.slice())[i] = { ...m, content: c };
+    });
+    if (next) edits.messages = next;
+  }
+  if (scope === "own") {
+    const system = content(body.system);
+    if (system !== body.system) edits.system = system;
+    const input = body.input;
+    if (typeof input === "string") {
+      const t = mask(input);
+      if (t !== input) edits.input = t;
+    } else if (Array.isArray(input)) {
+      const t = input.map((s) => (typeof s === "string" ? mask(s) : s));
+      if (t.some((s, i) => s !== input[i])) edits.input = t;
+    }
+  }
+  return Object.keys(edits).length ? { body: { ...body, ...edits }, count } : { body, count };
+}

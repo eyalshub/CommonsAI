@@ -126,3 +126,83 @@ test("own secrets: a short one inside a long one never leaves the long one's tai
   const long = "sk-abcdefghijklmnopqrstuv";
   expect(redactSecrets(`a ${long} b`, ["sk-abc", long])).toBe("a *** b");
 });
+
+// Outbound masking (Stage A): user text only for a client body; every string for Commons's own calls.
+import { maskOutbound } from "../src/redact.ts";
+
+const SK = "sk-ant-abcdefghijklmnopqrstu"; // 28 characters: masked as sk-ant…rstu
+const MASKED = "sk-ant…rstu";
+const freeze = <T>(v: T): T => {
+  if (v && typeof v === "object") for (const x of Object.values(v)) freeze(x);
+  return Object.freeze(v);
+};
+
+test("maskOutbound masks user text in an Anthropic body and leaves tool results, system and assistant alone", () => {
+  const body = freeze({
+    model: "m",
+    system: `system ${SK}`,
+    tools: [{ name: "t", description: `d ${SK}` }],
+    messages: [
+      { role: "user", content: `key ${SK}` },
+      { role: "assistant", content: [{ type: "text", text: `said ${SK}` }] },
+      { role: "user", content: [{ type: "tool_result", tool_use_id: "a", content: `file ${SK}` }, { type: "text", text: `and ${SK} twice ${SK}` }] },
+    ],
+  });
+  const out = maskOutbound(body);
+  const m = out.body.messages as any[];
+  expect(out.count).toBe(3);
+  expect(m[0].content).toBe(`key ${MASKED}`);
+  expect(m[1]).toBe(body.messages[1]);
+  expect(m[2].content[0]).toBe(body.messages[2].content[0]); // the tool result is the very same object
+  expect(m[2].content[1].text).toBe(`and ${MASKED} twice ${MASKED}`);
+  expect(out.body.system).toBe(`system ${SK}`);
+  expect(out.body.tools).toBe(body.tools);
+});
+
+test("maskOutbound on an OpenAI body: user string and parts masked, tool and system messages alone", () => {
+  const body = freeze({
+    messages: [
+      { role: "system", content: `sys ${SK}` },
+      { role: "user", content: `a ${SK}` },
+      { role: "tool", tool_call_id: "c", content: `out ${SK}` },
+      { role: "user", content: [{ type: "image_url", image_url: { url: "x" } }, { type: "text", text: `b ${SK}` }] },
+    ],
+  });
+  const out = maskOutbound(body);
+  const m = out.body.messages as any[];
+  expect(out.count).toBe(2);
+  expect(m[0]).toBe(body.messages[0]);
+  expect(m[1].content).toBe(`a ${MASKED}`);
+  expect(m[2]).toBe(body.messages[2]);
+  expect(m[3].content[0]).toBe(body.messages[3].content[0]);
+  expect(m[3].content[1].text).toBe(`b ${MASKED}`);
+});
+
+test("maskOutbound: nothing to mask returns the same object; the same input twice gives equal output; an own secret is masked", () => {
+  const clean = { messages: [{ role: "user", content: "hello" }] };
+  expect(maskOutbound(clean)).toEqual({ body: clean, count: 0 });
+  expect(maskOutbound(clean).body).toBe(clean);
+  const dirty = { messages: [{ role: "user", content: `x ${SK}` }] };
+  expect(maskOutbound(dirty).body).toEqual(maskOutbound(dirty).body);
+  const own = maskOutbound({ messages: [{ role: "user", content: "token short-own-secret here" }] }, ["short-own-secret"]);
+  expect(own.count).toBe(1);
+  expect((own.body.messages as any[])[0].content).toBe("token *** here");
+});
+
+test("maskOutbound never rewrites an object key", () => {
+  const body = { messages: [{ role: "user", content: [{ type: "text", text: "plain", [`key_${SK}`]: 1 }] }] };
+  expect(maskOutbound(body).body).toBe(body);
+});
+
+test("maskOutbound with scope own masks system, every role, and embedding input", () => {
+  const out = maskOutbound(
+    freeze({ system: `s ${SK}`, messages: [{ role: "system", content: `a ${SK}` }, { role: "user", content: `b ${SK}` }], input: [`c ${SK}`, 7] }),
+    [],
+    "own",
+  );
+  expect(out.count).toBe(4);
+  expect(out.body.system).toBe(`s ${MASKED}`);
+  expect((out.body.messages as any[]).map((m) => m.content)).toEqual([`a ${MASKED}`, `b ${MASKED}`]);
+  expect(out.body.input).toEqual([`c ${MASKED}`, 7]);
+  expect(maskOutbound({ input: `d ${SK}` }, [], "own").body.input).toBe(`d ${MASKED}`);
+});
