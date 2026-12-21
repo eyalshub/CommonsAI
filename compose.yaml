@@ -1,0 +1,20 @@
+# docker compose up -d
+# The port is published to 127.0.0.1 ONLY: Commons holds your provider keys and has no login of its own on the gateway.
+# Keep the same number on both sides: the dashboard accepts only the Host it was started on.
+services:
+  commons:
+    build: .
+    image: commonsai:local
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${COMMONS_PORT:-4000}:${COMMONS_PORT:-4000}"
+    environment:
+      COMMONS_PORT: "${COMMONS_PORT:-4000}"
+      # optional: or paste a key in the dashboard on first run (it is saved to /data/.env)
+      OPENROUTER_API_KEY: "${OPENROUTER_API_KEY:-}"
+      ANTHROPIC_API_KEY: "${ANTHROPIC_API_KEY:-}"
+      OPENAI_API_KEY: "${OPENAI_API_KEY:-}"
+    volumes:
+      - commons-data:/data
+volumes:
+  commons-data:

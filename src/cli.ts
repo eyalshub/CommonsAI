@@ -123,9 +123,10 @@ function fail(message: string, code = 1): never {
 function load(opts?: { allowMissingKeys: boolean }): Config {
   try {
     const config = loadConfig(flags.config, process.env, opts);
-    if (flags.port !== undefined) { // --port beats the yaml's port
-      const n = Number(flags.port);
-      if (!/^\d+$/.test(flags.port) || n < 1 || n > 65535) return fail(`--port: ${flags.port} is not a port (an integer from 1 to 65535)`);
+    const portArg = flags.port ?? (process.env.COMMONS_PORT || undefined); // --port beats COMMONS_PORT (the Docker image sets it), which beats the yaml's port
+    if (portArg !== undefined) {
+      const n = Number(portArg);
+      if (!/^\d+$/.test(portArg) || n < 1 || n > 65535) return fail(`--port: ${portArg} is not a port (an integer from 1 to 65535)`);
       config.port = n;
     }
     return config;
@@ -232,7 +233,10 @@ function serve(): void {
     discovery.start();
     if (!handle && config.memory.enabled && !reflectionKeyMissing(config)) handle = startWorker(workerDeps(config, store, sink, runId));
   };
-  server.listen(config.port, "127.0.0.1", () => { // loopback only: the provider keys sit behind this port
+  // loopback only: the provider keys sit behind this port. The one exception is COMMONS_BIND, set by the Docker image, whose compose file publishes the port to the host's 127.0.0.1 only
+  const bind = process.env.COMMONS_BIND || "127.0.0.1";
+  if (bind !== "127.0.0.1") console.log(`listening on ${bind} inside a container: publish the port to 127.0.0.1 only (see compose.yaml); never to 0.0.0.0`);
+  server.listen(config.port, bind, () => {
     if (worker && !setup) handle = startWorker(worker); // keyless: paused until the dashboard saves a key (reload)
     discovery.start();
     warm?.touch();

@@ -1,0 +1,17 @@
+node_modules
+.git
+.github
+.env
+.env.*
+commons.yaml
+*.db
+.commons
+docs
+evals
+test
+fixtures
+deploy
+scripts
+assets
+.claude
+.superpowers

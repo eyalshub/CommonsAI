@@ -5,6 +5,7 @@ Commons holds your provider keys and records your conversations, so its security
 ## Model
 
 - **Loopback only.** The gateway, the tool server and the dashboard listen on `127.0.0.1` and refuse any other address. Containers reach them through `host.docker.internal`.
+- **In Docker** the process listens on `0.0.0.0` *inside* the container (the image sets `COMMONS_BIND`, and logs a warning), because a container's loopback is not reachable from the host. `compose.yaml` publishes the port to the host's `127.0.0.1` only, so nothing on your network can reach it. If you publish it on all interfaces yourself (`-p 4000:4000`), the gateway answers anyone on your network with your provider keys: don't. The container runs as a non-root user and keeps its state in one volume.
 - **Keys live in the environment.** `commons.yaml` names them as `$NAME`; they are read at start and never written to the database, the JSONL files, the logs or the dashboard.
 - **Client credentials stop at the edge.** The key a client sends is dropped and replaced with the configured provider key. Client tokens are compared as hashes and never stored.
 - **Masked before stored.** Every body is masked (configured keys and client tokens first, then pattern rules) before it is recorded.

@@ -48,6 +48,17 @@ npm install
 npx commons serve
 ```
 
+**With Docker instead** (no Node needed):
+
+```bash
+git clone https://github.com/eyalshub/CommonsAI.git commons
+cd commons
+docker compose up -d
+docker compose logs commons          # prints the dashboard link; the first run asks for a provider key there
+```
+
+Everything that is yours (`commons.yaml`, `.env`, the database, backups) lives in one volume, `commons-data`. The port is published to `127.0.0.1` only: Commons holds your provider keys, so never publish it as `-p 4000:4000`. To use another port, `COMMONS_PORT=4100 docker compose up -d`. A fresh dashboard link: `docker compose exec commons node /app/src/cli.ts dashboard`. To reach Ollama on the host, set its URL to `http://host.docker.internal:11434/v1` in `commons.yaml`.
+
 Commons is now running at `http://localhost:4000` (loopback only; `--port 4100` to change it). **The first run sets itself up:**
 
 1. `serve` writes a default `commons.yaml` and starts even with no key.
@@ -203,7 +214,7 @@ All three run in CI on Linux and Windows. No test calls the network or a paid AP
 
 ## Limits
 
-- No Docker image for Commons itself yet (Docker is only for the optional helpers); install is Node and `npm install`.
+- The Docker image is built from this repository (`docker compose up -d`); no image is published to a registry yet.
 - No claude.ai subscription login: Commons replaces the client's credential with a configured API key.
 - No OpenAI Responses API (`/v1/responses`).
 - Translation runs one way: an Anthropic-format client can use an OpenAI-format model, not the reverse.
