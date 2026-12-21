@@ -34,6 +34,8 @@ Commons runs on your machine, between your chat UIs and agents and the model pro
 A common way to add memory is to rewrite the system prompt, which changes the start of every request and throws away the provider's prompt cache. Commons adds what it remembers to the **newest user message** instead, so the cached prefix stays byte-identical: a replayed conversation keeps the same cache-read share (`test/replay.test.ts`). When a fact changes, the old memory is **superseded, never overwritten**, and a judge model decides whether two notes are the same, distinct or in conflict. Details are [below](#memory-in-detail).
 
 <p align="center"><img alt="The Commons dashboard (seeded demo data): spend and clients side by side" src="assets/screenshots/overview.png" width="80%"></p>
+<p align="center"><img alt="The Commons App: a chat reply written as a document, with a numbered source, a table and the route and cost below it (seeded demo data)" src="assets/screenshots/chat-document.jpg" width="80%"></p>
+<p align="center"><sub>The dashboard and the built-in chat. Under each reply: the model, its route, the cost, the memories used and a link to the recorded request.</sub></p>
 
 ## Install
 
