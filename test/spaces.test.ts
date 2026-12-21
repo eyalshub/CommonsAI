@@ -346,3 +346,28 @@ test("createSpaceFromFiles: an agent name that is a path never reaches the disk;
   createSpaceFromFiles(root, "x", { ...blank, spaceYaml: yaml });
   expect(err(() => createSpaceFromFiles(root, "x", { ...blank, spaceYaml: yaml }))).toMatchObject({ status: 409, code: "space.exists" });
 });
+
+test("validateProposedSpace with knownTools warns on a tool the app does not have; without it no tool check", () => {
+  const yaml = "id: t\nname: T\nlead: lead\nagents: [lead]\ntools: [search_web, read_file]\n";
+  const lead2 = { name: "lead", content: "---\nname: lead\ntools: [search_web, read_file, write_file]\n---\nLead.\n" };
+  const none = validateProposedSpace({ spaceYaml: yaml, agents: [lead2] }, "t");
+  expect(none.warnings.some((w) => w.includes("not an available tool"))).toBe(false);
+  const r = validateProposedSpace({ spaceYaml: yaml, agents: [lead2] }, "t", { knownTools: ["search_web", "fetch_url"] });
+  expect(r.ok).toBe(true);
+  expect(r.warnings.filter((w) => w.includes("not an available tool"))).toEqual([
+    'tool "read_file" is not an available tool here: it can never run',
+    'tool "write_file" is not an available tool here: it can never run',
+  ]);
+  expect(validateProposedSpace(templateFiles("blank"), "blank", { knownTools: ["search_web", "fetch_url"] }).warnings).toEqual([]);
+});
+
+test("validateProposedSpace warns on unknown space.yaml keys, unknown budget keys and schedules", () => {
+  const yaml = "id: t\nname: T\nlead: lead\nagents: [lead]\nmystery: 1\nbudget:\n  max_steps: 5\n  max_turns_per_run: 12\nschedules:\n  - id: weekly\n";
+  const r = validateProposedSpace({ spaceYaml: yaml, agents: [{ name: "lead", content: "---\nname: lead\n---\nLead.\n" }] }, "t");
+  expect(r.ok).toBe(true);
+  expect(r.warnings).toEqual([
+    "space.yaml: mystery is not a space.yaml field (ignored)",
+    "space.yaml: budget.max_turns_per_run is not a budget field (ignored); the fields are per_reply_usd, max_delegations, max_steps",
+    "space.yaml: schedules are stored but nothing runs them yet",
+  ]);
+});

@@ -103,3 +103,13 @@ test("a description that tells the model to ignore its rules is only text in the
   expect(sent[0]!.user).toContain(evil);
   expect(sent[0]!.system).not.toContain(evil);
 });
+
+test("proposeSpace gives the architect the real tool list and warns on an invented tool", async () => {
+  const yaml = reply({ space_yaml: blankYaml.replace("tools: [search_web, fetch_url]", "tools: [search_web, write_file]") });
+  const { ask, sent } = stub(yaml);
+  const p = await proposeSpace(ask, req, { knownTools: ["search_web", "fetch_url", "ask_user"] });
+  expect(sent[0]!.system).toContain("search_web, fetch_url, ask_user");
+  expect(sent[0]!.system).toContain("per_reply_usd, max_delegations, max_steps");
+  expect(sent[0]!.system).toMatch(/no tool that reads or writes files/i);
+  expect(p.check.warnings).toContain('tool "write_file" is not an available tool here: it can never run');
+});

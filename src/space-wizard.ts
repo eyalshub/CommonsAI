@@ -20,13 +20,18 @@ export class WizardError extends Error {
 /** The architect's prompt, read from the template on every call: editing architect.md changes the wizard. */
 export const architectPrompt = (): string => parseAgentFile(readFileSync(join(LIBRARY, "templates", "space-architect", "agents", "architect.md"), "utf8")).prompt;
 
-const ADDENDUM = `
+const addendum = (knownTools?: string[]) => `
 ## This run
 
 This is a single call: nobody answers questions, so \`ask_user\` is not available. List every open point under \`assumptions\` and go on.
 Reply with one JSON object only, no text around it, with exactly these fields:
 { "summary": string, "assumptions": string[], "space_yaml": string (the whole space.yaml), "agents": [{ "name": string, "content": string (the whole agents/<name>.md) }] }
-The summary holds the goal, why this many agents, the trigger of each sub-agent and the requested permissions. The space id is the one in the user's message.`;
+The summary holds the goal, why this many agents, the trigger of each sub-agent and the requested permissions. The space id is the one in the user's message.
+${
+  knownTools
+    ? `Request only tools from this list, spelled exactly: ${knownTools.join(", ")}. There is no tool that reads or writes files, lists folders or runs code: a space cannot keep files, so do not design around them; keep what must last in the reply or ask the user to keep it.\n`
+    : ""
+}The budget fields are per_reply_usd, max_delegations, max_steps and no others. Leave schedules empty: nothing runs them yet.`;
 
 const ProposalSchema = z.object({
   summary: z.string().default(""),
@@ -69,8 +74,8 @@ function withId(spaceYaml: string, id: string): string {
 }
 
 /** One call to the architect, one retry on an unreadable reply; the proposal is checked, never repaired, never written. */
-export async function proposeSpace(ask: Ask, req: { description: string; id: string }, prompt: string = architectPrompt()): Promise<Proposal> {
-  const system = `${prompt.trim()}\n${ADDENDUM}`;
+export async function proposeSpace(ask: Ask, req: { description: string; id: string }, opts: { prompt?: string; knownTools?: string[] } = {}): Promise<Proposal> {
+  const system = `${(opts.prompt ?? architectPrompt()).trim()}\n${addendum(opts.knownTools)}`;
   const user = `Space id: ${req.id}\n\nDescription:\n${req.description}`;
   let model = "";
   let cost: number | null = null;
@@ -85,7 +90,7 @@ export async function proposeSpace(ask: Ask, req: { description: string; id: str
     try {
       const p = parseProposal(r.text);
       const files: ProposedSpace = { spaceYaml: withId(p.space_yaml, req.id), agents: p.agents };
-      return { summary: p.summary, assumptions: p.assumptions, files: { space_yaml: files.spaceYaml, agents: files.agents }, check: validateProposedSpace(files, req.id), model, cost_usd: cost, calls };
+      return { summary: p.summary, assumptions: p.assumptions, files: { space_yaml: files.spaceYaml, agents: files.agents }, check: validateProposedSpace(files, req.id, opts.knownTools ? { knownTools: opts.knownTools } : {}), model, cost_usd: cost, calls };
     } catch (e) {
       failure = (e as Error).message;
     }

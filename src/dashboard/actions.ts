@@ -13,6 +13,7 @@ import { maintain, reflectNow } from "../memory/worker.ts";
 import { ChatStore } from "../chats.ts";
 import { asks } from "./ask.ts";
 import { ApiError, parse, PREVIEW, previewParts, spaceCall, spaceView, type Route } from "./api.ts";
+import { toolsState } from "../chat-tools.ts";
 import { complete } from "../llm.ts";
 import { AGENTS_MAX, createSpace, createSpaceFromFiles, deleteSkill, loadSpace, SPACE_ID, SpaceGrants, spacesRoot, writeSpaceFile } from "../spaces.ts";
 import { architectPrompt, proposeSpace, WizardError, type Ask } from "../space-wizard.ts";
@@ -304,12 +305,13 @@ export function writeRoutes(deps: DashboardDeps): Route[] {
       const chars = architectPrompt().length + 1500 + p.description.length;
       const call = { call: "completion" as const, model: p.model, input_tokens: tokens(chars), output_tokens: WIZARD_MAX_TOKENS, usd: estimateUsd(catalog, p.model, "anthropic", chars, WIZARD_MAX_TOKENS) };
       charge([call, call]); // the retry is a second call
+      const known = (await toolsState({ config, chats: chats(), ...(deps.tools ? { tools: deps.tools } : {}) })).tools.map((t) => t.name); // what the app offers now: the architect may ask for these only
       const ask: Ask = async (system, user) => {
-        const r = await complete(ownCalls(deps), { model: p.model, system, user, maxTokens: WIZARD_MAX_TOKENS, purpose: "wizard.propose", timeoutMs: 120_000 });
+        const r = await complete(ownCalls(deps), { model: p.model, system, user, maxTokens: WIZARD_MAX_TOKENS, purpose: "wizard.propose", timeoutMs: 120_000, reasoning: "off" }); // JSON out, no thinking: reasoning tokens ate the 6000 and cut the reply
         return { text: r.text, model: r.model, costUsd: r.costUsd, stopReason: r.stopReason };
       };
       try {
-        return await proposeSpace(ask, { description: p.description, id: p.id });
+        return await proposeSpace(ask, { description: p.description, id: p.id }, { knownTools: known });
       } catch (e) {
         throw e instanceof WizardError ? new ApiError(e.status, e.code) : upstream(e);
       }

@@ -336,7 +336,11 @@ export type ProposedSpace = { spaceYaml: string; agents: { name: string; content
 export type SpaceCheck = { ok: boolean; errors: string[]; warnings: string[]; requestedTools: { space: string[]; byAgent: Record<string, string[]> } };
 
 /** Checks the text of a space before anything is written. `requestedTools` are requests only: nothing here grants a tool. */
-export function validateProposedSpace(files: ProposedSpace, id: string): SpaceCheck {
+const SPACE_KEYS = ["id", "name", "description", "lead", "agents", "tools", "budget", "schedules"];
+const BUDGET_KEYS = ["per_reply_usd", "max_delegations", "max_steps"];
+
+/** `knownTools` (the tools this app offers now) turns on the check for a requested tool that does not exist. */
+export function validateProposedSpace(files: ProposedSpace, id: string, opts: { knownTools?: string[] } = {}): SpaceCheck {
   const errors: string[] = [];
   const warnings: string[] = [];
   const requestedTools: SpaceCheck["requestedTools"] = { space: [], byAgent: {} };
@@ -349,6 +353,10 @@ export function validateProposedSpace(files: ProposedSpace, id: string): SpaceCh
     return result();
   }
   requestedTools.space = def.tools;
+  const raw = parseYaml(files.spaceYaml) as Record<string, unknown>; // parsed once already by parseSpaceYaml
+  for (const k of Object.keys(raw)) if (!SPACE_KEYS.includes(k)) warnings.push(`space.yaml: ${k} is not a space.yaml field (ignored)`);
+  if (raw.budget && typeof raw.budget === "object") for (const k of Object.keys(raw.budget)) if (!BUDGET_KEYS.includes(k)) warnings.push(`space.yaml: budget.${k} is not a budget field (ignored); the fields are ${BUDGET_KEYS.join(", ")}`);
+  if (def.schedules.length) warnings.push("space.yaml: schedules are stored but nothing runs them yet");
   if (new Set(def.agents).size !== def.agents.length) errors.push("space.yaml: agents lists a name twice");
   if (def.agents.length > AGENTS_MAX) errors.push(`space.yaml: ${def.agents.length} agents, at most ${AGENTS_MAX} (one lead and five sub-agents)`);
   const parsed = new Map<string, AgentFile>();
@@ -392,6 +400,10 @@ export function validateProposedSpace(files: ProposedSpace, id: string): SpaceCh
     for (let j = i + 1; j < subs.length; j++) {
       if ([...parsed.get(subs[j]!)!.tools].sort().join(",") === key) warnings.push(`agents/${subs[i]}.md and agents/${subs[j]}.md request the same tools: possibly a split by persona only`);
     }
+  }
+  if (opts.knownTools) {
+    const asked = new Set([...def.tools, ...Object.values(requestedTools.byAgent).flat()]);
+    for (const t of asked) if (!opts.knownTools.includes(t)) warnings.push(`tool "${t}" is not an available tool here: it can never run`);
   }
   return result();
 }
