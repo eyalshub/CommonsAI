@@ -1,0 +1,93 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { parse as parseYaml, stringify as stringifyYaml } from "yaml";
+import { z } from "zod";
+import { LIBRARY, parseAgentFile, validateProposedSpace, type ProposedSpace, type SpaceCheck } from "./spaces.ts";
+
+export type Proposal = { summary: string; assumptions: string[]; files: ProposedSpace; check: SpaceCheck; model: string; cost_usd: number | null; calls: number };
+export type Ask = (system: string, user: string) => Promise<{ text: string; model: string; costUsd: number | null }>;
+
+export class WizardError extends Error {
+  status: number;
+  code: string;
+  constructor(status: number, code: string) {
+    super(code);
+    this.status = status;
+    this.code = code;
+  }
+}
+
+/** The architect's prompt, read from the template on every call: editing architect.md changes the wizard. */
+export const architectPrompt = (): string => parseAgentFile(readFileSync(join(LIBRARY, "templates", "space-architect", "agents", "architect.md"), "utf8")).prompt;
+
+const ADDENDUM = `
+## This run
+
+This is a single call: nobody answers questions, so \`ask_user\` is not available. List every open point under \`assumptions\` and go on.
+Reply with one JSON object only, no text around it, with exactly these fields:
+{ "summary": string, "assumptions": string[], "space_yaml": string (the whole space.yaml), "agents": [{ "name": string, "content": string (the whole agents/<name>.md) }] }
+The summary holds the goal, why this many agents, the trigger of each sub-agent and the requested permissions. The space id is the one in the user's message.`;
+
+const ProposalSchema = z.object({
+  summary: z.string().default(""),
+  assumptions: z.array(z.string()).default([]),
+  space_yaml: z.string(),
+  agents: z.array(z.object({ name: z.string(), content: z.string() })),
+});
+
+/** The model's reply as a proposal: a bare object, a fenced block, or an object inside prose. Throws a readable reason. */
+export function parseProposal(text: string): z.infer<typeof ProposalSchema> {
+  const t = text.trim();
+  const fenced = /```(?:json)?\s*([\s\S]*?)```/.exec(t)?.[1]?.trim();
+  const braces = t.indexOf("{") >= 0 && t.lastIndexOf("}") > t.indexOf("{") ? t.slice(t.indexOf("{"), t.lastIndexOf("}") + 1) : undefined;
+  let raw: unknown;
+  let found = false;
+  for (const c of [t, fenced, braces]) {
+    if (c === undefined) continue;
+    try {
+      raw = JSON.parse(c);
+      found = true;
+      break;
+    } catch {
+      /* try the next shape */
+    }
+  }
+  if (!found) throw new Error("no JSON object found");
+  const r = ProposalSchema.safeParse(raw);
+  if (!r.success) throw new Error(r.error.issues.map((i) => `${i.path.join(".") || "reply"}: ${i.message}`).join("; "));
+  return r.data;
+}
+
+/** The requested id always wins: the model's `id:` line is rewritten. A yaml that does not parse is left for validateProposedSpace to report. */
+function withId(spaceYaml: string, id: string): string {
+  try {
+    const y = parseYaml(spaceYaml);
+    return y && typeof y === "object" && !Array.isArray(y) ? stringifyYaml({ ...(y as object), id }) : spaceYaml;
+  } catch {
+    return spaceYaml;
+  }
+}
+
+/** One call to the architect, one retry on an unreadable reply; the proposal is checked, never repaired, never written. */
+export async function proposeSpace(ask: Ask, req: { description: string; id: string }, prompt: string = architectPrompt()): Promise<Proposal> {
+  const system = `${prompt.trim()}\n${ADDENDUM}`;
+  const user = `Space id: ${req.id}\n\nDescription:\n${req.description}`;
+  let model = "";
+  let cost: number | null = null;
+  let calls = 0;
+  let failure = "";
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const r = await ask(system, attempt === 0 ? user : `${user}\n\nYour last reply was not valid: ${failure}. Reply with the JSON object only.`);
+    calls++;
+    model = r.model;
+    if (r.costUsd !== null) cost = (cost ?? 0) + r.costUsd;
+    try {
+      const p = parseProposal(r.text);
+      const files: ProposedSpace = { spaceYaml: withId(p.space_yaml, req.id), agents: p.agents };
+      return { summary: p.summary, assumptions: p.assumptions, files, check: validateProposedSpace(files, req.id), model, cost_usd: cost, calls };
+    } catch (e) {
+      failure = (e as Error).message;
+    }
+  }
+  throw new WizardError(502, "wizard.unparseable");
+}
