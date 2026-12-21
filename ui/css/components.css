@@ -121,3 +121,10 @@ a.cite { display: inline-block; min-inline-size: 1.4em; text-align: center; font
 .composer-bar { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); margin-block-start: var(--sp-2); }
 .composer-bar .select { inline-size: auto; max-inline-size: 18rem; }
 pre.snippet { background: var(--c-panel); border: 1px solid var(--c-line); border-radius: var(--r-1); padding: var(--sp-3); overflow-x: auto; }
+
+/* Touch: 44px targets and 16px fields (no iOS zoom) on a coarse pointer; the desktop look is unchanged */
+@media (pointer: coarse) {
+  .btn, .btn-icon, button, input:not([type="checkbox"], [type="radio"], [type="file"]), select, .seg a, .tabs > * { min-block-size: 44px; }
+  .btn-icon { min-inline-size: 44px; }
+  .input, .textarea, .select, input, select, textarea { font-size: 16px; }
+}

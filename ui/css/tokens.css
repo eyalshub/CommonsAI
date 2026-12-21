@@ -62,7 +62,7 @@
   /* type: Space Grotesk for the UI, JetBrains Mono for numbers and labels; Hebrew falls through to the system font */
   --font: "Space Grotesk", system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans Hebrew", sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, "Cascadia Mono", Consolas, monospace;
-  --fs-1: 0.78rem; --fs-2: 0.85rem; --fs-4: 1rem; --fs-5: 1.15rem; --fs-6: 1.5rem;
+  --fs-1: 0.85rem; --fs-2: 0.9rem; --fs-4: 1rem; --fs-5: 1.15rem; --fs-6: 1.5rem;
 
   --shadow-1: 0 1px 2px rgb(0 0 0 / 0.12); --shadow-2: 0 6px 24px rgb(0 0 0 / 0.18);
   --dur-1: 120ms; --dur-2: 200ms; --ease: ease-out;

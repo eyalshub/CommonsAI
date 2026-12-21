@@ -21,7 +21,7 @@ function node(v, depth) {
 }
 
 /** A parsed JSON value as a collapsible tree. @param {unknown} value */
-export const jsonView = (value) => html`<div class="json">${node(value, 0)}</div>`;
+export const jsonView = (value) => html`<div class="json" tabindex="0">${node(value, 0)}</div>`;
 
 /** Saves `text` as a file through a browser Blob (no server write). @param {string} text @param {string} name */
 function download(text, name) {
@@ -53,6 +53,6 @@ export function bodyView(body, opts = {}) {
   return html`<div class="body">
     ${body.truncated && opts.fullHref ? html`<p class="note">Cut at 1 MB of ${body.length.toLocaleString("en-US")} bytes. <a href=${opts.fullHref} download>Download the whole body</a></p>` : null}
     ${big ? html`<p class="note">Showing the first 1 MB. <button type="button" onClick=${() => download(body.text, opts.name ?? "body.json")}>Download all of it</button></p>` : null}
-    ${parsed ? jsonView(parsed.v) : html`<pre class="raw" dir="auto">${big ? body.text.slice(0, VIEW_LIMIT) : body.text}</pre>`}
+    ${parsed ? jsonView(parsed.v) : html`<pre class="raw" dir="auto" tabindex="0">${big ? body.text.slice(0, VIEW_LIMIT) : body.text}</pre>`}
   </div>`;
 }
