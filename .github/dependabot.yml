@@ -4,6 +4,8 @@ updates:
     directory: /
     schedule: { interval: weekly }
     open-pull-requests-limit: 5
+    ignore: # majors are a decision (engines pins Node 22, so @types/node stays on 22); patches and minors come as pull requests
+      - { dependency-name: "*", update-types: ["version-update:semver-major"] }
     groups:
       dev-dependencies: { dependency-type: development }
   - package-ecosystem: github-actions
@@ -12,3 +14,5 @@ updates:
   - package-ecosystem: docker
     directory: /
     schedule: { interval: monthly }
+    ignore: # the image follows Node 22 LTS, the version in package.json engines
+      - { dependency-name: node, update-types: ["version-update:semver-major"] }
