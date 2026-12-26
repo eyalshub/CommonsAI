@@ -177,7 +177,7 @@ async function save(deps: SaveDeps, input: MemoryInput): Promise<SaveDecision> {
       const added = [...want].filter((w) => !have.has(w)).length;
       const dropped = [...have].filter((w) => !want.has(w)).length;
       const changed = added > dropped;
-      store.merge(hit.row.id, { ...(changed ? { title: incoming.title, content: incoming.content, embedding: vector } : {}), confidenceDelta: 5, material: changed }, "same", source);
+      store.merge(hit.row.id, { ...(changed ? { title: incoming.title, content: incoming.content, embedding: vector, quote: incoming.quote ?? null } : {}), confidenceDelta: 5, material: changed }, "same", source);
       return done(changed ? "updated" : "unchanged", hit.row.id);
     }
     if (hit && verdict === "conflict" && !foreign) {

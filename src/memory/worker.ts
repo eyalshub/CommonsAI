@@ -63,6 +63,7 @@ export async function maintain(db: DatabaseSync, save: Omit<SaveDeps, "store">, 
     const input: MemoryInput = { kind: row.kind, title: row.title, content: row.content, project: row.project, valid_from: row.valid_from, confidence: row.confidence };
     if (row.recorded_by !== null) input.recorded_by = row.recorded_by;
     if (row.source_conversation_id !== null) input.source_conversation_id = row.source_conversation_id;
+    if (row.quote !== null) input.quote = row.quote;
     try {
       await saveMemory({ ...save, store: raw, source: "maintenance" }, input);
       raw.dropPromoted(row.id, "maintenance");

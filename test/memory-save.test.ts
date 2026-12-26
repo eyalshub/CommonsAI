@@ -392,3 +392,14 @@ test("writeDecision writes one save_decisions row with the run id; best_json mas
   expect(rows[0]!.best_json).toBe(JSON.stringify({ id: redactSecrets(`sk-${SECRET}`), distance: null, overlap: 0, sameTitle: false }));
   expect(rows[1]).toMatchObject({ source: "reflection", reflection_run_id: "rr_1", outcome: "invalid", error_code: "reflection.invalid_item", memory_id: null, best_json: null, judge: null });
 });
+
+test("4b: a same outcome with new words takes the incoming quote (or null); without new words the quote stays", async () => {
+  const { store, deps } = setup({ judge: async () => "same" });
+  const a = await saveMemory(deps, mem("Deploy", "deploy at noon", { quote: "we deploy at noon" }));
+  await saveMemory(deps, mem("Deploy", "deploy noon", { quote: "deploy noon please" }));
+  expect(store.get(a.memoryId)!.quote).toBe("we deploy at noon");
+  await saveMemory(deps, mem("Deploy", "deploy at noon from main branch", { quote: "noon from the main branch" }));
+  expect(store.get(a.memoryId)!.quote).toBe("noon from the main branch");
+  await saveMemory(deps, mem("Deploy", "deploy at noon from main branch with tags pushed"));
+  expect(store.get(a.memoryId)!.quote).toBeNull();
+});

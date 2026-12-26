@@ -146,7 +146,7 @@ test("maintain: linked scheduled row promoted via promoteDue; parentless due row
   const store = new MemoryStore(db, (t) => t, () => NOW);
   const parent = store.insert(input("Deploy day", "Tuesdays"), null);
   const linked = store.schedule(parent.id, input("Deploy day", "Thursdays", { valid_from: YESTERDAY }), null, "conflict");
-  const loose = store.insert(input("Office", "Moved to Berlin", { valid_from: YESTERDAY, source_conversation_id: "cv_x", confidence: 70 }), null, "scheduled");
+  const loose = store.insert(input("Office", "Moved to Berlin", { valid_from: YESTERDAY, source_conversation_id: "cv_x", confidence: 70, quote: "we moved to Berlin" }), null, "scheduled");
   const old = new MemoryStore(db, (t) => t, () => "2026-07-22T00:00:00.000Z");
   const stale = old.insert(input("Editor", "vim"), null);
   old.supersede(stale.id, input("Editor", "helix"), null, "conflict");
@@ -159,7 +159,7 @@ test("maintain: linked scheduled row promoted via promoteDue; parentless due row
   expect(store.audit(loose.id).find((a) => a.action === "promote")).toMatchObject({ action: "promote", reason: "saved" }); // save-then-drop, not a direct activation
   const office = store.list({ state: "active" }).filter((r) => r.title === "Office");
   expect(office).toHaveLength(1);
-  expect(office[0]).toMatchObject({ content: "Moved to Berlin", valid_from: YESTERDAY, source_conversation_id: "cv_x", confidence: 70, recorded_by: null });
+  expect(office[0]).toMatchObject({ content: "Moved to Berlin", valid_from: YESTERDAY, source_conversation_id: "cv_x", confidence: 70, recorded_by: null, quote: "we moved to Berlin" });
   expect(store.list({ state: "superseded" }).map((r) => r.content)).toEqual(["Tuesdays"]); // the promotion's fresh copy stays; the 91-day-old "vim" is gone
 });
 

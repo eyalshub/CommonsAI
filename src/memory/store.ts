@@ -59,7 +59,7 @@ const DEFAULT_CONFIDENCE = 55;
 const DAY_MS = 86_400_000;
 
 // Values the supersede / restore swap moves between the live row and its superseded copy.
-const VALUE_COLS = ["kind", "title", "content", "confidence", "valid_from", "embedding", "source_conversation_id", "recorded_by"] as const;
+const VALUE_COLS = ["kind", "title", "content", "confidence", "valid_from", "embedding", "source_conversation_id", "recorded_by", "quote"] as const;
 const COLS = "id, kind, project, title, content, state, valid_from, superseded_by, confidence, source_conversation_id, recorded_by, embedding, created_at, updated_at, last_reviewed_at";
 
 type DbRow = Omit<MemoryRow, "embedding"> & { embedding: Uint8Array | null };
@@ -171,11 +171,11 @@ export class MemoryStore {
     const next = { ...before, ...given, updated_at: at };
     this.db
       .prepare(
-        "update memories set kind = ?, project = ?, title = ?, content = ?, state = ?, valid_from = ?, superseded_by = ?, confidence = ?, source_conversation_id = ?, recorded_by = ?, embedding = ?, updated_at = ?, last_reviewed_at = ? where id = ?",
+        "update memories set kind = ?, project = ?, title = ?, content = ?, state = ?, valid_from = ?, superseded_by = ?, confidence = ?, source_conversation_id = ?, recorded_by = ?, embedding = ?, updated_at = ?, last_reviewed_at = ?, quote = ? where id = ?",
       )
       .run(
         next.kind, next.project, next.title, next.content, next.state, next.valid_from, next.superseded_by, next.confidence,
-        next.source_conversation_id, next.recorded_by, toBlob(next.embedding), next.updated_at, next.last_reviewed_at, id,
+        next.source_conversation_id, next.recorded_by, toBlob(next.embedding), next.updated_at, next.last_reviewed_at, next.quote, id,
       );
     const after = this.must(id);
     this.writeAudit(id, action, reason, before, after);
@@ -250,6 +250,7 @@ export class MemoryStore {
       {
         kind: incoming.kind, title: this.mask(incoming.title), content: this.mask(incoming.content), valid_from: incoming.valid_from ?? this.today(),
         confidence: DEFAULT_CONFIDENCE, source_conversation_id: incoming.source_conversation_id ?? null, recorded_by: incoming.recorded_by ?? null, embedding,
+        quote: incoming.quote === undefined ? null : this.mask(incoming.quote),
       },
       reason,
     ));
@@ -262,7 +263,7 @@ export class MemoryStore {
       const at = this.now();
       const supersededId = `mem_${randomBytes(8).toString("hex")}`;
       this.db
-        .prepare(`insert into memories(${COLS}) select ?, kind, project, title, content, 'superseded', valid_from, ?, confidence, source_conversation_id, recorded_by, embedding, created_at, ?, last_reviewed_at from memories where id = ?`)
+        .prepare(`insert into memories(${COLS}, quote) select ?, kind, project, title, content, 'superseded', valid_from, ?, confidence, source_conversation_id, recorded_by, embedding, created_at, ?, last_reviewed_at, quote from memories where id = ?`)
         .run(supersededId, activeId, at, activeId);
       const superseded = this.must(supersededId);
       this.writeAudit(supersededId, "superseded", reason, undefined, superseded);
@@ -282,7 +283,7 @@ export class MemoryStore {
 
   /**
    * A user's corrected value, without the judge: superseded now as a `conflict` save does, or scheduled when `valid_from` is after `today`.
-   * Kind, project, confidence and source conversation stay the row's; the title defaults to its own. Only an active row: else MemoryConflictError naming the live row.
+   * Kind, project, confidence and source conversation stay the row's; the title defaults to its own; the old quote never stays (it supported the old value). Only an active row: else MemoryConflictError naming the live row.
    */
   correct(
     id: string, input: { title?: string; content: string; valid_from?: string }, embedding: Float32Array | null, today: string, source: AuditSource = "correction",
@@ -302,13 +303,13 @@ export class MemoryStore {
           if (row.recorded_by !== null) incoming.recorded_by = row.recorded_by;
           return { scheduled: this.insertRow(incoming, embedding, "scheduled", id, "schedule", "correction", (t) => t) };
         }
-        return this.replace(id, { title, content, valid_from: validFrom, embedding }, "correction");
+        return this.replace(id, { title, content, valid_from: validFrom, embedding, quote: null }, "correction");
       }),
     );
   }
 
-  /** A `same` outcome: optional new text and vector, confidence moved and clamped to 0..100; `material` decides whether `updated_at` moves. */
-  merge(id: string, patch: { title?: string; content?: string; embedding?: Float32Array | null; confidenceDelta: number; material: boolean }, reason: string, source?: AuditSource): MemoryRow {
+  /** A `same` outcome: optional new text, vector and quote (absent = the row's own stays), confidence moved and clamped to 0..100; `material` decides whether `updated_at` moves. */
+  merge(id: string, patch: { title?: string; content?: string; embedding?: Float32Array | null; quote?: string | null; confidenceDelta: number; material: boolean }, reason: string, source?: AuditSource): MemoryRow {
     return this.as(source, () => this.tx(() => {
       const before = this.must(id);
       const at = this.now();
@@ -317,6 +318,7 @@ export class MemoryStore {
         {
           title: patch.title === undefined ? undefined : this.mask(patch.title), content: patch.content === undefined ? undefined : this.mask(patch.content),
           embedding: patch.embedding === undefined ? before.embedding : patch.embedding,
+          quote: patch.quote == null ? patch.quote : this.mask(patch.quote),
           confidence: Math.max(0, Math.min(100, before.confidence + patch.confidenceDelta)), last_reviewed_at: at,
         },
         patch.material ? at : before.updated_at, "merge", reason,
@@ -389,11 +391,12 @@ export class MemoryStore {
       while (root.superseded_by && removed.has(root.superseded_by)) root = removed.get(root.superseded_by)!;
       const chain = [root];
       for (let i = 0; i < chain.length; i++) for (const r of removed.values()) if (r.superseded_by === chain[i]!.id && !chain.includes(r)) chain.push(r);
-      const insert = this.db.prepare(`insert into memories(${COLS}) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
+      const insert = this.db.prepare(`insert into memories(${COLS}, quote, reject_reason) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
       return chain.filter((r) => stillRemoved(r.id) && !this.get(r.id)).map((r) => {
         insert.run(
           r.id, r.kind, r.project, r.title, r.content, r.state, r.valid_from, r.superseded_by, r.confidence, r.source_conversation_id, r.recorded_by,
           toBlob(r.embedding ? new Float32Array(r.embedding) : null), r.created_at, r.updated_at, r.last_reviewed_at,
+          r.quote ?? null, r.reject_reason ?? null, // absent in audit JSON from before schema 14
         );
         const row = this.must(r.id);
         this.writeAudit(r.id, "restore", "undelete", undefined, row);
@@ -424,7 +427,7 @@ export class MemoryStore {
       this.due(today, true).map((row) => {
         const { live } = this.replace(
           row.superseded_by!,
-          { kind: row.kind, title: row.title, content: row.content, valid_from: row.valid_from, confidence: row.confidence, recorded_by: row.recorded_by, source_conversation_id: row.source_conversation_id, embedding: row.embedding },
+          { kind: row.kind, title: row.title, content: row.content, valid_from: row.valid_from, confidence: row.confidence, recorded_by: row.recorded_by, source_conversation_id: row.source_conversation_id, embedding: row.embedding, quote: row.quote },
           "scheduled",
         );
         this.deleteRow(row, "promote", null);

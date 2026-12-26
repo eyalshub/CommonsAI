@@ -497,3 +497,60 @@ test("expireSuperseded also deletes rejected rows older than 30 days (audit kept
   expect(s.audit(oldRej.id).at(-1)).toMatchObject({ action: "expire", after: null });
   clock = "2026-10-20T10:00:00.000Z";
 });
+
+// Stage 2 Task 4b: a value carries its own quote or none, never another value's
+const q = (title: string, quote?: string, extra: Partial<MemoryInput> = {}) => fact(title, "p1", { ...(quote ? { quote } : {}), ...extra });
+
+test("4b supersede: the old value keeps its quote, the live row takes the incoming one (masked) or null; restore swaps them", () => {
+  const s = fresh();
+  const a = s.insert(q("editor", "I use vim"), null);
+  const one = s.supersede(a.id, q("editor v2", "now TOKEN=abcdefghijklmnopqrstuvwx"), null, "conflict");
+  expect(one.superseded.quote).toBe("I use vim");
+  expect(one.live.quote).toBe("now TOKEN=abcdef…uvwx");
+  const two = s.supersede(a.id, q("editor v3"), null, "conflict");
+  expect([two.superseded.quote, two.live.quote]).toEqual(["now TOKEN=abcdef…uvwx", null]);
+  expect(s.restore(one.superseded.id).quote).toBe("I use vim");
+  expect(s.get(one.superseded.id)!.quote).toBeNull();
+});
+
+test("4b merge: a given quote (or null) replaces it, an absent one keeps it; move keeps it", () => {
+  const s = fresh();
+  const a = s.insert(q("editor", "I use vim"), null);
+  expect(s.merge(a.id, { confidenceDelta: 5, material: false }, "same").quote).toBe("I use vim");
+  expect(s.move(a.id, "p2").quote).toBe("I use vim");
+  expect(s.merge(a.id, { content: "x y z", quote: "vim every day", confidenceDelta: 5, material: true }, "same").quote).toBe("vim every day");
+  expect(s.merge(a.id, { content: "x y w", quote: null, confidenceDelta: 5, material: true }, "same").quote).toBeNull();
+});
+
+test("4b correct: neither the corrected live value nor a future one keeps the old quote", () => {
+  const s = fresh();
+  const a = s.insert(q("editor", "I use vim"), null);
+  const later = s.correct(a.id, { content: "uses zed", valid_from: "2027-01-01" }, null, "2026-10-20") as { scheduled: { quote: string | null } };
+  expect(later.scheduled.quote).toBeNull();
+  expect(s.get(a.id)!.quote).toBe("I use vim");
+  const now = s.correct(a.id, { content: "uses helix" }, null, "2026-10-20") as { live: { quote: string | null }; superseded: { quote: string | null } };
+  expect([now.live.quote, now.superseded.quote]).toEqual([null, "I use vim"]);
+});
+
+test("4b promoteDue: the scheduled quote moves to the live row, byte for byte; the old value keeps its own", () => {
+  const s = fresh();
+  const a = s.insert(q("editor", "I use vim"), null);
+  const next = s.schedule(a.id, q("editor v2", "from May TOKEN=abcdefghijklmnopqrstuvwx", { valid_from: "2026-10-21" }), null, "conflict");
+  const [live] = s.promoteDue("2026-10-21");
+  expect(live!.quote).toBe(next.quote);
+  expect(s.list({ state: "superseded" })[0]!.quote).toBe("I use vim");
+});
+
+test("4b undelete: quote and reject_reason come back; audit JSON from before schema 14 gives null", () => {
+  const s = fresh();
+  const a = s.insert(q("editor", "I use vim"), null);
+  const r = s.reject(q("weather", "it is hot"), "world_fact");
+  for (const id of [a.id, r.id]) s.remove(id, "test");
+  expect(s.undelete(a.id)[0]!.quote).toBe("I use vim");
+  expect(s.undelete(r.id)[0]).toMatchObject({ state: "rejected", quote: "it is hot", reject_reason: "world_fact" });
+  clock = "2026-10-20T11:00:00.000Z";
+  s.remove(a.id, "test");
+  s.db.prepare("update memory_audit set before_json = json_remove(before_json, '$.quote', '$.reject_reason') where memory_id = ? and action = 'remove'").run(a.id);
+  expect(s.undelete(a.id)[0]).toMatchObject({ quote: null, reject_reason: null });
+  clock = "2026-10-20T10:00:00.000Z";
+});
