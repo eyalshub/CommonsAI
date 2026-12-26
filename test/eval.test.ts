@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Catalog } from "../src/catalog.ts";
 import { openDb } from "../src/db.ts";
-import { benchmarkEstimate, exportAnnotations, parseJson, recordVerdict, runEval, type EvalDeps, dryRun } from "../src/eval.ts";
+import { admissionCases, admissionEval, benchmarkEstimate, exportAnnotations, parseJson, recordVerdict, runEval, type EvalDeps, dryRun } from "../src/eval.ts";
 import type { ReflectDeps } from "../src/memory/reflect.ts";
 import type { Judge } from "../src/memory/save.ts";
 import type { MemoryInput } from "../src/memory/store.ts";
@@ -272,4 +272,46 @@ test("dryRun reads the reflection transcript: USER lines and an assistant contex
   const transcript = prompts[0]!.split("<transcript>\n")[1]!.split("\n</transcript>")[0]!;
   expect(transcript).toMatch(/^(ASSISTANT \(context, not evidence\): [^\n]*\n)?USER: /);
   expect(transcript.split("\n").filter((l) => /^(ASSISTANT:|TOOL )/.test(l))).toEqual([]);
+});
+
+// ---- Memory Stage 2 Task 9: eval-admission ----
+
+const SET = "fixtures/admission-cases.json";
+/** A reflector over no real db: `items` per message, `label` for the first neighbour. */
+function admissionDeps(items: (message: string) => unknown[], label: "update" | "distinct" = "update"): ReflectDeps {
+  return {
+    db: null as never, model: "m", maxMemories: 5, today: () => TODAY, now: () => `${TODAY}T10:00:00.000Z`, mask: (t) => t, failuresDir: mkdtempSync(join(tmpdir(), "commons-adm-")), log: () => {}, withheldTools: [],
+    ask: async (_, __, user) => ({ text: JSON.stringify({ memories: items(user) }), usage: { input: 1, output: 1, cache_read: null, cache_write: null }, model: "m", ms: 1, costUsd: null, servedProvider: "anthropic" }),
+    saveDeps: () => ({ store: null as never, embedOf: async () => VECTOR, judge: async (_, [n]) => (n ? { label, target: n.id } : { label: "distinct" }), today: () => TODAY, log: () => {} }),
+  };
+}
+
+test("the admission set: 12 synthetic cases, 8 updates and 4 one-offs; a malformed case is named", () => {
+  const cases = admissionCases(SET);
+  expect(cases.map((c) => c.id)).toEqual(["1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12"]);
+  expect(cases.filter((c) => c.expect === "no_supersede").map((c) => c.id)).toEqual(["9", "10", "11", "12"]);
+  const bad = join(mkdtempSync(join(tmpdir(), "commons-adm-")), "bad.json");
+  writeFileSync(bad, JSON.stringify([cases[0], { id: "x" }]));
+  expect(() => admissionCases(bad)).toThrow(/case 2 needs/);
+});
+
+test("admissionEval: a judge that always updates replaces the 8; the guard holds the 3 one-offs with a marker, case 11 has none and needs the judge", async () => {
+  const cases = admissionCases(SET);
+  const quoteOf = (user: string) => cases.find((c) => user.includes(c.message.slice(0, 12).replace(/'/g, "&apos;")))!.message.slice(0, 60);
+  const deps = admissionDeps((user) => [{ kind: "preference", about: "user", quote: quoteOf(user), title: "New", content: "A new value for this rule" }]);
+  const r = await admissionEval(deps, cases, 2);
+  expect(r.updates).toEqual({ passed: true, good: 8, cases: 8 });
+  expect(r.oneOffs).toEqual({ passed: false, bad: 2, runs: 8 });
+  expect(r.cases.filter((c) => c.runs.some((x) => !x.ok)).map((c) => c.id)).toEqual(["11"]);
+  expect(r.cases[8]!.runs[0]).toEqual({ changed: false, added: 0, rejected: ["one_off"], failure: null, ok: true });
+});
+
+test("admissionEval: nothing reflected fails the updates; a one-off stored as a new row, and a pass that did not complete, are not ok", async () => {
+  const cases = admissionCases(SET);
+  expect(await admissionEval(admissionDeps(() => []), cases, 1)).toMatchObject({ updates: { passed: false, good: 0 }, oneOffs: { passed: true } });
+  const stored = await admissionEval(admissionDeps(() => [{ kind: "preference", about: "user", quote: "what is 2+2", title: "New", content: "Answers in English" }], "distinct"), [cases[8]!], 1);
+  expect(stored.cases[0]!.runs[0]).toMatchObject({ changed: false, added: 1, ok: false });
+  const down = admissionDeps(() => []);
+  down.ask = async () => { throw new Error("down"); };
+  expect((await admissionEval(down, [cases[8]!], 1)).cases[0]!.runs[0]).toMatchObject({ failure: "call", ok: false });
 });

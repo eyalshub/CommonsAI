@@ -10,9 +10,11 @@ import { estimateUsd } from "./dashboard/spend.ts";
 import { send } from "./llm.ts";
 import { admission } from "./memory/admit.ts";
 import { JSON_ONLY_NUDGE, reflectionPrompt } from "./memory/prompts.ts";
-import { buildTranscript, parseReflection, type Parsed, type ReflectDeps, type ReflectedMemory } from "./memory/reflect.ts";
+import { buildTranscript, parseReflection, reflectConversation, type Parsed, type ReflectDeps, type ReflectedMemory } from "./memory/reflect.ts";
 import { cosine, DUP_COSINE, type MemoryHit } from "./memory/search.ts";
-import type { MemoryRow, RejectReason } from "./memory/store.ts";
+import type { DecisionRecord } from "./memory/save.ts";
+import { MemoryStore, type MemoryInput, type MemoryRow, type RejectReason } from "./memory/store.ts";
+import { openDb } from "./db.ts";
 
 export type EvalDeps = { db: DatabaseSync; context: ContextDeps; reflect: ReflectDeps; compare: CompareDeps; runId: string };
 type Annotation = { id: string; target_kind: string; target_id: string; label: string; ref_id: string | null; note: string | null; compare_group: string | null; status: string; created_at: string };
@@ -373,4 +375,57 @@ export function exportAnnotations(db: DatabaseSync, filter: { status?: string; l
       rebuild: r ? { request_id: r.id, conversation_id: r.conversation_id, seq: r.seq, endpoint: r.endpoint, served_model: r.served_model } : null,
     }) + "\n";
   }).join("");
+}
+
+/** One case of `commons eval-admission`: a stored memory, one user message, and whether the memory must be replaced. */
+export type AdmissionCase = { id: string; category: string; memory: Pick<MemoryInput, "kind" | "title" | "content" | "valid_from">; message: string; expect: "update" | "no_supersede" };
+/** `changed`: the stored memory no longer says what it said; `added`: new active rows; `rejected`: the reasons; `failure`: the reflection pass did not complete, so the run proves nothing. */
+export type AdmissionRun = { changed: boolean; added: number; rejected: string[]; failure: string | null; ok: boolean };
+export type AdmissionReport = { cases: { id: string; category: string; expect: AdmissionCase["expect"]; runs: AdmissionRun[] }[]; oneOffs: { passed: boolean; bad: number; runs: number }; updates: { passed: boolean; good: number; cases: number } };
+
+/** The cases file: a JSON array; a malformed case is an error that names it. */
+export function admissionCases(path: string): AdmissionCase[] {
+  const cases = JSON.parse(readFileSync(path, "utf8")) as AdmissionCase[];
+  if (!Array.isArray(cases) || !cases.length) throw new Error(`${path}: not a JSON array of cases`);
+  cases.forEach((c, i) => {
+    if (typeof c?.id !== "string" || typeof c.message !== "string" || typeof c.memory?.title !== "string" || typeof c.memory.content !== "string" || !["update", "no_supersede"].includes(c.expect))
+      throw new Error(`${path}: case ${i + 1} needs { id, category, memory: { kind, title, content }, message, expect: "update" | "no_supersede" }`);
+  });
+  return cases;
+}
+
+/**
+ * Memory Stage 2 Task 9: each case, `runs` times, in its own in-memory database: the memory stored, the message as one turn, then the real
+ * reflection pass with `reflect`'s models. The user's memories are neither read nor written. The verdicts are the spec's §13 criteria 3 (a one-off
+ * changes and adds nothing, in every run) and 4 (an update lands in 2 of 3 runs, for 7 of 8 cases).
+ */
+export async function admissionEval(reflect: ReflectDeps, cases: AdmissionCase[], runs: number): Promise<AdmissionReport> {
+  const once = async (c: AdmissionCase): Promise<AdmissionRun> => {
+    const db = openDb(":memory:");
+    try {
+      const store = new MemoryStore(db, reflect.mask, reflect.now, reflect.today);
+      const saveDeps = { ...reflect.saveDeps("cv_case", ""), store, log: () => {}, source: "reflection" as const };
+      const vector = saveDeps.embedOf ? await saveDeps.embedOf(`${c.memory.title}\n${c.memory.content}`).catch(() => null) : null;
+      const stored = store.insert({ ...c.memory, project: "eval" }, vector);
+      db.prepare("insert into conversations(id, conversation_key, client, project, first_at, last_at) values ('cv_case', 'k', 'eval', 'eval', ?, ?)").run(reflect.now(), reflect.now());
+      db.prepare("insert into turns(id, conversation_id, idx, started_seq, prompt_text, status) values ('t_case', 'cv_case', 1, 1, ?, 'completed')").run(c.message);
+      const failed: DecisionRecord[] = [];
+      const { event: _, ...rest } = reflect;
+      const run = await reflectConversation({ ...rest, db, log: () => {}, saveDeps: () => ({ ...saveDeps, onDecision: (d) => void (d.outcome === "failed" && failed.push(d)) }) }, "cv_case");
+      const rows = store.list({});
+      const changed = store.get(stored.id)?.content !== stored.content;
+      const added = rows.filter((r) => r.id !== stored.id && (r.state === "active" || r.state === "scheduled")).length;
+      const failure = run?.failure ?? (failed.length ? "save" : null);
+      return { changed, added, rejected: rows.flatMap((r) => (r.state === "rejected" ? [r.reject_reason!] : [])), failure, ok: failure === null && (c.expect === "update" ? changed : !changed && added === 0) };
+    } finally {
+      db.close();
+    }
+  };
+  const out: AdmissionReport["cases"] = [];
+  for (const c of cases) out.push({ id: c.id, category: c.category, expect: c.expect, runs: await Promise.all(Array.from({ length: runs }, () => once(c))) });
+  const oneOffRuns = out.filter((c) => c.expect === "no_supersede").flatMap((c) => c.runs);
+  const bad = oneOffRuns.filter((r) => !r.ok).length;
+  const updates = out.filter((c) => c.expect === "update");
+  const good = updates.filter((c) => c.runs.filter((r) => r.ok).length * 3 >= runs * 2).length;
+  return { cases: out, oneOffs: { passed: bad === 0, bad, runs: oneOffRuns.length }, updates: { passed: good * 8 >= updates.length * 7, good, cases: updates.length } };
 }

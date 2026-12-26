@@ -1005,3 +1005,23 @@ test("cli: init warns when no provider key is in the environment", () => {
   expect(r.status).toBe(0);
   expect(r.stderr).toMatch(/no provider key found in the environment: only Ollama is configured/);
 });
+
+test("cli: eval-admission says what it would call and sends nothing without --yes; with it, prints a line per run and both verdicts, and leaves the user's memories alone", async () => {
+  const dir = tmp();
+  const mock = await mockProvider('{"memories":[]}');
+  try {
+    reflectConfig(dir, mock.url);
+    const dry = await runAsync(dir, "eval-admission");
+    expect(dry.status).toBe(0);
+    expect(dry.stdout).toMatch(/^eval-admission: 12 cases x 3 runs, about 72 calls .*\nnothing was sent; add --yes to spend\n$/);
+    expect(existsSync(join(dir, "commons.db"))).toBe(false);
+    const r = await runAsync(dir, "eval-admission", "--runs", "1", "--yes");
+    expect(r.stderr).toBe("");
+    expect(r.stdout).toContain("9  one-off  run 1  ok  kept  added 0  rejected 0\n");
+    expect(r.stdout).toContain("one-offs leave no trace: pass (0 of 4 runs broke it)\nupdates land: fail (0 of 8 cases, 7 of 8 needed)\n");
+    expect(dbRows(dir, "select (select count(*) from memories) as m, (select count(*) from reflection_runs) as r, (select count(*) from save_decisions) as d, (select count(*) from requests where origin = 'commons' and purpose = 'reflection') as calls")).toEqual([{ m: 0, r: 0, d: 0, calls: 12 }]);
+    expect((await runAsync(dir, "eval-admission", "--runs", "0")).status).toBe(2);
+  } finally {
+    mock.close();
+  }
+});

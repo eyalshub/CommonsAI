@@ -20,7 +20,7 @@ import { startReader, warmUp } from "./dashboard/reader.ts";
 import type { Range } from "./dashboard/metrics.ts";
 import { rangeWindow } from "./dashboard/queries.ts";
 import { DASHBOARD_PURPOSE } from "./dashboard/spend.ts";
-import { benchmarkEstimate, retrievalEval, runEval } from "./eval.ts";
+import { admissionCases, admissionEval, benchmarkEstimate, retrievalEval, runEval } from "./eval.ts";
 import { runJudge } from "./judge.ts";
 import { type PriceOverride, priceRequests, renderCostTable } from "./cost.ts";
 import { openDb } from "./db.ts";
@@ -62,6 +62,7 @@ const USAGE = `usage: commons init | serve [--config path] [--port n] | dashboar
        commons eval (--status open|resolved|wont_fix | --ids a,b[,c…]) [--config path]
        commons eval --label benchmark [--models a,b] [--yes] [--config path]
        commons eval-retrieval [--set path] [--config path]
+       commons eval-admission [--set path] [--runs 3] [--yes] [--config path]
        commons baseline --range 7d|30d|<from>..<to> --label <name> [--benchmark <eval run id>] [--tz <zone>] [--config path] | baseline diff <a> <b>
        commons benchmark suggest [--range 7d|30d|<from>..<to>] [--top 20] [--tz <zone>] [--config path] [--review [--model name] [--yes]]
        commons judge --model <name> [--sample 20%] [--since 7d] [--max-usd 0.50] [--config path]`;
@@ -94,6 +95,7 @@ function parse() {
       status: { type: "string" },
       ids: { type: "string" },
       set: { type: "string" },
+      runs: { type: "string" },
       range: { type: "string" },
       top: { type: "string" },
       review: { type: "boolean", default: false },
@@ -615,6 +617,34 @@ async function evalRetrieval(): Promise<void> {
   }
 }
 
+/** `commons eval-admission` (Memory Stage 2 Task 9): the conflict cases through the configured reflection and judge models. Without --yes it only says what it would call. */
+async function evalAdmission(): Promise<void> {
+  if (arg !== undefined) return fail(USAGE, 2);
+  const runs = Number(flags.runs ?? 3);
+  if (!Number.isInteger(runs) || runs < 1 || runs > 10) return fail(`--runs: ${flags.runs} is not a whole number from 1 to 10`, 2);
+  const config = load({ allowMissingKeys: true });
+  const missing = reflectionKeyMissing(config);
+  if (missing) return fail(missing);
+  try {
+    const cases = admissionCases(flags.set ?? fileURLToPath(new URL("../fixtures/admission-cases.json", import.meta.url)));
+    console.log(`eval-admission: ${cases.length} cases x ${runs} runs, about ${cases.length * runs * 2} calls (${config.memory.reflection_model}, then ${config.memory.judge_model} per item)`);
+    if (!flags.yes) return console.log("nothing was sent; add --yes to spend");
+    const { dbPath, opts } = storage(config);
+    mkdirSync(opts.trajectoriesDir, { recursive: true });
+    const { store: records, runId, sink } = openRun(config, dbPath, opts); // the calls are recorded (and priced) as Commons' own; the memories live in memory only
+    const { reflect } = workerDeps(config, records, sink, runId);
+    const own = { ...reflect, ask: (_: string, system: string, user: string) => reflect.ask(COMMONS_CONVERSATION, system, user, ""), saveDeps: () => reflect.saveDeps(COMMONS_CONVERSATION, "") };
+    const r = await admissionEval(own, cases, runs);
+    for (const c of r.cases)
+      for (const [i, x] of c.runs.entries())
+        console.log(`${c.id}  ${c.category}  run ${i + 1}  ${x.ok ? "ok" : "NOT OK"}  ${x.changed ? "replaced" : "kept"}  added ${x.added}  rejected ${x.rejected.length ? x.rejected.join(",") : 0}${x.failure ? `  failure ${x.failure}` : ""}`);
+    console.log(`one-offs leave no trace: ${r.oneOffs.passed ? "pass" : "fail"} (${r.oneOffs.bad} of ${r.oneOffs.runs} runs broke it)`);
+    console.log(`updates land: ${r.updates.passed ? "pass" : "fail"} (${r.updates.good} of ${r.updates.cases} cases, 7 of 8 needed)`);
+  } catch (e) {
+    fail((e as Error).message); // an unreadable or malformed set
+  }
+}
+
 /** --range 7d | 30d (ending today in tz) | <from>..<to> (local dates, both included). */
 function rangeOf(text: string, tz: string): Range {
   if (text === "7d" || text === "30d") {
@@ -742,5 +772,5 @@ async function judge(): Promise<void> {
   }
 }
 
-const commands: Record<string, () => void | Promise<void>> = { init, serve, dashboard, cost, check, memory, reflect, compare, eval: evaluate, "eval-retrieval": evalRetrieval, baseline, benchmark, judge };
+const commands: Record<string, () => void | Promise<void>> = { init, serve, dashboard, cost, check, memory, reflect, compare, eval: evaluate, "eval-retrieval": evalRetrieval, "eval-admission": evalAdmission, baseline, benchmark, judge };
 (commands[command ?? ""] ?? (() => fail(USAGE, 2)))();
