@@ -13,6 +13,7 @@ Everything Commons has measured about itself, with the date of each run and what
 | 2026-12-20 | [Memory analysis](#7-memory-analysis-2026-12-20) | 70 active memories, 42% of personal turns got a memory block |
 | 2026-12-16 / 12-17 | [MT-Bench through `commons-auto`](#8-mt-bench-through-the-router-2026-12-16-and-12-17) | **No quality number published**: the judge failed its calibration |
 | 2026-12-21 | [Agent replay, stage A](#9-agent-replay-on-a-cheaper-model-2026-12-21) | A cheaper model chose the same tool in 3 of 20 recorded steps; gate not met |
+| 2026-12-26 | [Where memory goes](#10-where-memory-goes-2026-12-26) | One model at one provider, invented chat: cached share 85.6% with memory in the newest message, 85.6% with no memory, 0% with memory rewritten in `system` |
 
 Reproduce any of the cost numbers on your own traffic: `npx commons baseline --range 30d --label mine`, then `npx commons baseline diff <a> <b>`.
 
@@ -132,3 +133,33 @@ The gate was 16 of 20 steps choosing the same tool with equivalent arguments. **
 - **Memory quality on real conversations** (conflict handling, retrieval recall). A 24-case conflict set for "memory against the user's current message" is built but has no run yet.
 - **Routing savings against always using one model**, as a controlled comparison. The dashboard shows savings and regret per decision from the router's own grading.
 - **A long-memory benchmark.** A LongMemEval slice was run on 2026-12-16, cut off, and left no saved result.
+
+## 10. Where memory goes (2026-12-26)
+
+The same scripted 12-turn chat, sent three ways. Each turn retrieves three memories, two of them the same as the turn before. 
+
+**Simulated** (free: `npm run bench:cache`):
+
+| Memory goes | Input tokens | Cached | Cached share | Uncached |
+|---|---:|---:|---:|---:|
+| nowhere (no memory) | 74,017 | 65,021 | 87.8% | 8,996 |
+| at the end of `system`, rewritten each turn | 76,519 | 36,465 | 47.7% | 40,054 |
+| into the newest user message (Commons) | 83,049 | 72,916 | 87.8% | 10,133 |
+
+The simulation is arithmetic, not a measurement. Tokens are characters / 4, and the cache is the longest common prefix with the previous request, the best any prefix cache can do. The chat, its sizes and its memories are invented. Commons sends more input in total (12% here), because earlier blocks stay in the history. A system prompt whose memories never change would keep its cache too. 
+
+**Measured** on `deepseek/deepseek-v4-flash` at DeepInfra (`deepinfra/fp8`) through OpenRouter, 3 runs of each arm, 108 calls, $0.029 in all (`--paid`). Median of the runs, from the provider's own `cached_tokens`:
+
+| Memory goes | Input tokens | Cached | Cached share | Uncached | Cost at list price |
+|---|---:|---:|---:|---:|---:|
+| nowhere (no memory) | 52,637 | 45,056 | 85.6% | 7,581 | $0.0015 |
+| at the end of `system`, rewritten each turn | 54,878 | 0 | 0.0% | 54,878 | $0.0049 |
+| into the newest user message (Commons) | 60,743 | 51,968 | 85.6% | 8,775 | $0.0017 |
+
+The cached counts were the same in all three runs. Memory in the newest message cost about 16% more input money than no memory, and about a third of memory in `system`.
+
+What it does **not** show:
+
+- **The 0% is not explained.** The unchanged start of the system prompt should still be a common prefix, and the simulation gives 47.7%. This provider returned no hit for it. Another provider may, and the gap would then be smaller.
+- **Cost is computed**, not billed: input tokens at the provider's list price that day ($0.09 per million, $0.018 cached). The billed cost of runs with the same tokens differed by up to 1.5 times.
+- One model, one provider, one invented chat, and it calls the provider directly with Commons's own block functions, not through the gateway. It says nothing about the quality of the answers.

@@ -21,7 +21,7 @@ export function pickConversation(db: DatabaseSync, now: string, quietMinutes: nu
       `select c.id from conversations c
        join (select conversation_id, max(at) as quiet from requests where origin = 'client' group by conversation_id) q on q.conversation_id = c.id
        where c.id != ? and coalesce(c.last_failure, '') != 'save' and c.id not in (select value from json_each(?)) and coalesce(c.project, '') not in (select value from json_each(?))
-         and exists (select 1 from turns t where t.conversation_id = c.id and t.idx > c.reflected_through)
+         and exists (select 1 from turns t where t.conversation_id = c.id and t.idx > c.reflected_through and t.prompt_text is not null)
          and q.quiet < ? and (c.reflecting_since is null or c.reflecting_since < ?)
          and coalesce((select r.failure = 'call' and r.at >= ? from reflection_runs r where r.conversation_id = c.id order by r.rowid desc limit 1), 0) = 0
        order by q.quiet, c.id limit 1`,

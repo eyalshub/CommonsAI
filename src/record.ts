@@ -149,6 +149,11 @@ export class RecordStore {
     for (const c of items) insert.run(requestId, c.memoryId, c.rank, c.score, c.cosine, c.keyword, c.injected ? 1 : 0);
   }
 
+  /** False with `store_bodies: none`: no conversation text is stored, in SQLite or in the JSONL line. */
+  get keepsText(): boolean {
+    return this.opts.storeBodies !== "none";
+  }
+
   /** The masking `write` applies to every stored body; run it on any text before it is stored or cut. */
   mask(text: string): string {
     return this.maskCount(text).text;
@@ -194,12 +199,12 @@ export class RecordStore {
       request: {
         toolCount: Array.isArray(body?.tools) ? body.tools.length : 0,
         messageCount: Array.isArray(body?.messages) ? body.messages.length : 0,
-        new: Array.isArray(delta) ? delta : delta == null ? [] : [delta],
+        new: !this.keepsText || delta == null ? [] : Array.isArray(delta) ? delta : [delta],
       },
       response: {
         status: rec.error?.status ?? (rec.responseBody == null ? null : 200),
         stopReason: rec.stopReason,
-        content: contentOf(JSON.parse(responseJson)),
+        content: this.keepsText ? contentOf(JSON.parse(responseJson)) : [],
         usage: rec.usage,
         costUsd: rec.costUsd,
         firstByteMs: rec.firstByteMs,

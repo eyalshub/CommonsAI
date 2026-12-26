@@ -9,6 +9,7 @@ Commons holds your provider keys and records your conversations, so its security
 - **Keys live in the environment.** `commons.yaml` names them as `$NAME`; they are read at start and never written to the database, the JSONL files, the logs or the dashboard.
 - **Client credentials stop at the edge.** The key a client sends is dropped and replaced with the configured provider key. Client tokens are compared as hashes and never stored.
 - **Masked before stored.** Every body is masked (configured keys and client tokens first, then pattern rules) before it is recorded.
+- **Recording without the text.** `trajectory.store_bodies: none` stores tokens, cost, timing and tool names but no prompt, reply, tool argument or tool result, in SQLite or in the JSONL files. Memory then cannot learn from conversations. It applies to new requests only: what was recorded before stays. Memories you save, the blocks injected from them, error messages and the Commons App's own chat history are still stored.
 - **Dashboard access.** A one-time link is swapped for a session cookie; the Host header is pinned. The link's token is in `<data_dir>/dashboard.token`, readable only by your user: anyone who can read that file can open the dashboard.
 - **Tool server.** `/tools` always requires a client token, whatever `require_token` says.
 - **Bounded spending.** A daily hard cap refuses new requests (403 `spend_cap`); dashboard actions that call a model have their own daily cap and ask first.

@@ -4,6 +4,8 @@ Notable changes, newest first. Planned work is in [ROADMAP.md](ROADMAP.md).
 
 ## Unreleased
 
+- **Recording:** `trajectory.store_bodies: none` now keeps no conversation text at all. Before, prompts, replies and tool text still reached the JSONL files and the turn and tool-call tables. With `none`, reflection has nothing to read, so memory no longer learns from conversations; use `delta` to keep that.
+- **Cache benchmark:** `npm run bench:cache` compares no memory, memory in `system` and memory in the newest message on one scripted chat, free and offline; `--paid` measures it at a provider.
 - **Dependencies:** zod 4 and vitest 5 close every `npm audit` finding (zod high; vite, vitest and tinypool critical, dev only). CodeQL and Dependabot now run on the repository.
 - **First run:** `npm start` and `npm run dashboard` (a fresh one-time dashboard link) next to `npx commons`; the README opens with a five-minute quick start and a what-to-do-if table.
 - **Docker:** a `Dockerfile` and `compose.yaml` run Commons without Node. One volume holds config, keys and data; the port is published to `127.0.0.1` only; `COMMONS_BIND` (set by the image) and `COMMONS_PORT` are the only new settings.

@@ -231,7 +231,7 @@ export class TurnTracker {
               conversationId,
               idx,
               seq,
-              this.store.mask(user.text),
+              this.store.keepsText ? this.store.mask(user.text) : null,
               user.key,
               user.index,
             );
@@ -246,7 +246,7 @@ export class TurnTracker {
             const text = this.store.mask(r.content); // mask first, then measure and cut
             join.run(
               requestId,
-              text.slice(0, 300),
+              this.store.keepsText ? text.slice(0, 300) : null,
               text.length,
               r.error ?? null,
               r.id,
@@ -263,7 +263,7 @@ export class TurnTracker {
               requestId,
               c.id,
               c.name,
-              this.store.mask(JSON.stringify(c.arguments) ?? "null"),
+              this.store.keepsText ? this.store.mask(JSON.stringify(c.arguments) ?? "null") : null,
             );
           if (
             turnId &&

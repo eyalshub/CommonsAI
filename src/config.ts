@@ -800,7 +800,7 @@ measure:
   review_max_chars: 12000
 
 trajectory:
-  store_bodies: full      # full | delta | none
+  store_bodies: full      # full | delta (only what each request added) | none (no conversation text on disk; memory cannot learn from chats)
   mask_secrets: true
 
 routing:

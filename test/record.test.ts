@@ -7,6 +7,8 @@ import { migrateTo, openDb } from "../src/db.ts";
 import { RecordStore, type RequestRecord } from "../src/record.ts";
 import { requestShape } from "../src/shape.ts";
 import { LEGACY_RUN } from "../src/runs.ts";
+import { TurnTracker } from "../src/turns.ts";
+import { pickConversation } from "../src/memory/worker.ts";
 import type { Identity } from "../src/identity.ts";
 
 const identity: Identity = {
@@ -133,6 +135,23 @@ test("store_bodies: delta keeps delta_json and nulls request_json/response_json;
   const fr = f.store.requests(identity.conversationId)[0]!;
   expect(JSON.parse(fr.request_json!).model).toBe("sonnet");
   expect(JSON.parse(fr.response_json!).stop_reason).toBe("end_turn");
+});
+
+test("store_bodies: none keeps no conversation text in any SQLite column or the JSONL line, and nothing to reflect on", () => {
+  const { store, db, dir } = setup("none");
+  const secretText = "PRIVATE-PROMPT";
+  const delta = { kind: "user_text" as const, text: secretText };
+  const w = store.write(record({ delta, requestBody: { messages: [{ role: "user", content: secretText }] }, responseBody: { content: [{ type: "text", text: secretText }] } }));
+  const tracker = new TurnTracker(store);
+  tracker.apply(identity.conversationId, w.requestId, w.seq, delta, { text: secretText, toolCalls: [{ id: "t1", name: "Bash", arguments: { cmd: secretText } }], stopReason: "tool_use" });
+  const results = { kind: "tool_results" as const, results: [{ id: "t1", content: secretText, approxTokens: 4, chars: secretText.length, error: null }] };
+  const w2 = store.write(record({ delta: results, requestBody: { messages: [] }, responseBody: null }));
+  tracker.apply(identity.conversationId, w2.requestId, w2.seq, results, { text: "", toolCalls: [], stopReason: "end_turn" });
+  for (const table of ["requests", "turns", "tool_calls", "conversations", "conversation_meta", "request_meta"])
+    expect(JSON.stringify(db.prepare(`select * from ${table}`).all()), table).not.toContain(secretText);
+  expect(readFileSync(join(dir, `${identity.conversationId}.jsonl`), "utf8")).not.toContain(secretText);
+  expect(db.prepare("select name, result_chars from tool_calls").get()).toEqual({ name: "Bash", result_chars: secretText.length }); // counts stay
+  expect(pickConversation(db, "2099-01-01T00:00:00.000Z", 1)).toBeNull(); // no paid reflection over empty turns
 });
 
 test("usage null stays NULL, not 0", () => {

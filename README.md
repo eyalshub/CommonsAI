@@ -115,7 +115,7 @@ npx commons dashboard                     # a fresh one-time link to the dashboa
 
 | | |
 |---|---|
-| **Record** | Every request and response in SQLite plus one JSONL file per conversation: tokens, cost, latency, tool calls, typed errors. Secrets are masked before anything is stored. |
+| **Record** | Every request and response in SQLite plus one JSONL file per conversation: tokens, cost, latency, tool calls, typed errors. Secrets are masked before anything is stored; `trajectory.store_bodies: none` keeps the numbers and none of the text. |
 | **Cost** | Per-request pricing from your catalog or the provider's report, cache hits counted, a daily warning and a hard cap, per-client budgets. Unknown cost is shown as unknown, never $0. |
 | **Memory** | Project-scoped memories, added by hand or drawn from finished conversations, injected into the newest message (never `system`, so the prompt cache survives). Hybrid vector and keyword search. |
 | **Routing** | `commons-auto` picks a model from the first message (a small classifier, or the optional Jev router), allows one upgrade, and falls back to the next model when a provider answers 429 or 5xx. Outcomes are graded, so the choice is measured. |
@@ -148,7 +148,7 @@ Every step is bounded and fails open: Commons never makes a request slower witho
 - **When the judge fails.** It has a deadline (5 s by default). If it is silent or its answer cannot be read, Commons falls back to distance rules and never decides `conflict` by guess; a failed reflection counts as a failure, never as "nothing to remember".
 - **What is stored, and how to see it.** Memories are masked before they are written, scoped to a project (plus global preferences), and live in the SQLite file in `data_dir` (`~/.commons`). Inspect and edit them in the dashboard's Memory page or with `npx commons memory list | show | search | add | delete | restore`.
 - **Untrusted input.** Results of web tools are withheld from reflection, so a fetched page cannot write itself into memory. Commons is single-user and loopback-only: it is not built to keep several people's memories apart ([SECURITY.md](SECURITY.md)).
-- **What is not proven yet.** The cache guarantee is a test (`test/replay.test.ts`), not a published benchmark, and memory quality on real conversations (conflict handling, retrieval recall) has no number yet. What was measured, including a review in which 15 of 20 stored memories were wrong, is in [BENCHMARKS.md](BENCHMARKS.md); the plan is in the [roadmap](ROADMAP.md).
+- **What is not proven yet.** The cache guarantee is a test (`test/replay.test.ts`) and a [small measurement at one provider](BENCHMARKS.md#10-where-memory-goes-2026-12-26) on an invented chat (cached share 85.6% with memory and without it; simulate it for free with `npm run bench:cache`), not yet a broad benchmark, and memory quality on real conversations (conflict handling, retrieval recall) has no number yet. What was measured, including a review in which 15 of 20 stored memories were wrong, is in [BENCHMARKS.md](BENCHMARKS.md); the plan is in the [roadmap](ROADMAP.md).
 
 ## Clients
 

@@ -123,7 +123,7 @@ function setup(maskSecrets = false) {
   const db = openDb(":memory:");
   const store = new RecordStore(db, {
     trajectoriesDir: join(mkdtempSync(join(tmpdir(), "commons-turns-")), "t"),
-    storeBodies: "none",
+    storeBodies: "full",
     maskSecrets,
     ownSecrets: [],
   });

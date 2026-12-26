@@ -17,7 +17,8 @@
     "serve": "node src/cli.ts serve",
     "start": "node src/cli.ts serve",
     "dashboard": "node src/cli.ts dashboard",
-    "bench:dashboard": "node scripts/bench-dashboard.ts"
+    "bench:dashboard": "node scripts/bench-dashboard.ts",
+    "bench:cache": "node scripts/bench-cache.ts"
   },
   "dependencies": {
     "yaml": "^2.8.0",
