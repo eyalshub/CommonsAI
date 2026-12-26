@@ -133,3 +133,13 @@ test("reflection_empty fires at 3 reflected conversations and 0 saved over 3 day
   runOn("cv_c", "2026-11-26T01:00:00Z", 1);
   expect(codes()).toEqual([]);
 });
+
+test("reflection_empty names the rejected candidates when every one was refused", () => {
+  const { db } = fresh();
+  for (const conv of ["cv_x", "cv_y", "cv_z"]) {
+    db.prepare("insert into conversations(id, conversation_key, client, first_at, last_at) values (?, ?, 'other', '2026-11-01T00:00:00Z', '2026-11-30T00:00:00Z')").run(conv, conv);
+    db.prepare(`insert into reflection_runs(id, conversation_id, at, from_turn, to_turn, turns, memories_returned, saved, unchanged, failed, rejected, parse_ok, attempts, model, ms)
+      values (?, ?, '2026-11-26T00:00:00Z', 1, 1, 1, 2, 0, 0, 0, 2, 1, 1, 'm', 1)`).run(`ref_${conv}`, conv);
+  }
+  expect(sensorAlerts(db, NOW).map((a) => a.message)).toEqual(["Reflection saved nothing: 3 runs on 3 conversations in the last 3 days, 0 memories saved, 6 candidates rejected (Memories, state rejected, shows why)."]);
+});

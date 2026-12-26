@@ -394,7 +394,7 @@ function reflectionKeyMissing(config: Config): string | null {
 }
 
 const runLine = (r: ReflectionRun) =>
-  `${r.conversation_id}  turns ${r.from_turn}-${r.to_turn}  returned ${r.memories_returned}  saved ${r.saved}  unchanged ${r.unchanged}  failed ${r.failed}  ${r.failure ? `failure ${r.failure}` : "ok"}`;
+  `${r.conversation_id}  turns ${r.from_turn}-${r.to_turn}  returned ${r.memories_returned}  saved ${r.saved}  unchanged ${r.unchanged}  failed ${r.failed}  rejected ${r.rejected}  ${r.failure ? `failure ${r.failure}` : "ok"}`;
 
 /** `commons reflect`: maintenance, then every quiet conversation once; `--now <id>`: that one (un-parked, quiet ignored), then maintenance. */
 async function reflect(): Promise<void> {

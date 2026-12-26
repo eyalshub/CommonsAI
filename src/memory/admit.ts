@@ -3,15 +3,21 @@ import { normalizeText, type RejectReason } from "./store.ts";
 /** What the hard rules read of a reflected item (Stage 2 spec §6); `reflect.ts`'s ReflectedMemory has them all. */
 export type AdmitItem = { about: "user" | "other_person" | "world" | "task"; content: string; once: boolean };
 
+const ENTITIES: Record<string, string> = { "&amp;": "&", "&lt;": "<", "&gt;": ">", "&quot;": '"', "&apos;": "'", "&#39;": "'" };
+/** The model reads the transcript XML-escaped (prompts.ts), so a copied quote may carry entities; one pass, so `&amp;lt;` is `&lt;`. */
+export const decodeQuote = (text: string): string => text.replace(/&(?:amp|lt|gt|quot|apos|#39);/g, (e) => ENTITIES[e]!);
+
 /** Mask, NFKC, case-fold, collapse whitespace, strip edge punctuation and quote marks: the same for the quote and the user's text, never a translation. */
 const fold = (text: string, mask: (t: string) => string): string =>
   mask(text).normalize("NFKC").toLowerCase().replace(/\s+/g, " ").replace(/^[\p{P}\s]+|[\p{P}\s]+$/gu, "");
 
-/** The quote is a substring of the chunk's user text after `fold`, and at least two words. `userText` is `Transcript.userText`: never an assistant line. */
+/** The quote, as given or with its entities decoded, is a substring of the chunk's user text after `fold`, and at least two words. `userText` is `Transcript.userText`: never an assistant line. */
 export function quoteFound(quote: string, userText: string, mask: (t: string) => string): boolean {
-  const q = fold(quote, mask);
-  if (q.split(" ").filter(Boolean).length < 2) return false;
-  return fold(userText, mask).includes(q);
+  const text = fold(userText, mask);
+  return [quote, decodeQuote(quote)].some((t) => {
+    const q = fold(t, mask);
+    return q.split(" ").filter(Boolean).length >= 2 && text.includes(q);
+  });
 }
 
 /**
@@ -26,6 +32,11 @@ export function hardRules(item: AdmitItem, quoteOk: boolean): RejectReason | nul
   if (normalizeText(item.content).split(" ").filter(Boolean).length < 3) return "too_vague";
   if (item.once) return "one_off";
   return null;
+}
+
+/** The deterministic answer for one reflected item against its chunk's user text: why it is refused, or null. Reflection and the dry run share it. */
+export function admission(item: AdmitItem & { quote: string }, userText: string, mask: (t: string) => string): RejectReason | null {
+  return hardRules(item, quoteFound(item.quote, userText, mask));
 }
 
 /** Case-folded substrings of a quote that limit it to one time (spec §7). "from now on" is deliberately not one. */

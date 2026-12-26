@@ -26,14 +26,14 @@ function seed(db: DatabaseSync, id: string, s: Seed = {}) {
     id, lastClient, lastClient, reflected, lastFailure, reflecting,
   );
   for (let i = 1; i <= turns; i++)
-    db.prepare("insert into turns(id, conversation_id, idx, started_seq, prompt_text, status) values (?, ?, ?, ?, ?, 'completed')").run(`${id}_t${i}`, id, i, i, `prompt ${i}`);
+    db.prepare("insert into turns(id, conversation_id, idx, started_seq, prompt_text, status) values (?, ?, ?, ?, ?, 'completed')").run(`${id}_t${i}`, id, i, i, `prompt ${i} about it`);
   const req = db.prepare("insert into requests(id, conversation_id, seq, at, endpoint, origin, requested_model, served_model, served_provider, stream, duration_ms, turn_id) values (?, ?, ?, ?, 'messages', ?, 'm', 'm', 'anthropic', 0, 1, ?)");
   req.run(`${id}_r1`, id, 1, lastClient, "client", `${id}_t${turns}`);
   if (commonsAt) req.run(`${id}_r2`, id, 2, commonsAt, "commons", null);
 }
 
 const silentSave = (log: (l: unknown) => void = () => {}): Omit<SaveDeps, "store"> => ({ embedOf: null, judge: async () => null, today: () => TODAY, log });
-const reply = (title: string) => JSON.stringify({ memories: [{ kind: "fact", about: "user", quote: `${title} value`, title, content: `${title} value` }] });
+const reply = (title: string) => JSON.stringify({ memories: [{ kind: "fact", about: "user", quote: "about it", title, content: `${title} value` }] });
 
 /** WorkerDeps over `db` with a scripted `ask` (a function of the conversation id) and the real saveMemory. */
 function worker(db: DatabaseSync, ask: (id: string) => Promise<string> = async (id) => reply(`About ${id}`), now: () => string = () => NOW) {
@@ -354,7 +354,7 @@ test("request(id) queues a pass that reflects a conversation inside its quiet wi
 test("M10 Stage 1b: the hook's request() reflects the first four chunks of a long conversation (24 of 30 turns); the poll gets the rest once it is quiet, in a second contiguous run", async () => {
   const db = openDb(":memory:");
   seed(db, "cv_long", { lastClient: minutesAgo(1), turns: 30 });
-  db.prepare("update turns set prompt_text = prompt_text || ? where conversation_id = 'cv_long'").run(` ${"u".repeat(1980)}`); // about 2,000 characters a turn: six turns a chunk
+  db.prepare("update turns set prompt_text = prompt_text || ? where conversation_id = 'cv_long'").run(` ${"u".repeat(1970)}`); // about 2,000 characters a turn: six turns a chunk
   const w = worker(db);
   const loop = startWorker(w.deps, { pollMs: 1_000_000 });
   expect(loop.request("cv_long")).toBe(true);

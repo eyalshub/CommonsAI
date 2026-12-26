@@ -306,7 +306,7 @@ test("save decisions: judge_silent_rate, judge_ms_p95, save_outcome_mix", () => 
   expect(m(db, "judge_silent_rate")).toEqual({ value: 0.5, warn: true });
   expect(m(db, "judge_ms_p95")).toEqual({ value: 5000 });
   const sixth = 1 / 6;
-  expect(m(db, "save_outcome_mix")).toEqual({ value: 6, groups: { created: sixth, updated: sixth, unchanged: sixth, superseded: sixth, scheduled: 0, invalid: sixth, failed: sixth } });
+  expect(m(db, "save_outcome_mix")).toEqual({ value: 6, groups: { created: sixth, updated: sixth, unchanged: sixth, superseded: sixth, scheduled: 0, rejected: 0, invalid: sixth, failed: sixth } });
 });
 
 test("memory_correction_rate counts cli, dashboard and correction sources; reflection and maintenance never; moves out of _unassigned never (review point 1)", () => {

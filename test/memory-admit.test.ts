@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { hardRules, ONE_OFF_MARKERS, oneOffQuote, quoteFound } from "../src/memory/admit.ts";
+import { admission, decodeQuote, hardRules, ONE_OFF_MARKERS, oneOffQuote, quoteFound } from "../src/memory/admit.ts";
 import { redactSecrets } from "../src/redact.ts";
 
 const mask = (t: string) => redactSecrets(t);
@@ -56,4 +56,19 @@ test("ONE_OFF_MARKERS: every marker makes oneOffQuote true on a sentence contain
   expect(oneOffQuote("רק לתשובה הזאת, ענה באנגלית")).toBe(true);
   expect(oneOffQuote("From now on, answer in English")).toBe(false);
   expect(oneOffQuote("מעכשיו תענה באנגלית")).toBe(false);
+});
+
+test("5a: a quote with XML entities is found, as one the model decoded itself; decodeQuote gives the text to store", () => {
+  const userText = `I don't use "npm" & never <b> tags; I type &lt; in HTML`;
+  for (const quote of ["I don&apos;t use", "I don&#39;t use", "use &quot;npm&quot; &amp; never", "never &lt;b&gt; tags", "never <b> tags", "I type &amp;lt; in", "I type &lt; in"]) expect(quoteFound(quote, userText, mask), quote).toBe(true);
+  expect(quoteFound("הוא אמר &quot;צה&quot;ל&quot;", 'הוא אמר "צה"ל" אתמול', mask)).toBe(true);
+  expect(quoteFound("I don&apos;t use yarn", userText, mask)).toBe(false);
+  expect(decodeQuote("don&apos;t &amp;lt; x")).toBe("don't &lt; x");
+});
+
+test("5a: admission checks the quote, then the rules; a one-time marker in an ordinary quote is not a refusal", () => {
+  const first = "הפעם הראשונה שלי בלונדון הייתה ב-2019";
+  expect(admission({ ...base, content: "First visited London in 2019", quote: first }, first, mask)).toBeNull();
+  expect(admission({ ...base, quote: "never said this" }, first, mask)).toBe("ungrounded");
+  expect(admission({ ...base, about: "world", quote: first }, first, mask)).toBe("world_fact");
 });

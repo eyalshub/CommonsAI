@@ -5,15 +5,16 @@ import type { TypedError } from "../record.ts";
 import { redactSecrets } from "../redact.ts";
 import { judgePrompt, readRelationship, type Relationship } from "./prompts.ts";
 import { cosine, type EmbedOf } from "./search.ts";
-import { normalizeText, overlap, wordSet, type AuditSource, type MemoryInput, type MemoryRow, type MemoryStore } from "./store.ts";
+import { normalizeText, overlap, wordSet, type AuditSource, type MemoryInput, type MemoryRow, type MemoryStore, type RejectReason } from "./store.ts";
 
 export type { Relationship } from "./prompts.ts";
 /** null = silent (timeout, parse failure, any error). */
 export type Judge = (incoming: MemoryInput, existing: MemoryRow, deadline: AbortSignal) => Promise<Relationship | null>;
 export type SaveDecision = {
-  outcome: "created" | "updated" | "unchanged" | "superseded" | "scheduled";
+  outcome: "created" | "updated" | "unchanged" | "superseded" | "scheduled" | "rejected";
   memoryId: string;
-  relationship: Relationship | "none";
+  /** A rejected item's reason, else how it relates to the row it was compared with. */
+  relationship: Relationship | "none" | RejectReason;
   judge: Relationship | "silent" | "not_asked";
   judgeMs: number;
   candidates: number;
@@ -86,13 +87,39 @@ export function idempotencyKey(m: { kind: string; title: string; content: string
   return createHash("sha256").update(`${m.kind}\x1f${m.title}\x1f${m.content}`).digest("hex");
 }
 
-/** `save` with one decision per call: the outcome, or `failed` (then the error is rethrown). */
-export async function saveMemory(deps: SaveDeps, input: MemoryInput): Promise<SaveDecision> {
+/** `save` with one decision per call. */
+export const saveMemory = (deps: SaveDeps, input: MemoryInput): Promise<SaveDecision> => decided(deps, () => save(deps, input));
+
+/** Records a candidate the hard rules refused (Stage 2 §6), with one decision: no embedding, no judge. */
+export const rejectMemory = (deps: SaveDeps, input: MemoryInput, reason: RejectReason): Promise<SaveDecision> =>
+  decided(deps, async () => refuse(deps, input, reason, { judge: "not_asked", judgeMs: 0, candidates: 0 }));
+
+/**
+ * The rejected row and its idempotency pair in one transaction. The key is prefixed: a second refusal of the same item writes nothing, and a refusal never
+ * blocks the same memory when a later pass of that conversation returns it valid.
+ */
+function refuse(deps: SaveDeps, input: MemoryInput, reason: RejectReason, base: Pick<SaveDecision, "judge" | "judgeMs" | "candidates" | "best">): SaveDecision {
+  const { store } = deps;
+  const conversation = input.source_conversation_id;
+  const key = input.idempotency_key === undefined || conversation === undefined ? null : `rejected:${input.idempotency_key}`;
+  const decision = store.tx((): SaveDecision => {
+    const seen = key && (store.db.prepare("select memory_id from memory_saves where source_conversation_id = ? and idempotency_key = ?").get(conversation!, key) as { memory_id: string } | undefined);
+    if (seen) return { outcome: "unchanged", memoryId: seen.memory_id, relationship: reason, ...base };
+    const row = store.reject(input, reason, deps.source);
+    if (key) store.db.prepare("insert into memory_saves(source_conversation_id, idempotency_key, memory_id, outcome, at) values (?, ?, ?, 'rejected', ?)").run(conversation!, key, row.id, new Date().toISOString());
+    return { outcome: "rejected", memoryId: row.id, relationship: reason, ...base };
+  });
+  deps.log(decision);
+  return decision;
+}
+
+/** Runs one save and records its decision: the outcome, or `failed` (then the error is rethrown). */
+async function decided(deps: SaveDeps, run: () => Promise<SaveDecision>): Promise<SaveDecision> {
   // shortcut: a caller with onDecision and no source is recorded as cli; every M6 caller passes its source
   const decide = (d: Omit<DecisionRecord, "source" | "reflectionRunId">) => deps.onDecision?.({ source: deps.source ?? "cli", reflectionRunId: deps.reflectionRunId ?? null, ...d });
   let decision: SaveDecision;
   try {
-    decision = await save(deps, input);
+    decision = await run();
   } catch (e) {
     const code = (e as { code?: unknown } | null)?.code;
     decide({ outcome: "failed", memoryId: null, errorCode: typeof code === "string" ? code : "save.failed" });

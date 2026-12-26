@@ -8,10 +8,11 @@ import { priceRequests, type PricedRow } from "./cost.ts";
 import { rebuildClientBody } from "./dashboard/rebuild.ts";
 import { estimateUsd } from "./dashboard/spend.ts";
 import { send } from "./llm.ts";
+import { admission } from "./memory/admit.ts";
 import { JSON_ONLY_NUDGE, reflectionPrompt } from "./memory/prompts.ts";
 import { buildTranscript, parseReflection, type Parsed, type ReflectDeps, type ReflectedMemory } from "./memory/reflect.ts";
 import { cosine, DUP_COSINE, type MemoryHit } from "./memory/search.ts";
-import type { MemoryRow } from "./memory/store.ts";
+import type { MemoryRow, RejectReason } from "./memory/store.ts";
 
 export type EvalDeps = { db: DatabaseSync; context: ContextDeps; reflect: ReflectDeps; compare: CompareDeps; runId: string };
 type Annotation = { id: string; target_kind: string; target_id: string; label: string; ref_id: string | null; note: string | null; compare_group: string | null; status: string; created_at: string };
@@ -53,7 +54,7 @@ export async function dryRun(deps: ReflectDeps, conversationId: string, range: {
   if (!conv) throw new Error(`conversation ${conversationId} not found`);
   const chunks = buildTranscript(deps.db, conversationId, range.fromTurn !== undefined ? range.fromTurn - 1 : conv.reflected_through, range.toTurn, deps.withheldTools, true);
   if (!chunks.length) throw new RangeError(`conversation ${conversationId} has no turns to reflect in that range`);
-  const items: ReflectedMemory[] = [];
+  const items: (ReflectedMemory & { rejected?: RejectReason })[] = []; // rejected: why reflection would refuse it (the hard rules)
   const invalid: { item: unknown; reason: string }[] = [];
   let parseOk = true;
   for (const t of chunks) {
@@ -65,7 +66,10 @@ export async function dryRun(deps: ReflectDeps, conversationId: string, range: {
     }
     if (!parsed.ok) parseOk = false;
     else {
-      items.push(...parsed.memories);
+      for (const m of parsed.memories) {
+        const rejected = admission(m, t.userText, deps.mask);
+        items.push(rejected ? { ...m, rejected } : m);
+      }
       invalid.push(...parsed.invalidItems);
     }
   }
@@ -180,8 +184,9 @@ async function reflection(deps: EvalDeps, a: Annotation, base: Detail): Promise<
   if (!dry.parse_ok) return { passed: null, detail: { ...detail, reason: "the reflection reply did not parse" } };
   const judge = deps.reflect.saveDeps(run.conversation_id, "").judge;
   const verdicts: string[] = [];
-  for (const item of dry.items) verdicts.push((await judge({ ...item, project: flagged.project }, flagged, AbortSignal.timeout(JUDGE_MS))) ?? "silent");
-  const out = { ...detail, items: dry.items.length, verdicts };
+  const kept = dry.items.filter((i) => !i.rejected); // a refused item would not be saved
+  for (const item of kept) verdicts.push((await judge({ ...item, project: flagged.project }, flagged, AbortSignal.timeout(JUDGE_MS))) ?? "silent");
+  const out = { ...detail, items: dry.items.length, rejected: dry.items.length - kept.length, verdicts };
   if (verdicts.includes("same")) return { passed: 0, detail: out };
   if (verdicts.includes("silent")) return { passed: null, detail: { ...out, reason: "the judge was silent" } }; // never a pass
   return { passed: 1, detail: out };

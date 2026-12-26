@@ -67,9 +67,9 @@ export function sensorAlerts(db: DatabaseSync, now: Date): SensorAlert[] {
       message: `Embeddings failing: ${c.embed_ok} of ${c.embed_calls} calls ok in the last 24 h (${Math.round((100 * c.embed_ok) / c.embed_calls)}%); most common error ${topEmbedCause(db, fromIso, toIso)}.`,
     });
   // its own window: 2026-12-09 and 12-14 saved nothing for days (a reasoning model spent the cap) and no sensor said so
-  const runs = db.prepare("select count(*) as n, count(distinct conversation_id) as convs, coalesce(sum(saved), 0) as saved from reflection_runs where at >= ? and at < ?")
-    .get(new Date(now.getTime() - REFLECTION_EMPTY_DAYS * DAY_MS).toISOString(), toIso) as { n: number; convs: number; saved: number };
+  const runs = db.prepare("select count(*) as n, count(distinct conversation_id) as convs, coalesce(sum(saved), 0) as saved, coalesce(sum(rejected), 0) as rejected from reflection_runs where at >= ? and at < ?")
+    .get(new Date(now.getTime() - REFLECTION_EMPTY_DAYS * DAY_MS).toISOString(), toIso) as { n: number; convs: number; saved: number; rejected: number };
   if (runs.convs >= REFLECTION_EMPTY_MIN_CONVERSATIONS && runs.saved === 0)
-    alerts.push({ code: "sensor.reflection_empty", message: `Reflection saved nothing: ${runs.n} runs on ${runs.convs} conversations in the last ${REFLECTION_EMPTY_DAYS} days, 0 memories saved.` });
+    alerts.push({ code: "sensor.reflection_empty", message: `Reflection saved nothing: ${runs.n} runs on ${runs.convs} conversations in the last ${REFLECTION_EMPTY_DAYS} days, 0 memories saved${runs.rejected ? `, ${runs.rejected} candidates rejected (Memories, state rejected, shows why)` : ""}.` });
   return alerts;
 }

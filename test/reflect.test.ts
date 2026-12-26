@@ -75,7 +75,7 @@ function longTurn(s: ReturnType<typeof setup>, prompt: string, parts: string[]):
 }
 /** A turn of 2,000 user characters (no cut), then one 2,000-character answer: in reflection mode it is 2,000 + a 300-character context line, so five fit in a 12,000-character chunk, six do not. */
 const REFL_PER_CHUNK = 5;
-const reflTurn = (s: ReturnType<typeof setup>, i: number) => longTurn(s, `turn-${i} `.padEnd(2000, "u"), ["a".repeat(2000)]);
+const reflTurn = (s: ReturnType<typeof setup>, i: number) => longTurn(s, `turn-${i} I said so `.padEnd(2000, "u"), ["a".repeat(2000)]);
 /** About 5,900 characters: two fit in a 12,000-character chunk, three do not. */
 const mediumTurn = (s: ReturnType<typeof setup>, i: number) => longTurn(s, `turn-${i} ${"u".repeat(1900)}`, ["a".repeat(2000), "b".repeat(1950)]);
 
@@ -338,8 +338,8 @@ type Reply = string | Error | { text: string; usage: Partial<Completion["usage"]
 const reply = (memories: object[]) => JSON.stringify({ memories });
 const m3 = [
   { kind: "preference", about: "user", quote: "I always use pnpm", title: "Package manager", content: "Uses pnpm everywhere" },
-  { kind: "fact", about: "user", quote: "deploys run on host alpha", title: "Deploy host", content: "Deploys run on host alpha" },
-  { kind: "procedure", about: "user", quote: "tag first then publish", title: "Release steps", content: "Tag first then publish" },
+  { kind: "fact", about: "user", quote: "I always use pnpm", title: "Deploy host", content: "Deploys run on host alpha" },
+  { kind: "procedure", about: "user", quote: "I always use pnpm", title: "Release steps", content: "Tag first then publish" },
 ];
 const timeout = () => Object.assign(new Error("no answer in 60000 ms"), { code: "upstream.timeout", owner: "provider", retry: "backoff" });
 
@@ -452,7 +452,7 @@ test("unknown project → rows in _unassigned", async () => {
 });
 
 test("JSON in prose with trailing commas parses on the first attempt (attempts 1)", async () => {
-  const r = reflector(twoTurns(), [`Sure! {"memories":[{"kind":"fact","about":"user","quote":"deploys run on host alpha","title":"Deploy host","content":"Deploys run on host alpha",},]} Done.`]);
+  const r = reflector(twoTurns(), [`Sure! {"memories":[{"kind":"fact","about":"user","quote":"I always use pnpm","title":"Deploy host","content":"Deploys run on host alpha",},]} Done.`]);
   expect(await r.run()).toMatchObject({ attempts: 1, parse_ok: true, saved: 1, failure: null });
 });
 
@@ -621,7 +621,7 @@ test("a run writes reflection_run_meta with the prompt hash; ask and saveDeps ge
 
 test("each saved, unchanged, invalid and failed item has a save decision with source reflection and the run id", async () => {
   const s = twoTurns();
-  const items = [m3[0], m3[1], { kind: "opinion", title: "x", content: "y" }, { kind: "fact", about: "user", quote: "this save throws", title: "Boom", content: "this save throws" }];
+  const items = [m3[0], m3[1], { kind: "opinion", title: "x", content: "y" }, { kind: "fact", about: "user", quote: "I always use pnpm", title: "Boom", content: "this save throws" }];
   const r = reflector(s, [reply(items)]);
   r.memStore.insert({ ...m3[1]!, kind: "fact", project: "shop" }, null); // the exact repeat: unchanged
   s.db.exec("create trigger boom before insert on memories when new.title = 'Boom' begin select raise(abort, 'boom'); end");
@@ -708,7 +708,7 @@ test("buildTranscript with toTurn stops at that turn; without it unchanged", () 
 
 // ---- M10 Stage 1b: a pass reflects every chunk it gets ----
 
-const chunkReply = (i: number) => reply([{ kind: "fact", about: "user", quote: `fact from chunk ${i}`, title: `Chunk ${i}`, content: `fact from chunk ${i}` }]);
+const chunkReply = (i: number) => reply([{ kind: "fact", about: "user", quote: "I said so", title: `Chunk ${i}`, content: `fact from chunk ${i}` }]);
 const titles = (r: ReturnType<typeof reflector>) => r.memStore.list({}).map((m) => m.title).sort();
 
 test("twelve chunks' worth of turns reflect in three consecutive passes: three run rows with contiguous from/to turns, four calls each, every memory saved once; a fourth pass finds nothing", async () => {
@@ -846,4 +846,70 @@ test("parseOutcome: bare and fenced JSON; label_ok a string → null", () => {
   expect(parseOutcome('{"memories":[],"outcome":{"task":"done","label_ok":"yes","note":"ok"}}')).toEqual({ task: "done", labelOk: null, note: "ok" });
   expect(parseOutcome(`{"outcome":{"task":"done","label_ok":true,"note":"  ${"n".repeat(250)}  "}}`)!.note).toBe("n".repeat(200));
   expect(parseOutcome('{"memories":[]}')).toBeNull();
+});
+
+// ---- Memory Stage 2 Task 5a: the quote check and the hard rules run before a save ----
+
+const good = { kind: "preference", about: "user", quote: "I always use pnpm", title: "Package manager", content: "Uses pnpm everywhere" };
+/** A reflector whose saves count embedding and judge calls and keep the decisions, with source reflection. */
+function gated(s: ReturnType<typeof setup>, replies: Reply[]) {
+  const r = reflector(s, replies);
+  const calls = { embed: 0, judge: 0 };
+  const decisions: DecisionRecord[] = [];
+  const base = r.deps.saveDeps;
+  r.deps.saveDeps = (id, runId) => ({
+    ...base(id, runId), source: "reflection", reflectionRunId: runId, onDecision: (d) => decisions.push(d),
+    embedOf: async () => (calls.embed++, null), judge: async () => (calls.judge++, null),
+  });
+  return { ...r, calls, decisions };
+}
+
+test("5a: each hard rule gives one rejected row with its reason and quote, a rejected decision, no embedding and no judge; it is never searched", async () => {
+  const items = [
+    { ...good, title: "ungrounded", quote: "You have pnpm 9" }, // the assistant's words
+    { ...good, title: "wrong_subject", about: "other_person" },
+    { ...good, title: "world_fact", about: "world" },
+    { ...good, title: "task_state", about: "task" },
+    { ...good, title: "one_off", once: true },
+  ];
+  const r = gated(twoTurns(), [reply(items)]);
+  const run = await r.run();
+  expect(run).toMatchObject({ memories_returned: 5, rejected: 5, saved: 0, unchanged: 0, failed: 0, failure: null });
+  expect(r.runs()[0]).toMatchObject({ rejected: 5, saved: 0 });
+  const rows = r.memStore.list({});
+  expect(rows.map((m) => [m.title, m.reject_reason, m.state]).sort()).toEqual(items.map((i) => [i.title, i.title, "rejected"]).sort());
+  expect(rows.find((m) => m.title === "world_fact")).toMatchObject({ quote: "I always use pnpm", project: "shop", source_conversation_id: CV, embedding: null });
+  expect(r.decisions.map((d) => [d.outcome, d.relationship, d.judge])).toEqual(items.map((i) => ["rejected", i.title, "not_asked"]));
+  expect(r.calls).toEqual({ embed: 0, judge: 0 });
+  expect([r.memStore.visible("shop"), r.memStore.candidates("shop"), r.memStore.keyword("pnpm", "shop", 5)]).toEqual([[], [], []]);
+  expect(r.conv().reflected_through).toBe(2);
+});
+
+test("5a: an admitted row stores its quote decoded and masked", async () => {
+  const s = setup();
+  s.send({ kind: "user_text", text: "I don't share TOKEN=abcdefghijklmnopqrstuvwxyz0123456789 with anyone" }, "ok");
+  const masked = s.store.mask("TOKEN=abcdefghijklmnopqrstuvwxyz0123456789"); // what the transcript shows the model
+  const r = gated(s, [reply([{ ...good, content: "Never shares the token", quote: `I don&apos;t share ${masked} with` }])]);
+  expect(await r.run()).toMatchObject({ saved: 1, rejected: 0 });
+  expect(r.memStore.list({})[0]!.quote).toMatch(/^I don't share TOKEN=\S+ with$/);
+});
+
+test("5a: a refused item reflected again writes no second row; the same memory with a valid quote is then saved", async () => {
+  const s = twoTurns();
+  const bad = { ...good, quote: "never said this" };
+  const r = gated(s, [reply([bad, bad])]);
+  expect(await r.run()).toMatchObject({ rejected: 1, unchanged: 1, saved: 0 });
+  s.db.prepare("update conversations set reflected_through = 0 where id = ?").run(CV);
+  r.next(reply([bad, good]));
+  expect(await r.run()).toMatchObject({ rejected: 0, unchanged: 1, saved: 1 });
+  expect(r.memStore.list({}).map((m) => m.state).sort()).toEqual(["active", "rejected"]);
+});
+
+test("5a: a locked database while refusing is a retryable save failure, as for a save", async () => {
+  const s = twoTurns();
+  const r = gated(s, [reply([{ ...good, about: "world" }])]);
+  s.db.exec("create trigger lock before insert on memory_saves begin select raise(abort, 'database is locked'); end");
+  expect(await r.run()).toMatchObject({ failure: "save", failed: 1, rejected: 0 });
+  expect(r.memStore.list({})).toEqual([]);
+  expect(r.conv().reflected_through).toBe(0);
 });

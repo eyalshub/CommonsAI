@@ -452,7 +452,7 @@ const DEFS: Record<string, Def> = {
   judge_ms_p95: { rows: decisionRows, reduce: (rows) => p(judged(rows), (r) => r.judge_ms, 0.95, "the judge was not asked in range") },
   save_outcome_mix: {
     rows: decisionRows,
-    reduce: (rows) => (rows.length ? { value: rows.length, groups: shares(rows, (r) => r.outcome, ["created", "updated", "unchanged", "superseded", "scheduled", "invalid", "failed"]) } : na("no save decisions in range")),
+    reduce: (rows) => (rows.length ? { value: rows.length, groups: shares(rows, (r) => r.outcome, ["created", "updated", "unchanged", "superseded", "scheduled", "rejected", "invalid", "failed"]) } : na("no save decisions in range")),
   },
   reflection_failure_rate: {
     rows: runRows,

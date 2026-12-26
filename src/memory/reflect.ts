@@ -8,7 +8,8 @@ import { complete, type Completion, type OwnCallDeps } from "../llm.ts";
 import type { TypedError } from "../record.ts";
 import { latestDecision } from "../router.ts";
 import { JSON_ONLY_NUDGE, reflectionPrompt } from "./prompts.ts";
-import { idempotencyKey, saveMemory, type SaveDecision, type SaveDeps } from "./save.ts";
+import { admission, decodeQuote } from "./admit.ts";
+import { idempotencyKey, rejectMemory, saveMemory, type SaveDecision, type SaveDeps } from "./save.ts";
 import { UNASSIGNED, type MemoryInput, type MemoryKind } from "./store.ts";
 import { namedIn } from "../tool-name.ts";
 
@@ -194,7 +195,7 @@ export function parseOutcome(text: string): Outcome | null {
 
 export type ReflectionRun = {
   id: string; conversation_id: string; at: string; from_turn: number; to_turn: number; turns: number;
-  memories_returned: number; saved: number; unchanged: number; failed: number;
+  memories_returned: number; saved: number; unchanged: number; failed: number; rejected: number;
   parse_ok: boolean; attempts: number; failure: "parse" | "save" | "call" | null;
   model: string; usage_input: number | null; usage_output: number | null; ms: number;
 };
@@ -240,7 +241,7 @@ export async function reflectConversation(deps: ReflectDeps, conversationId: str
   const run: ReflectionRun = {
     id: `ref_${randomBytes(8).toString("hex")}`, conversation_id: conversationId, at: deps.now(),
     from_turn: chunks[0]!.fromTurn, to_turn: chunks[0]!.toTurn, turns: 0,
-    memories_returned: 0, saved: 0, unchanged: 0, failed: 0, parse_ok: false, attempts: 0, failure: null,
+    memories_returned: 0, saved: 0, unchanged: 0, failed: 0, rejected: 0, parse_ok: false, attempts: 0, failure: null,
     model: deps.model, usage_input: null, usage_output: null, ms: 0,
   };
   let system = "";
@@ -324,12 +325,14 @@ export async function reflectConversation(deps: ReflectDeps, conversationId: str
     for (const m of parsed.memories) {
       const input: MemoryInput = {
         kind: m.kind, title: m.title, content: m.content, project: conv.project ?? UNASSIGNED,
-        source_conversation_id: conversationId, confidence: 55, idempotency_key: idempotencyKey(m),
+        source_conversation_id: conversationId, confidence: 55, idempotency_key: idempotencyKey(m), quote: decodeQuote(m.quote),
       };
       if (m.valid_from) input.valid_from = m.valid_from;
       try {
-        const d = await saveMemory(saveDeps, input);
+        const refused = admission(m, chunk.userText, deps.mask);
+        const d = refused ? await rejectMemory(saveDeps, input, refused) : await saveMemory(saveDeps, input);
         if (d.outcome === "unchanged") run.unchanged++;
+        else if (d.outcome === "rejected") run.rejected++;
         else run.saved++;
       } catch (e) {
         const again = retryable(e);
@@ -349,9 +352,9 @@ export async function reflectConversation(deps: ReflectDeps, conversationId: str
   db.exec("begin");
   try {
     db.prepare(
-      `insert into reflection_runs(id, conversation_id, at, from_turn, to_turn, turns, memories_returned, saved, unchanged, failed, parse_ok, attempts, failure, model, usage_input, usage_output, ms, outcome_missing)
-       values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    ).run(run.id, run.conversation_id, run.at, run.from_turn, run.to_turn, run.turns, run.memories_returned, run.saved, run.unchanged, run.failed, run.parse_ok ? 1 : 0, run.attempts, run.failure, run.model, run.usage_input, run.usage_output, run.ms,
+      `insert into reflection_runs(id, conversation_id, at, from_turn, to_turn, turns, memories_returned, saved, unchanged, failed, parse_ok, attempts, failure, model, usage_input, usage_output, ms, rejected, outcome_missing)
+       values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    ).run(run.id, run.conversation_id, run.at, run.from_turn, run.to_turn, run.turns, run.memories_returned, run.saved, run.unchanged, run.failed, run.parse_ok ? 1 : 0, run.attempts, run.failure, run.model, run.usage_input, run.usage_output, run.ms, run.rejected,
       ladder && parsedChunks ? (outcomeMissing ? 1 : 0) : null); // null: not a ladder chat, or no chunk parsed (nothing to grade)
     const outcome = db.prepare("insert into route_outcomes(id, conversation_id, decision_id, at, source, model_graded, task, label_ok, note, grader_model, reflection_run_id) values (?, ?, ?, ?, 'reflection', ?, ?, ?, ?, ?, ?)");
     for (const o of graded) outcome.run(`ro_${randomBytes(8).toString("hex")}`, conversationId, decision!.id, run.at, o.model, o.task, o.labelOk, o.note, deps.model, run.id);

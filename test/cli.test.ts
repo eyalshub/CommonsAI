@@ -439,7 +439,7 @@ const runAsync = (cwd: string, ...args: string[]) =>
     child.on("close", (status) => resolve({ status: status ?? -1, stdout, stderr }));
   });
 
-const MEMORY_REPLY = JSON.stringify({ memories: [{ kind: "fact", about: "user", quote: "deploys run on host alpha", title: "Deploy host", content: "Deploys run on host alpha" }] });
+const MEMORY_REPLY = JSON.stringify({ memories: [{ kind: "fact", about: "user", quote: "we deploy on host alpha", title: "Deploy host", content: "Deploys run on host alpha" }] });
 const QUIET = "2026-01-01T10:00:00.000Z";
 
 test("cli: reflect --now <id> saves the mocked memories, prints the run line, and the rows have source_conversation_id", async () => {
@@ -450,7 +450,7 @@ test("cli: reflect --now <id> saves the mocked memories, prints the run line, an
     seedConversation(dir, "cv_cli", new Date().toISOString()); // not quiet: --now ignores that
     const r = await runAsync(dir, "reflect", "--now", "cv_cli");
     expect(r.status).toBe(0);
-    expect(r.stdout).toBe("cv_cli  turns 1-1  returned 1  saved 1  unchanged 0  failed 0  ok\npromoted 0  from schedule 0  expired 0  failed 0\n");
+    expect(r.stdout).toBe("cv_cli  turns 1-1  returned 1  saved 1  unchanged 0  failed 0  rejected 0  ok\npromoted 0  from schedule 0  expired 0  failed 0\n");
     const db = openDb(join(dir, "commons.db"));
     expect(new MemoryStore(db, (t) => t).list({})).toEqual([expect.objectContaining({ title: "Deploy host", project: "shop", source_conversation_id: "cv_cli", confidence: 55, recorded_by: null })]);
     expect(db.prepare("select conversation_id, purpose from requests where origin = 'commons'").all()).toEqual([{ conversation_id: "cv_cli", purpose: "reflection" }]);
@@ -480,7 +480,7 @@ test("cli: reflect runs maintenance: a due parentless scheduled row is active af
     db.close();
     const r = await runAsync(dir, "reflect");
     expect(r.status).toBe(0);
-    expect(r.stdout).toBe("promoted 0  from schedule 1  expired 0  failed 0\ncv_quiet  turns 1-1  returned 0  saved 0  unchanged 0  failed 0  ok\n");
+    expect(r.stdout).toBe("promoted 0  from schedule 1  expired 0  failed 0\ncv_quiet  turns 1-1  returned 0  saved 0  unchanged 0  failed 0  rejected 0  ok\n");
     const after = openDb(join(dir, "commons.db"));
     const store = new MemoryStore(after, (t) => t);
     expect(store.get(row.id)).toBeUndefined();
@@ -546,7 +546,7 @@ test("cli: reflect on a conversation claimed by another process: --now exits 1, 
     expect(now.stderr.trim()).toBe("conversation cv_held is being reflected");
     const loop = await runAsync(dir, "reflect");
     expect(loop.status).toBe(0);
-    expect(loop.stdout).toBe("promoted 0  from schedule 0  expired 0  failed 0\ncv_free  turns 1-1  returned 0  saved 0  unchanged 0  failed 0  ok\n");
+    expect(loop.stdout).toBe("promoted 0  from schedule 0  expired 0  failed 0\ncv_free  turns 1-1  returned 0  saved 0  unchanged 0  failed 0  rejected 0  ok\n");
     const after = openDb(join(dir, "commons.db"));
     expect(after.prepare("select id, reflecting_since from conversations order by id").all()).toEqual([{ id: "cv_free", reflecting_since: null }, { id: "cv_held", reflecting_since: since }]);
     after.close();
@@ -576,7 +576,7 @@ test("cli: reflect --now when the mock returns garbage twice prints failure pars
     seedConversation(dir, "cv_bad", QUIET);
     const r = await runAsync(dir, "reflect", "--now", "cv_bad");
     expect(r.status).toBe(0);
-    expect(r.stdout.split("\n")[0]).toBe("cv_bad  turns 1-1  returned 0  saved 0  unchanged 0  failed 0  failure parse");
+    expect(r.stdout.split("\n")[0]).toBe("cv_bad  turns 1-1  returned 0  saved 0  unchanged 0  failed 0  rejected 0  failure parse");
     expect(readFileSync(join(dir, "reflection-failures", "cv_bad-1.txt"), "utf8")).toBe("I would rather not.");
   } finally {
     mock.close();
