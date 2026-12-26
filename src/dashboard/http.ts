@@ -46,8 +46,8 @@ const TYPES: Record<string, string> = {
   ".svg": "image/svg+xml", ".png": "image/png", ".ico": "image/x-icon", ".woff2": "font/woff2",
 };
 
-/** GETs answered on the main thread, not the reader. The two proposal routes read in-memory stores the reader's own thread never sees. */
-const MAIN_THREAD = new Set(["/memories/preview", "/estimate", "/app", "/chat/tools", "/spaces/proposal/:pid", "/spaces/:id/proposal/:pid"]);
+/** GETs answered on the main thread, not the reader. The two proposal routes and integrations read in-memory state the reader's own thread never sees. */
+const MAIN_THREAD = new Set(["/memories/preview", "/estimate", "/app", "/chat/tools", "/spaces/proposal/:pid", "/spaces/:id/proposal/:pid", "/integrations"]);
 
 /** A route path ("/conversations/:id") as a matcher; routes without parameters are tried first, so "memories/preview" wins over "memories/:id". */
 export function compile(routes: Route[]) {

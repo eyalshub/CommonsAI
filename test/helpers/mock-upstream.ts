@@ -178,6 +178,7 @@ export async function startCommons(
     web?: Partial<NonNullable<ToolsConfig["web"]>>; // the app chat's search_web / fetch_url: tools.web on, pointed at the test's own local servers
     scrape?: { fetch?: typeof fetch; lookup?: (host: string) => Promise<string[]>; config?: Partial<NonNullable<ToolsConfig["scrape"]>> }; // scrape family: tools.scrape on, with a fake sidecar fetch and a fake DNS lookup
     documents?: Partial<NonNullable<ToolsConfig["documents"]>>; // Documents Stage 1: tools.documents on, with its defaults overridden by these; absent = off, as a hand-built config
+    upstream?: NonNullable<ToolsConfig["mcp_upstream"]>; // tools.mcp_upstream: mounts /tools with these outside MCP servers
     mcp?: boolean; // mcp-tool-server: tools.mcp.enabled, the MCP endpoint at /tools/mcp
     cookbook?: Cookbook | Error; // chef §5.3: mounts the cookbook tools as serve does with tools.cookbook.enabled
     guardrails?: boolean; // guardrails passive: guardrails.enabled
@@ -209,7 +210,7 @@ export async function startCommons(
     routing: opts.routing ?? { fallback: true },
     ...(opts.outbound ? { outbound: { mask_secrets: true, pii_detect: true, pii_max_scan_chars: 100000, ...opts.outbound } } : {}),
     ...(opts.guardrails ? { guardrails: { enabled: true, judge_model: null, allow_free_judge: false, models: [], max_usd_per_scan: 1, max_output_tokens: 512, concurrency: 1, data_dir: dir } } : {}),
-    tools: { reach: { enabled: false, command: "agent-reach", timeout_s: 60, max_chars: 20000, concurrency: 4, ...opts.tools }, cookbook: { enabled: opts.cookbook !== undefined, db: "", max_chars: 20000 }, scrape: { enabled: opts.scrape !== undefined, url: "http://scrape.test", timeout_ms: 25000, max_concurrency: 2, ...opts.scrape?.config }, web: { enabled: opts.web !== undefined, searxng_url: "http://127.0.0.1:1", extract_url: "http://127.0.0.1:1", timeout_ms: 2000, max_chars: 12000, ...opts.web }, mcp: { enabled: opts.mcp ?? false }, ...(opts.documents ? { documents: { enabled: true, file_max_bytes: 10_000_000, files_max: 3, full_text_chars: 50_000, pdf_pages_max: 300, unpacked_max_bytes: 20_000_000, ...opts.documents } } : {}) }, measure: { tool_result_warn_chars: 30000, search_tools: ["search_web"], baselines_dir: "docs/notes/baselines", review_model: null, review_max_chars: 12000 },
+    tools: { reach: { enabled: false, command: "agent-reach", timeout_s: 60, max_chars: 20000, concurrency: 4, ...opts.tools }, cookbook: { enabled: opts.cookbook !== undefined, db: "", max_chars: 20000 }, scrape: { enabled: opts.scrape !== undefined, url: "http://scrape.test", timeout_ms: 25000, max_concurrency: 2, ...opts.scrape?.config }, web: { enabled: opts.web !== undefined, searxng_url: "http://127.0.0.1:1", extract_url: "http://127.0.0.1:1", timeout_ms: 2000, max_chars: 12000, ...opts.web }, mcp: { enabled: opts.mcp ?? false }, ...(opts.upstream ? { mcp_upstream: opts.upstream } : {}), ...(opts.documents ? { documents: { enabled: true, file_max_bytes: 10_000_000, files_max: 3, full_text_chars: 50_000, pdf_pages_max: 300, unpacked_max_bytes: 20_000_000, ...opts.documents } } : {}) }, measure: { tool_result_warn_chars: 30000, search_tools: ["search_web"], baselines_dir: "docs/notes/baselines", review_model: null, review_max_chars: 12000 },
   };
   const db = opts.db ?? openDb(":memory:");
   const trajectoriesDir = join(dir, "trajectories");
@@ -223,7 +224,7 @@ export async function startCommons(
 ${m.content}`) : null);
   const context = { db, store: memories, embedOf, limit: config.memory.inject_limit, budgetBytes: config.memory.inject_budget_bytes, timeoutMs: 300, today: () => "2026-10-21", timezone: config.timezone, log: (e: TypedError) => logs.push(e) };
   const deps: ServerDeps = { config, catalog: new Catalog(config, opts.discovered), runId: run.id, store, turns: new TurnTracker(store), context, log: (e, ids) => { logs.push(e); sink.log(e, ids); }, event: sink.event, onRequest: opts.onRequest, ...(opts.cooldowns ? { cooldowns: opts.cooldowns } : {}), ...(opts.hookWorker ? { worker: opts.hookWorker } : {}) };
-  if (config.tools.reach.enabled || opts.scrape || opts.cookbook) deps.tools = createTools({ config, event: sink.event, ...(opts.runner ? { run: opts.runner } : {}), ...(opts.cookbook ? { cookbook: opts.cookbook } : {}), ...(opts.scrape ? { scrape: { ...(opts.scrape.fetch ? { fetch: opts.scrape.fetch } : {}), ...(opts.scrape.lookup ? { lookup: opts.scrape.lookup } : {}) } } : {}) });
+  if (config.tools.reach.enabled || opts.scrape || opts.cookbook || opts.upstream?.enabled) deps.tools = createTools({ config, event: sink.event, ...(opts.runner ? { run: opts.runner } : {}), ...(opts.cookbook ? { cookbook: opts.cookbook } : {}), ...(opts.scrape ? { scrape: { ...(opts.scrape.fetch ? { fetch: opts.scrape.fetch } : {}), ...(opts.scrape.lookup ? { lookup: opts.scrape.lookup } : {}) } } : {}) });
   const server = createServer(deps);
   await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
   const port = (server.address() as AddressInfo).port;

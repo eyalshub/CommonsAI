@@ -80,7 +80,7 @@ export function createTools(deps: ToolsDeps): Tools {
       } catch (e) {
         out = { status: 502, body: { ok: false, error: (e as Error).message } };
       }
-      event({ kind: "tool", code: "tools.mcp-upstream", json: { server: tool.server, tool: tool.name, ms: Math.round(performance.now() - start), ok: out.status === 200 && (out.body as { ok: boolean }).ok, chars_kept: kept, chars_total: total, client, via } });
+      event({ kind: "tool", code: "tools.mcp-upstream", json: { server: tool.server, tool: tool.name, ms: Math.round(performance.now() - start), ok: out.status === 200 && (out.body as { ok: boolean }).ok, chars_kept: kept, chars_total: total, client, via, ...(out.status !== 200 ? { error: (out.body as { error: string }).error.slice(0, 300) } : {}) } });
       if (out.status !== 200) event({ kind: "error", code: "tools.failed", owner: "commons", retry: "unknown", message: `${tool.name}: ${(out.body as { error: string }).error}` });
       return out;
     }

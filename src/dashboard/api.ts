@@ -5,6 +5,7 @@ import { candidates } from "../benchmark.ts";
 import { previewSearch } from "../context.ts";
 import { exportAnnotations } from "../eval.ts";
 import type { DashboardDeps } from "./http.ts";
+import { integrations } from "./integrations.ts";
 import { metric, METRICS, share, splitPairs, toolsReport } from "./metrics.ts";
 import { contextDeps, embedParts, spendRefusal } from "./own.ts";
 import * as q from "./queries.ts";
@@ -306,6 +307,11 @@ export function readRoutes(deps: DashboardDeps): Route[] {
       const p = parse(z.object({ range, tz }), query);
       const w = q.rangeWindow(p.range, p.tz);
       return toolsReport(db(), { from: w.from, to: w.to, tz: w.tz }, deps.config.measure);
+    }),
+    // the Integrations page: outside MCP servers and agent profiles; main thread (it reads the mount state)
+    get("/integrations", (_, query) => {
+      const p = parse(z.object({ range, tz }), query);
+      return integrations(deps, q.rangeWindow(p.range, p.tz));
     }),
     get("/metrics", (_, query) => {
       const p = parse(
