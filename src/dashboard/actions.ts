@@ -8,7 +8,7 @@ import { CompareError, runCompare } from "../compare.ts";
 import { defaultConfigText, SETUP_KEYS, setupNeeded, writeEnvKey } from "../config.ts";
 import { COMPARE_LABELS, dryRun, recordVerdict, requestOf, runEval, type EvalDeps } from "../eval.ts";
 import { correctMemory, saveMemory, writeDecision, type SaveDeps } from "../memory/save.ts";
-import { MemoryConflictError, UNASSIGNED, type MemoryRow } from "../memory/store.ts";
+import { MEMORY_KINDS, MemoryConflictError, UNASSIGNED, type MemoryRow } from "../memory/store.ts";
 import { maintain, reflectNow } from "../memory/worker.ts";
 import { ChatStore } from "../chats.ts";
 import { asks } from "./ask.ts";
@@ -170,7 +170,7 @@ export function writeRoutes(deps: DashboardDeps): Route[] {
   /** Each spending action's input, validated as its POST validates it, and the calls it may make: the POST charges exactly these, `GET estimate` shows them. */
   const estimate = {
     add: (body: unknown) => {
-      const p = parse(z.intersection(z.object({ kind: z.enum(["fact", "preference", "procedure", "contact"]), title: z.string().min(1).max(200), content: z.string().min(1).max(1000), valid_from: date.optional() }), target), body);
+      const p = parse(z.intersection(z.object({ kind: z.enum(MEMORY_KINDS), title: z.string().min(1).max(200), content: z.string().min(1).max(1000), valid_from: date.optional() }), target), body);
       if (p.project === UNASSIGNED) throw new ApiError(400, `project: ${UNASSIGNED} is reserved for memories with no project yet`);
       return { p, parts: [...judgePart(1), ...embedPart(p.title.length + p.content.length)] };
     },
@@ -359,6 +359,7 @@ export function writeRoutes(deps: DashboardDeps): Route[] {
         if (!deps.memory.get(memoryId!)) throw new Error(`memory ${memoryId} not found`);
         return { deleted: deps.memory.remove(memoryId!, "dashboard", "dashboard") };
       })),
+    post("/memories/:id/admit", ({ id: memoryId }) => refused(() => memoryOut(deps.memory.admit(memoryId!, "dashboard")))),
     // as the CLI dispatches: a row still here is a superseded value to swap back; a missing one is a delete to undo
     post("/memories/:id/restore", ({ id: memoryId }) =>
       refused(() => (deps.memory.get(memoryId!) ? { restored: memoryOut(deps.memory.restore(memoryId!, "dashboard")) } : { undeleted: deps.memory.undelete(memoryId!, "dashboard").map(memoryOut) }))),

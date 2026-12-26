@@ -1,13 +1,88 @@
 // @ts-check
 // Inbox (§7.1, §13 step 2): what needs me? Every list from `GET inbox`, each with what fills it when empty, and the week's memory_baseline sample.
-import { html, Load, table, whenCell } from "../lib/view.js";
-import { get } from "../lib/api.js";
+import { Component } from "../vendor/preact.module.js";
+import { ErrorBox, html, Load, table, whenCell } from "../lib/view.js";
+import { get, post } from "../lib/api.js";
 import { link } from "../lib/url.js";
 import { metricText, num } from "../lib/format.js";
 import { t } from "../lib/i18n.js";
+import { actionRequest, projectText } from "./memory.js";
 
 /** A link to a conversation as a cell. @param {string | null | undefined} id */
 const conv = (id) => (id ? { text: id, href: link("conversations", id) } : "—");
+
+/** A person's verdict on a saved memory: an annotation, the latest counts. @type {[string, string][]} */
+const VERDICTS = [["good_example", "review.correct"], ["memory_wrong", "review.wrong"], ["memory_should_not_exist", "review.shouldNotExist"]];
+
+/** Files the verdict. A Correct one is closed at once: an open flag is something to act on. @param {string} id @param {string} label */
+async function verdict(id, label) {
+  const { path, body } = actionRequest("flag", id, { label });
+  const flag = await post(path, body);
+  if (label === "good_example") await post(`annotations/${encodeURIComponent(flag.id)}/resolve`, { status: "resolved" });
+}
+/** @param {string} id */
+const admit = (id) => {
+  const { path, body } = actionRequest("admit", id, {});
+  return post(path, body);
+};
+
+/**
+ * One automatic save or refusal: what was stored, the person's own words behind it, where it came from, and the buttons.
+ * @typedef {{ m: any, tz: string, reload: () => void }} ReviewProps
+ * @extends {Component<ReviewProps, { busy: boolean, error: Error | null }>}
+ */
+export class ReviewItem extends Component {
+  /** @param {ReviewProps} props */
+  constructor(props) {
+    super(props);
+    /** @type {ReviewProps} */
+    this.props = props;
+    this.state = { busy: false, error: null };
+  }
+  /** @param {() => Promise<any>} work */
+  async run(work) {
+    this.setState({ busy: true, error: null });
+    try {
+      await work();
+      this.setState({ busy: false });
+      this.props.reload();
+    } catch (err) {
+      this.setState({ busy: false, error: /** @type {Error} */ (err) });
+    }
+  }
+  render() {
+    const { m, tz } = this.props;
+    const { busy, error } = this.state;
+    const rejected = m.state === "rejected";
+    const facts = [m.kind, projectText(m.project), rejected ? m.reject_reason : m.outcome, ...(m.judge ? [t("review.judge", { judge: m.judge })] : []), whenCell(m.at, tz).text];
+    return html`<li class="review">
+      <p dir="auto"><a href=${link("memories", m.id)}>${m.title}</a>: ${m.content}</p>
+      ${m.quote ? html`<blockquote dir="auto">${m.quote}</blockquote>` : null}
+      <p class="muted">${facts.join(" · ")}${m.source_conversation_id ? html` · <a href=${link("conversations", m.source_conversation_id)}>${t("col.conversation")}</a>` : null}</p>
+      <div class="actions row">${rejected
+        ? html`<button type="button" disabled=${busy} onClick=${() => this.run(() => admit(m.id))}>${t("review.admit")}</button>`
+        : VERDICTS.map(([label, key]) => html`<button type="button" disabled=${busy} aria-pressed=${String(m.label === label)} onClick=${() => this.run(() => verdict(m.id, label))}>${t(key)}</button>`)}</div>
+      <${ErrorBox} error=${error} />
+    </li>`;
+  }
+}
+
+/** @param {number} n @param {number} of */
+const share = (n, of) => (of ? `${Math.round((100 * n) / of)}%` : "—");
+
+/** The two review lists above the other sections (Stage 2 §11). @param {any} inbox @param {string} tz @param {() => void} reload */
+export function reviewView(inbox, tz, reload) {
+  const { saves_correct: ok, saves_wrong: wrong, rejections_admitted: admitted, rejections_total: total } = inbox.review;
+  const list = (/** @type {string} */ key, /** @type {string} */ title, /** @type {any[]} */ items, /** @type {string} */ score, /** @type {string} */ none) => html`<section class="inbox" aria-labelledby=${`s-${key}`}>
+    <h2 id=${`s-${key}`}>${title} <span class="count">${`(${items.length})`}</span></h2>
+    <p class="muted">${score}</p>
+    ${items.length ? html`<ul class="reviews">${items.map((m) => html`<${ReviewItem} key=${m.id} m=${m} tz=${tz} reload=${reload} />`)}</ul>` : html`<p class="empty">${none}</p>`}
+  </section>`;
+  return [
+    list("saved", t("review.saved"), inbox.saved, t("review.savedScore", { ok, reviewed: ok + wrong, share: share(ok, ok + wrong) }), t("review.noSaved")),
+    list("rejected", t("review.rejected"), inbox.rejected, t("review.rejectedScore", { admitted, total, share: share(admitted, total) }), t("review.noRejected")),
+  ];
+}
 
 /**
  * The Inbox as titled table models, in §7.1 order, the baseline sample last.
@@ -95,5 +170,5 @@ export const sectionView = (s) => html`<section class="inbox" aria-labelledby=${
 export function Inbox({ tz }) {
   return html`<h1>${t("inbox.inbox")}</h1>
     <p class="muted">The weekly pass (§13): triage memories with no project, read the flags and the warnings, flag the memory_baseline sample. Flagging comes with the Annotations page (stage 6).</p>
-    <${Load} load=${() => get("inbox")} poll view=${(/** @type {any} */ d) => inboxSections(d, tz).map(sectionView)} />`;
+    <${Load} load=${() => get("inbox")} poll view=${(/** @type {any} */ d, /** @type {() => void} */ reload) => [...reviewView(d, tz, reload), ...inboxSections(d, tz).map(sectionView)]} />`;
 }

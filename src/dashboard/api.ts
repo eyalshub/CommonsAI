@@ -2,6 +2,7 @@ import { resolve } from "node:path";
 import { z } from "zod";
 import { BASELINE_NAME, listBaselines, readBaseline } from "../baseline.ts";
 import { candidates } from "../benchmark.ts";
+import { MEMORY_KINDS, MEMORY_STATES } from "../memory/store.ts";
 import { previewSearch } from "../context.ts";
 import { exportAnnotations } from "../eval.ts";
 import type { DashboardDeps } from "./http.ts";
@@ -183,8 +184,8 @@ export function readRoutes(deps: DashboardDeps): Route[] {
     get("/memories", (_, query) => {
       const p = parse(
         z.object({
-          project: text, global: flag, unassigned: flag, state: z.enum(["active", "scheduled", "superseded"]).optional(), kind: z.enum(["fact", "preference", "procedure", "contact"]).optional(),
-          source: z.enum(["cli", "dashboard", "correction", "reflection", "maintenance"]).optional(), q: text, cursor, limit,
+          project: text, global: flag, unassigned: flag, state: z.enum(MEMORY_STATES).optional(), kind: z.enum(MEMORY_KINDS).optional(),
+          source: z.enum(["cli", "dashboard", "correction", "reflection", "maintenance", "direct"]).optional(), q: text, cursor, limit,
           conversation: z.string().min(1).max(200).optional(), // the Commons App's "Memories from this chat"
         }),
         query,

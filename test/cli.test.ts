@@ -254,6 +254,17 @@ test("cli: memory add with the same title and a different value, no provider key
   expect(run(dir, "memory", "list").stdout.trim().split("\n")).toHaveLength(2);
 });
 
+test("cli: memory takes the seven kinds and lists rejected rows; show prints the quote and the reason", () => {
+  const dir = tmp();
+  memoryConfig(dir);
+  expect(run(dir, "memory", "add", "--kind", "constraint", "--title", "T", "--content", "C", "--project", "p").status).toBe(0);
+  const db = openDb(join(dir, "commons.db"));
+  const row = new MemoryStore(db, (t) => t).reject({ kind: "fact", title: "Water", content: "Water boils", project: "p", quote: "it boils" }, "world_fact");
+  db.close();
+  expect(run(dir, "memory", "list", "--state", "rejected").stdout).toContain(row.id);
+  expect(run(dir, "memory", "show", row.id).stdout).toMatch(/quote: it boils\nreject_reason: world_fact/);
+});
+
 test("cli: memory show prints the audit trail; delete removes; restore after a supersede swaps back", () => {
   const dir = tmp();
   memoryConfig(dir);

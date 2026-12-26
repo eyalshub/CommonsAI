@@ -2,8 +2,10 @@ import { randomBytes } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import { isSpaceProject } from "../spaces.ts";
 
-export type MemoryKind = "fact" | "preference" | "procedure" | "contact" | "identity" | "project" | "constraint";
-export type MemoryState = "active" | "scheduled" | "superseded" | "rejected";
+export const MEMORY_KINDS = ["fact", "preference", "procedure", "contact", "identity", "project", "constraint"] as const;
+export type MemoryKind = (typeof MEMORY_KINDS)[number];
+export const MEMORY_STATES = ["active", "scheduled", "superseded", "rejected"] as const;
+export type MemoryState = (typeof MEMORY_STATES)[number];
 /** Why admission refused a candidate (Stage 2 spec §6): the deterministic rules, then the judge's; the memories.reject_reason check is built from this list. */
 export const REJECT_REASONS = ["ungrounded", "wrong_subject", "too_vague", "duplicate", "world_fact", "task_state", "one_off", "other"] as const;
 export type RejectReason = (typeof REJECT_REASONS)[number];
@@ -171,11 +173,11 @@ export class MemoryStore {
     const next = { ...before, ...given, updated_at: at };
     this.db
       .prepare(
-        "update memories set kind = ?, project = ?, title = ?, content = ?, state = ?, valid_from = ?, superseded_by = ?, confidence = ?, source_conversation_id = ?, recorded_by = ?, embedding = ?, updated_at = ?, last_reviewed_at = ?, quote = ? where id = ?",
+        "update memories set kind = ?, project = ?, title = ?, content = ?, state = ?, valid_from = ?, superseded_by = ?, confidence = ?, source_conversation_id = ?, recorded_by = ?, embedding = ?, updated_at = ?, last_reviewed_at = ?, quote = ?, reject_reason = ? where id = ?",
       )
       .run(
         next.kind, next.project, next.title, next.content, next.state, next.valid_from, next.superseded_by, next.confidence,
-        next.source_conversation_id, next.recorded_by, toBlob(next.embedding), next.updated_at, next.last_reviewed_at, next.quote, id,
+        next.source_conversation_id, next.recorded_by, toBlob(next.embedding), next.updated_at, next.last_reviewed_at, next.quote, next.reject_reason, id,
       );
     const after = this.must(id);
     this.writeAudit(id, action, reason, before, after);
@@ -194,6 +196,14 @@ export class MemoryStore {
   /** Records a candidate admission refused: a rejected row (no embedding, so never searched or injected) with its reason, audited as `rejected`. Not in candidates, visible, keyword. */
   reject(input: MemoryInput, reason: RejectReason, source?: AuditSource): MemoryRow {
     return this.as(source, () => this.insertRow(input, null, "rejected", null, "rejected", reason, this.mask, reason));
+  }
+
+  /** The user takes back a refusal (Stage 2 §11): the row is a memory from now on, with no judge; one dated later waits as scheduled. It has no vector until the next maintenance pass. */
+  admit(id: string, source?: AuditSource): MemoryRow {
+    return this.as(source, () => this.tx(() => {
+      const row = this.must(id, "rejected");
+      return this.setValues(id, { state: row.valid_from > this.today() ? "scheduled" : "active", reject_reason: null }, this.now(), "admitted_by_user", row.reject_reason);
+    }));
   }
 
   get(id: string): MemoryRow | undefined {

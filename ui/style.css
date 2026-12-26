@@ -164,6 +164,11 @@ details.request > .inner { padding: 0 0.75rem 0.75rem; }
 table.list td.clip { max-width: 28rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 section.inbox { margin-bottom: 1.25rem; }
+.reviews { list-style: none; margin: 0; padding: 0; }
+.reviews .review { border-block-end: 1px solid var(--c-line); padding: 0.75rem 0; }
+.reviews p, .reviews blockquote, .reviews .actions { margin: 0.25rem 0; }
+.reviews blockquote { border-inline-start: 3px solid var(--c-line); padding-inline-start: 0.75rem; }
+.reviews button[aria-pressed="true"] { font-weight: 600; outline: 2px solid currentColor; }
 section.inbox h2 .count { color: var(--c-muted); font-weight: 400; }
 
 @media (max-width: 48rem) {

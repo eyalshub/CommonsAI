@@ -76,11 +76,12 @@ export function actionsFor(d) {
   if (!d.memory) return d.deleted && d.audit[d.audit.length - 1]?.action === "remove" ? ["undelete", "flag"] : ["flag"];
   if (d.memory.state === "active") return ["correct", "move", "delete", "flag"];
   if (d.memory.state === "superseded") return ["restore", "delete", "flag"];
+  if (d.memory.state === "rejected") return ["admit", "delete", "flag"];
   return ["delete", "flag"];
 }
 
 const LABELS = /** @type {Record<string, string>} */ ({
-  add: "Add", correct: "Correct", move: "Move", delete: "Delete", restore: "Restore this value", undelete: "Undelete", flag: "Flag",
+  add: "Add", correct: "Correct", move: "Move", delete: "Delete", restore: "Restore this value", undelete: "Undelete", admit: "Admit", flag: "Flag",
   run: "Run now", dry_run: "Dry-run", compare: "Compare", eval: "Run eval", benchmark_review: "Review candidates with a model", resolve: "Resolve",
   benchmark_add: "Add to benchmark", benchmark_remove: "Remove from benchmark",
 });
@@ -157,6 +158,8 @@ export function confirmText(action, ctx) {
       return t("confirm.restore", { id: m?.superseded_by });
     case "undelete":
       return t("confirm.undelete", { id: String(ctx.id) });
+    case "admit":
+      return t("confirm.admit", { reason: m?.reject_reason ?? "—" });
     case "flag":
       return t("confirm.flag", {
         label: input.label, kind: (ctx.kind ?? "memory").replace("_", " "), ref: input.ref_id ? t("confirm.flagRef", { id: input.ref_id }) : "",
@@ -220,6 +223,8 @@ export function actionRequest(action, id, input, kind = "memory") {
     case "restore":
     case "undelete": // the server dispatches as the CLI does: a row still here is restored, a missing one undeleted
       return { path: `${at}/restore`, body: {} };
+    case "admit":
+      return { path: `${at}/admit`, body: {} };
     case "flag":
       return { path: "annotations", body: given({ target_kind: kind, target_id: id, label: input.label, ref_id: input.ref_id, note: input.note }) };
     case "run":
@@ -246,7 +251,7 @@ export function actionRequest(action, id, input, kind = "memory") {
 const field = (name, label, attrs = {}) => html`<label>${label}<input name=${name} ...${attrs} /></label>`;
 /** @param {string} name @param {string} label @param {string[]} options */
 const choice = (name, label, options) => html`<label>${label}<select name=${name}>${options.map((o) => html`<option value=${o}>${o}</option>`)}</select></label>`;
-const KINDS = ["fact", "preference", "procedure", "contact"];
+export const KINDS = ["fact", "preference", "procedure", "contact", "identity", "project", "constraint"];
 /** One line, as reflection stores titles and content: a browser input would drop line breaks silently. @param {string} t */
 export const oneLine = (t) => t.trim().replace(/\s*[\r\n]+\s*/g, " ");
 
@@ -357,7 +362,7 @@ export class Act extends Dialog {
   /** An action that needs no input goes straight to its confirmation. */
   formless() {
     const { action, id } = this.props;
-    return ["delete", "restore", "undelete", "benchmark_remove"].includes(action) || ((action === "run" || action === "eval") && id !== null);
+    return ["delete", "restore", "undelete", "admit", "benchmark_remove"].includes(action) || ((action === "run" || action === "eval") && id !== null);
   }
 
   /** The confirmation for this input, with the estimate when the action may spend. @param {Record<string, any>} input */
@@ -449,7 +454,7 @@ export function detailView(d, tz, reload, id = d.memory?.id) {
     ${m
       ? html`<p class="prompt" dir="auto">${m.content}</p>
         ${facts([
-          [t("label.id"), m.id], [t("label.kind"), m.kind], [t("label.project"), projectText(m.project)], [t("label.state"), m.state], [t("label.validFrom"), m.valid_from], [t("label.confidence"), num(m.confidence)], [t("label.source"), m.source ?? "unknown (before M6)"],
+          [t("label.id"), m.id], [t("label.kind"), m.kind], [t("label.project"), projectText(m.project)], [t("label.state"), m.state], [t("label.validFrom"), m.valid_from], [t("label.quote"), m.quote], [t("label.rejectReason"), m.reject_reason], [t("label.source"), m.source ?? "unknown (before M6)"],
           [t("label.recordedBy"), m.recorded_by], [t("label.embedding"), m.has_embedding ? "yes" : "none (keyword search only)"], [t("label.created"), when(m.created_at, tz)], [t("label.updated"), when(m.updated_at, tz)], [t("label.lastReviewed"), when(m.last_reviewed_at, tz)],
         ])}`
       : html`<p class="warn">${actions.includes("undelete") ? "This memory is deleted. Undelete brings it back as it was, with the rows deleted with it." : "This memory is gone and cannot be undeleted: its last change was not a delete (it expired, or was promoted or restored)."}</p>`}

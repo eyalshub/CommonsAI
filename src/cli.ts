@@ -29,7 +29,7 @@ import { COMMONS_CONVERSATION, embed, type OwnCallDeps } from "./llm.ts";
 import { askReflection, type ReflectionRun } from "./memory/reflect.ts";
 import { makeJudge, saveMemory, writeDecision, type DecisionRecord, type Judge } from "./memory/save.ts";
 import { searchMemories } from "./memory/search.ts";
-import { type MemoryKind, type MemoryRow, type MemoryState, MemoryStore, UNASSIGNED } from "./memory/store.ts";
+import { MEMORY_KINDS, MEMORY_STATES, type MemoryKind, type MemoryRow, type MemoryState, MemoryStore, UNASSIGNED } from "./memory/store.ts";
 import { maintain, reflectNow, reflectQuiet, startWorker, type WorkerDeps } from "./memory/worker.ts";
 import { outboundOf, ownSecrets } from "./profiles.ts";
 import { RecordStore, type TypedError } from "./record.ts";
@@ -54,8 +54,8 @@ const tryOpenCookbook = (db: string, maxChars: number) => {
 };
 
 const USAGE = `usage: commons init | serve [--config path] [--port n] | dashboard [--config path] | cost [<conversation> | --last] [--input N --output N --cache-read N --cache-write N] | check
-       commons memory list [--project P | --global | --unassigned] [--state active|scheduled|superseded] | show <id> | search <query> [--project P]
-       commons memory add --kind fact|preference|procedure|contact --title T --content C (--project P | --global) [--from YYYY-MM-DD]
+       commons memory list [--project P | --global | --unassigned] [--state active|scheduled|superseded|rejected] | show <id> | search <query> [--project P]
+       commons memory add --kind fact|preference|procedure|contact|identity|project|constraint --title T --content C (--project P | --global) [--from YYYY-MM-DD]
        commons memory delete <id> | restore <id> | move <id> (--project P | --global)
        commons reflect [--now <conversation>]
        commons compare --models a,b[,c…] (--request <id> | --prompt-file <path>) [--max-tokens N] [--config path]
@@ -318,8 +318,8 @@ function check(): void {
   process.exit(spawnSync(process.execPath, [script, process.cwd()], { stdio: "inherit" }).status ?? 1);
 }
 
-const KINDS = ["fact", "preference", "procedure", "contact"];
-const STATES = ["active", "scheduled", "superseded"];
+const KINDS: readonly string[] = MEMORY_KINDS;
+const STATES: readonly string[] = MEMORY_STATES;
 
 const line = (r: MemoryRow) => `${r.id}  ${r.state}  ${r.kind}  ${r.project ?? "global"}  ${r.valid_from}  ${r.title}: ${r.content.length > 80 ? `${r.content.slice(0, 80)}…` : r.content}`;
 

@@ -305,6 +305,37 @@ export function badges(db: DatabaseSync, w: Window): { inbox: number; errors_7d:
   return { inbox: inboxCount(db), errors_7d: errors.n };
 }
 
+/** The labels a person gives a save from the Inbox (Stage 2 §11); the latest one counts. */
+const REVIEW_LABELS = "('good_example', 'memory_wrong', 'memory_should_not_exist')";
+const REVIEW_LABEL = (id: string) => `(select a.label from annotations a where a.target_kind = 'memory' and a.target_id = ${id} and a.label in ${REVIEW_LABELS} order by a.created_at desc, a.rowid desc limit 1)`;
+const SAVED_DECISION = "d.source in ('reflection', 'direct') and d.outcome in ('created', 'updated', 'superseded', 'scheduled') and d.memory_id is not null and d.at >= ?";
+const REVIEW_COLUMNS = "mm.id, mm.kind, mm.project, mm.title, mm.content, mm.state, mm.quote, mm.source_conversation_id";
+
+/** The last 7 days of automatic admissions and refusals to look over, each with its latest decision, and how many the person judged right or wrong. */
+function memoryReview(db: DatabaseSync, now: Date) {
+  const since = new Date(now.getTime() - 7 * 86_400_000).toISOString();
+  const count = (sql: string) => (db.prepare(sql).get(since) as { n: number }).n;
+  const labelled = (labels: string) => count(`select count(*) as n from (select distinct d.memory_id as id from save_decisions d where ${SAVED_DECISION}) s where ${REVIEW_LABEL("s.id")} in ${labels}`);
+  const refused = "from memory_audit a where a.action = 'rejected' and a.at >= ?";
+  return {
+    saved: db
+      .prepare(`select ${REVIEW_COLUMNS}, d.at, d.source, d.outcome, d.judge, ${REVIEW_LABEL("mm.id")} as label from save_decisions d join memories mm on mm.id = d.memory_id
+        where ${SAVED_DECISION} and not exists (select 1 from save_decisions newer where newer.memory_id = d.memory_id and newer.rowid > d.rowid and newer.source in ('reflection', 'direct') and newer.outcome in ('created', 'updated', 'superseded', 'scheduled'))
+        order by d.at desc, d.rowid desc limit 200`)
+      .all(since),
+    rejected: db
+      .prepare(`select ${REVIEW_COLUMNS}, mm.reject_reason, mm.updated_at as at,
+          (select d.judge from save_decisions d where d.memory_id = mm.id and d.outcome = 'rejected' order by d.at limit 1) as judge
+        from memories mm where mm.state = 'rejected' and mm.updated_at >= ? order by mm.updated_at desc, mm.id desc limit 200`)
+      .all(since),
+    review: {
+      saves_correct: labelled("('good_example')"), saves_wrong: labelled("('memory_wrong', 'memory_should_not_exist')"),
+      rejections_admitted: count(`select count(*) as n ${refused} and exists (select 1 from memory_audit b where b.memory_id = a.memory_id and b.action = 'admitted_by_user')`),
+      rejections_total: count(`select count(*) as n ${refused}`),
+    },
+  };
+}
+
 export function inbox(db: DatabaseSync, now = new Date()) {
   const week = isoWeek(now);
   return {
@@ -322,6 +353,7 @@ export function inbox(db: DatabaseSync, now = new Date()) {
         where m.ui_memory = 1 and r.at >= ? group by r.conversation_id, m.profile order by last_at desc limit 200`)
       .all(week.start),
     parked: db.prepare("select id, project, last_failure, reflected_through, last_at from conversations where last_failure = 'save' order by last_at desc").all(),
+    ...memoryReview(db, now),
     baseline_sample: baselineSample(db, now),
   };
 }
@@ -523,7 +555,7 @@ export function requestBodies(db: DatabaseSync, id: string): string | null {
 // ---- memories --------------------------------------------------------------------------------------------
 
 const MEMORY_COLUMNS = `mm.id, mm.kind, mm.project, mm.title, mm.content, mm.state, mm.valid_from, mm.superseded_by, mm.confidence, mm.source_conversation_id, mm.recorded_by,
-  mm.embedding is not null as has_embedding, mm.created_at, mm.updated_at, mm.last_reviewed_at`;
+  mm.embedding is not null as has_embedding, mm.created_at, mm.updated_at, mm.last_reviewed_at, mm.quote, mm.reject_reason`;
 /** A memory's source: the audit source of its first audit row (cli, dashboard, reflection, correction, maintenance), null before M6. */
 const MEMORY_SOURCE = "(select am.source from memory_audit a join memory_audit_meta am on am.audit_id = a.id where a.memory_id = mm.id order by a.at, a.rowid limit 1)";
 

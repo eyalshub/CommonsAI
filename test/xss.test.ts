@@ -6,7 +6,7 @@ import { table } from "../ui/lib/view.js";
 import { conversationTable } from "../ui/pages/conversations.js";
 import { Conversation, eventView, requestView, toolView } from "../ui/pages/conversation.js";
 import { view as overviewView } from "../ui/pages/overview.js";
-import { inboxSections, sectionView } from "../ui/pages/inbox.js";
+import { inboxSections, reviewView, ReviewItem, sectionView } from "../ui/pages/inbox.js";
 import { listView, Preview } from "../ui/pages/memories.js";
 import { Act, detailView } from "../ui/pages/memory.js";
 import { textOf, texts, walk } from "./helpers/vnodes.ts";
@@ -75,6 +75,17 @@ describe("XSS (Review Focus 4)", () => {
     };
     const sections = inboxSections(inbox, "UTC");
     expectTextOnly(sections.map(sectionView));
+
+    // Memory Stage 2 Task 8: what was saved and refused, with the person's own words
+    const item = { id: PAYLOADS[2], kind: "fact", project: PAYLOADS[0], title: PAYLOADS[1], content: all, quote: all, source_conversation_id: PAYLOADS[3], at: "2026-10-25T10:00:00.000Z", judge: PAYLOADS[0] };
+    const saved = { ...item, state: "active", outcome: "created", label: "good_example" }, rejected = { ...item, state: "rejected", reject_reason: "world_fact" };
+    expectTextOnly(new ReviewItem({ m: saved, tz: "UTC", reload: () => {} }).render());
+    expectTextOnly(new ReviewItem({ m: rejected, tz: "UTC", reload: () => {} }).render());
+    expect(textOf(new ReviewItem({ m: saved, tz: "UTC", reload: () => {} }).render())).toMatch(/Correct.*Wrong.*Should not exist/s);
+    expect(textOf(new ReviewItem({ m: rejected, tz: "UTC", reload: () => {} }).render())).toMatch(/world_fact.*Admit/s);
+    const lists = (saved: any[], rejected: any[], review: any) => textOf(reviewView({ saved, rejected, review }, "UTC", () => {}));
+    expect(lists([], [], { saves_correct: 9, saves_wrong: 1, rejections_admitted: 1, rejections_total: 4 })).toMatch(/9 of 10 reviewed are correct \(90%\).*1 of 4 rejections were admitted by you \(25%\)/s);
+    expect(lists([], [], { saves_correct: 0, saves_wrong: 0, rejections_admitted: 0, rejections_total: 0 })).toMatch(/Nothing was saved.*Nothing was rejected/s);
   });
 
   test("a hidden memory_baseline arm shows why, never a value", () => {

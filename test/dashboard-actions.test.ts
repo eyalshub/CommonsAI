@@ -695,3 +695,36 @@ test("POST /spaces/builder provisions space-architect once, keeps an existing on
   expect((await c.post("/spaces/builder", {})).status).toBe(409);
   expect(readFileSync(join(c.config.data_dir, "spaces", "space-architect", "space.yaml"), "utf8")).toBe("id: [");
 });
+
+test("Inbox review: 7 days of saves and refusals with quote, reason and decision; labels and admits are counted; admit makes a rejected row active and 409s on any other", async () => {
+  const c = await start();
+  const decide = (memoryId: string, outcome: string, at: string, source = "reflection", judge = "distinct") =>
+    c.db.prepare("insert into save_decisions(id, at, run_id, source, memory_id, outcome, relationship, judge) values (?, ?, 'run_x', ?, ?, ?, 'none', ?)").run(`sd_${memoryId}_${at}_${outcome}`, at, source, memoryId, outcome, judge);
+  const now = new Date().toISOString(), old = new Date(Date.now() - 8 * 86_400_000).toISOString();
+  const before = (await c.get("/inbox")).body as Obj;
+  const mem = (title: string) => c.memories.insert({ kind: "constraint", title, content: `${title} content`, project: "shop", quote: `${title} said`, source_conversation_id: "cv_review" }, null).id;
+  const [a, b, typed, past] = [mem("Kept"), mem("Bad"), mem("Typed"), mem("Past")];
+  decide(a, "created", now); decide(a, "updated", now); decide(b, "created", now, "direct"); decide(typed, "created", now, "cli"); decide(past, "created", old);
+  const no = c.memories.reject({ kind: "fact", title: "Water", content: "Water boils at 100", project: "shop", quote: "water boils" }, "world_fact", "reflection").id;
+  decide(no, "rejected", now, "reflection", "reject");
+  const box = (await c.get("/inbox")).body as Obj;
+  const ids = (xs: Obj[]) => xs.map((x) => x.id);
+  expect(ids(box.saved).filter((id: string) => !ids(before.saved).includes(id)).sort()).toEqual([a, b].sort());
+  expect(box.saved.find((x: Obj) => x.id === a)).toMatchObject({ outcome: "updated", source: "reflection", judge: "distinct", quote: "Kept said", kind: "constraint", project: "shop", source_conversation_id: "cv_review", label: null });
+  expect(box.rejected.find((x: Obj) => x.id === no)).toMatchObject({ reject_reason: "world_fact", judge: "reject", quote: "water boils" });
+  for (const [id, label] of [[a, "memory_wrong"], [a, "good_example"], [b, "memory_should_not_exist"]] as const) expect((await c.post("/annotations", { target_kind: "memory", target_id: id, label })).status).toBe(200);
+  const admitted = await c.post(`/memories/${no}/admit`);
+  expect(admitted).toMatchObject({ status: 200, body: { id: no, state: "active", reject_reason: null } });
+  expect(c.memories.audit(no).at(-1)).toMatchObject({ action: "admitted_by_user", reason: "world_fact" });
+  expect((await c.post(`/memories/${no}/admit`)).status).toBe(409);
+  expect((await c.post("/memories/mem_none/admit")).status).toBe(404);
+  const after = (await c.get("/inbox")).body as Obj;
+  expect(ids(after.rejected)).not.toContain(no);
+  expect(after.saved.find((x: Obj) => x.id === a).label).toBe("good_example"); // the latest verdict counts
+  const was = before.review as Obj;
+  expect(after.review).toEqual({ saves_correct: was.saves_correct + 1, saves_wrong: was.saves_wrong + 1, rejections_admitted: was.rejections_admitted + 1, rejections_total: was.rejections_total + 1 });
+  const listed = (await c.get("/memories?kind=constraint&state=active")).body.items as Obj[];
+  expect(listed.find((x) => x.id === a)).toMatchObject({ quote: "Kept said", confidence: 55 });
+  expect((await c.get("/memories?state=rejected")).status).toBe(200);
+  expect((await c.post("/memories", { kind: "identity", title: "Name", content: "Goes by Dana", project: "shop" })).status).toBe(200);
+});

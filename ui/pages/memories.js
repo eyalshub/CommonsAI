@@ -5,7 +5,7 @@ import { html, table, whenCell, Load, ErrorBox } from "../lib/view.js";
 import { get } from "../lib/api.js";
 import { link } from "../lib/url.js";
 import { num } from "../lib/format.js";
-import { Act, confirmText, Dialog, estimateView, onEscape, projectText, score } from "./memory.js";
+import { Act, confirmText, Dialog, estimateView, KINDS, onEscape, projectText, score } from "./memory.js";
 import { t } from "../lib/i18n.js";
 
 const PAGE = 50;
@@ -25,15 +25,15 @@ export function memoryQuery(state) {
 }
 
 /** @param {any} m */
-const stateText = (m) => (m.state === "scheduled" ? `scheduled (from ${m.valid_from})` : m.state);
+const stateText = (m) => (m.state === "scheduled" ? `scheduled (from ${m.valid_from})` : m.state === "rejected" ? `rejected (${m.reject_reason})` : m.state);
 
 /** @param {any[]} items @param {string} tz @returns {import("../lib/view.js").TableModel} */
 export const memoryTable = (items, tz) => ({
-  columns: [t("col.memory"), t("col.content"), t("col.kind"), t("col.project"), t("col.state"), t("col.confidence"), t("col.source"), t("col.updated")],
+  columns: [t("col.memory"), t("col.content"), t("col.kind"), t("col.project"), t("col.state"), t("col.source"), t("col.updated")],
   rows: items.map((m) => ({
     key: m.id,
     href: link("memories", m.id),
-    cells: [m.title, { text: m.content, cls: "clip", title: m.content }, m.kind, projectText(m.project), stateText(m), { text: num(m.confidence), cls: "num" }, m.source ?? "unknown (before M6)", whenCell(m.updated_at, tz)],
+    cells: [m.title, { text: m.content, cls: "clip", title: m.content }, m.kind, projectText(m.project), stateText(m), m.source ?? "unknown (before M6)", whenCell(m.updated_at, tz)],
   })),
   empty: t("empty.noMemoryMatchesReflection"),
 });
@@ -140,9 +140,9 @@ export function Memories({ state, tz }) {
       <label>${t("memories.textInTitleOr")}<input name="q" type="search" value=${state.q ?? ""} data-search="" /></label>
       ${select("scope", "Scope", state, [["global", "global only"], ["unassigned", "_unassigned only"]])}
       <label>${t("memories.project")}<input name="project" value=${state.project ?? ""} /></label>
-      ${select("state", "State", state, same(["active", "scheduled", "superseded"]))}
-      ${select("kind", "Kind", state, same(["fact", "preference", "procedure", "contact"]))}
-      ${select("source", "Source", state, same(["cli", "dashboard", "correction", "reflection", "maintenance"]))}
+      ${select("state", "State", state, same(["active", "scheduled", "superseded", "rejected"]))}
+      ${select("kind", "Kind", state, same(KINDS))}
+      ${select("source", "Source", state, same(["cli", "dashboard", "correction", "reflection", "direct", "maintenance"]))}
       <button type="submit">${t("common.apply")}</button> <a href=${link("memories")}>${t("common.clear")}</a>
     </form>
     <${Load} load=${() => get("memories", memoryQuery(state))} poll=${!state.cursor} view=${(/** @type {any} */ page) => listView(page, state, tz)} />

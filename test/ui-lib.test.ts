@@ -347,7 +347,7 @@ describe("memory pages", () => {
     expect(memoryQuery({})).toEqual({ limit: 50 });
   });
 
-  test("memory rows: link, global and _unassigned named, scheduled with its date, confidence, source unknown before M6, updated", () => {
+  test("memory rows: link, global and _unassigned named, scheduled with its date, no confidence, source unknown before M6, updated", () => {
     const t = memoryTable(
       [
         { id: "m1", kind: "fact", project: null, title: "Deploy", content: "rsync", state: "active", valid_from: "2026-10-01", confidence: 60, source: "cli", updated_at: "2026-10-25T10:00:00.000Z" },
@@ -355,10 +355,10 @@ describe("memory pages", () => {
       ],
       "UTC",
     );
-    expect(t.columns).toEqual(["Memory", "Content", "Kind", "Project", "State", "Confidence", "Source", "Updated"]);
+    expect(t.columns).toEqual(["Memory", "Content", "Kind", "Project", "State", "Source", "Updated"]);
     expect(t.rows[0]!.href).toBe("#/memories/m1");
-    expect(cells(t.rows[0])).toEqual(["Deploy", "rsync", "fact", "global", "active", "60", "cli", "2026-10-25 10:00"]);
-    expect(cells(t.rows[1])).toEqual(["Editor", "helix", "preference", "_unassigned (no project yet)", "scheduled (from 2099-01-01)", "55", "unknown (before M6)", "2026-10-24 10:00"]);
+    expect(cells(t.rows[0])).toEqual(["Deploy", "rsync", "fact", "global", "active", "cli", "2026-10-25 10:00"]);
+    expect(cells(t.rows[1])).toEqual(["Editor", "helix", "preference", "_unassigned (no project yet)", "scheduled (from 2099-01-01)", "unknown (before M6)", "2026-10-24 10:00"]);
     expect(memoryTable([], "UTC").empty).toMatch(/commons memory add|reflection/);
   });
 
@@ -417,6 +417,9 @@ describe("memory pages", () => {
     expect(of({ id: "m1", state: "active" })).toEqual(["correct", "move", "delete", "flag"]);
     expect(of({ id: "m1", state: "superseded" })).toEqual(["restore", "delete", "flag"]);
     expect(of({ id: "m1", state: "scheduled" })).toEqual(["delete", "flag"]);
+    expect(of({ id: "m1", state: "rejected" })).toEqual(["admit", "delete", "flag"]);
+    expect(actionRequest("admit", "m/1", {})).toEqual({ path: "memories/m%2F1/admit", body: {} });
+    expect(confirmText("admit", { memory: { reject_reason: "world_fact" } })).toContain("world_fact");
     expect(actionsFor({ memory: null, deleted: true, audit: [{ action: "insert" }, { action: "remove" }] })).toEqual(["undelete", "flag"]);
     expect(actionsFor({ memory: null, deleted: true, audit: [{ action: "remove" }, { action: "expire" }] })).toEqual(["flag"]); // expired: gone for good
   });
