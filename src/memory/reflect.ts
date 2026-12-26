@@ -3,6 +3,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { z } from "zod";
+import type { Config } from "../config.ts";
 import type { EventInput } from "../events.ts";
 import { complete, type Completion, type OwnCallDeps } from "../llm.ts";
 import type { TypedError } from "../record.ts";
@@ -220,9 +221,17 @@ export type ReflectDeps = {
   log: (line: TypedError | ReflectionRun | SaveDecision) => void;
   /** memory.withheld_tools: tool names whose results never reach the model. */
   withheldTools: string[];
+  /** config.clients: whose profiles are agents (`recordedByOf`); absent = none. */
+  clients?: Config["clients"];
   /** eventSink().event: one reflection.results_withheld per run that withheld anything. */
   event?: (e: EventInput) => void;
 };
+
+/** Stage 2 §10: the agent profile whose token opened the conversation (its first client request), else null: a chat profile, or none, is the user. */
+export function recordedByOf(db: DatabaseSync, conversationId: string, clients: Config["clients"] = {}): string | null {
+  const first = db.prepare("select m.profile from requests r left join request_meta m on m.request_id = r.id where r.conversation_id = ? and r.origin = 'client' order by r.seq limit 1").get(conversationId) as { profile: string | null } | undefined;
+  return first?.profile && Object.hasOwn(clients, first.profile) && clients[first.profile]!.mode === "agent" ? first.profile : null;
+}
 
 export const PARK_AFTER = 3;
 
@@ -237,6 +246,7 @@ export async function reflectConversation(deps: ReflectDeps, conversationId: str
   if (!conv) return null;
   const chunks = buildTranscript(db, conversationId, conv.reflected_through, undefined, deps.withheldTools, true);
   if (!chunks.length) return null;
+  const recordedBy = recordedByOf(db, conversationId, deps.clients);
   const t0 = Date.now();
   const run: ReflectionRun = {
     id: `ref_${randomBytes(8).toString("hex")}`, conversation_id: conversationId, at: deps.now(),
@@ -326,6 +336,7 @@ export async function reflectConversation(deps: ReflectDeps, conversationId: str
       const input: MemoryInput = {
         kind: m.kind, title: m.title, content: m.content, project: conv.project ?? UNASSIGNED,
         source_conversation_id: conversationId, confidence: 55, idempotency_key: idempotencyKey(m), quote: decodeQuote(m.quote),
+        ...(recordedBy ? { recorded_by: recordedBy } : {}),
       };
       if (m.valid_from) input.valid_from = m.valid_from;
       try {

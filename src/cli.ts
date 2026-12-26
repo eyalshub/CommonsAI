@@ -367,6 +367,7 @@ function workerDeps(config: Config, records: RecordStore, sink: EventSink, runId
       failuresDir: join(resolve(config.data_dir), "reflection-failures"),
       log,
       withheldTools: config.memory.withheld_tools,
+      clients: config.clients,
       event: sink.event,
     },
     save: save(COMMONS_CONVERSATION),

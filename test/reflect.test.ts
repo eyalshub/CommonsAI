@@ -913,3 +913,17 @@ test("5a: a locked database while refusing is a retryable save failure, as for a
   expect(r.memStore.list({})).toEqual([]);
   expect(r.conv().reflected_through).toBe(0);
 });
+
+test("recorded_by: the agent profile of the conversation's first request; a chat profile, an unknown one or none is null", async () => {
+  const clients = { claw: { mode: "agent" }, webui: { mode: "chat" } } as unknown as NonNullable<ReflectDeps["clients"]>;
+  for (const [profile, want] of [["claw", "claw"], ["webui", null], ["gone", null], [null, null]] as const) {
+    const s = twoTurns();
+    s.db.prepare("insert or ignore into request_meta(request_id, run_id, ok, provider_kind) select id, 'run_x', 1, 'anthropic' from requests").run();
+    s.db.prepare("update request_meta set profile = ? where request_id = (select id from requests order by seq limit 1)").run(profile);
+    s.db.prepare("update request_meta set profile = 'claw' where request_id != (select id from requests order by seq limit 1)").run(); // later requests do not decide
+    const r = gated(s, [reply([good, { ...good, title: "Other", content: "Boils at one hundred", about: "world" }])]);
+    r.deps.clients = clients;
+    await reflectConversation(r.deps, CV);
+    expect(new MemoryStore(s.db, (t) => t).list({}).map((m) => m.recorded_by), String(profile)).toEqual([want, want]);
+  }
+});
