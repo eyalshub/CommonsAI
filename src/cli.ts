@@ -329,14 +329,14 @@ function target(): string | null {
 }
 
 /** The own-call deps, an embedOf only when the embedding provider has its key, and a judge only when the judge model's provider has one. */
-function ownCalls(config: Config, store: RecordStore, sink: EventSink, conversationId = COMMONS_CONVERSATION, reflectionRunId?: string, purposePrefix?: string) {
+function ownCalls(config: Config, store: RecordStore, sink: EventSink, conversationId = COMMONS_CONVERSATION, reflectionRunId?: string, purposePrefix?: string, direct = false) {
   const catalog = new Catalog(config);
   const own: OwnCallDeps = { catalog, store, conversationId, log: sink.log, outbound: outboundOf(config), ...(reflectionRunId ? { reflectionRunId } : {}), ...(purposePrefix ? { purposePrefix } : {}) };
   const e = config.memory.embedding;
   const embedOf = e && config.providers[e.provider]?.key ? (text: string) => embed(own, { ...e, text, timeoutMs: 5000 }) : null;
   const judgeProvider = config.models.find((m) => m.name === config.memory.judge_model)?.provider;
   const silent: Judge = async () => null;
-  const judge = judgeProvider && config.providers[judgeProvider]?.key ? makeJudge(own, config.memory.judge_model, today(config)) : silent;
+  const judge = judgeProvider && config.providers[judgeProvider]?.key ? makeJudge(own, config.memory.judge_model, today(config), direct) : silent;
   return { own, embedOf, judge };
 }
 
@@ -349,8 +349,8 @@ function workerDeps(config: Config, records: RecordStore, sink: EventSink, runId
   const log = lineLog(sink);
   const store = new MemoryStore(db, (t) => records.mask(t), undefined, today(config));
   const onDecision = (d: DecisionRecord) => writeDecision(db, runId, d);
-  const save = (conversationId: string, reflectionRunId?: string) => {
-    const { embedOf, judge } = ownCalls(config, records, sink, conversationId, reflectionRunId, purposePrefix);
+  const save = (conversationId: string, reflectionRunId?: string, direct = false) => {
+    const { embedOf, judge } = ownCalls(config, records, sink, conversationId, reflectionRunId, purposePrefix, direct);
     return { embedOf, judge, today: today(config), log, onDecision };
   };
   return {
@@ -371,6 +371,7 @@ function workerDeps(config: Config, records: RecordStore, sink: EventSink, runId
       event: sink.event,
     },
     save: save(COMMONS_CONVERSATION),
+    direct: (conversationId) => ({ store, ...save(conversationId, undefined, true) }),
     quietMinutes: config.memory.quiet_minutes,
     skipProjects: config.memory.skip_projects,
     log,

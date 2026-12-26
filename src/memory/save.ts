@@ -157,7 +157,7 @@ async function save(deps: SaveDeps, input: MemoryInput): Promise<SaveDecision> {
   const asked = exact ? [] : top.filter(askable).sort((a, b) => own(b) - own(a));
   // Only reflection may be refused, and it asks with no neighbour too: what the user typed, or what was admitted before, is never refused here.
   const mayRefuse = source === "reflection";
-  const ask = !exact && (mayRefuse || asked.length > 0);
+  const ask = !exact && (mayRefuse || source === "direct" || asked.length > 0); // direct: the judge also names the kind
   let judgeMs = 0;
   let verdict: Verdict | null = null;
   if (ask) {
@@ -170,6 +170,7 @@ async function save(deps: SaveDeps, input: MemoryInput): Promise<SaveDecision> {
     });
     judgeMs = Date.now() - t0;
   }
+  if (source === "direct" && verdict?.kind) incoming.kind = verdict.kind;
   const silent = ask && verdict === null;
   // A silent judge may find a duplicate by distance; it never supersedes and never refuses. A target that is not a neighbour is no hit.
   const hit = silent ? asked.find((c) => silentVerdict(c) === "same") : asked.find((c) => c.row.id === verdict?.target);
@@ -237,11 +238,11 @@ export async function correctMemory(deps: SaveDeps, id: string, input: { title?:
   return out;
 }
 
-/** The configured judge model through `complete`; null on any throw (timeout, abort, bad response) or unreadable answer. */
-export function makeJudge(own: OwnCallDeps, judgeModel: string, today: () => string): Judge {
+/** The configured judge model (`direct`: with the direct path's prompt) through `complete`; null on any throw (timeout, abort, bad response) or unreadable answer. */
+export function makeJudge(own: OwnCallDeps, judgeModel: string, today: () => string, direct = false): Judge {
   return async (incoming, neighbours, deadline) => {
     try {
-      const prompt = judgePrompt(incoming, neighbours, today());
+      const prompt = judgePrompt(incoming, neighbours, today(), direct);
       const req = { model: judgeModel, ...prompt, maxTokens: 1024, purpose: "judge" as const, timeoutMs: JUDGE_CALL_TIMEOUT_MS, signal: deadline };
       // reasoning off, as reflection and the classifier; a model where reasoning is mandatory answers 400 to that, so ask once more as before.
       const out = await complete(own, { ...req, reasoning: "off" }).catch((e) => (e?.code === "upstream.http_400" ? complete(own, req) : Promise.reject(e)));

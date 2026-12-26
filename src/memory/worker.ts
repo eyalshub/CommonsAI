@@ -3,6 +3,7 @@ import type { EventInput } from "../events.ts";
 import { COMMONS_CONVERSATION } from "../llm.ts";
 import type { TypedError } from "../record.ts";
 import { sensorAlerts } from "../dashboard/sensors.ts";
+import { directOnce } from "./direct.ts";
 import { reflectConversation, type ReflectDeps, type ReflectionRun } from "./reflect.ts";
 import { saveMemory, type SaveDeps } from "./save.ts";
 import { MemoryStore, type MemoryInput } from "./store.ts";
@@ -91,6 +92,8 @@ export async function maintain(db: DatabaseSync, save: Omit<SaveDeps, "store">, 
 export type WorkerDeps = {
   reflect: ReflectDeps; save: Omit<SaveDeps, "store">; quietMinutes: number; log: (e: TypedError | ReflectionRun | Maintenance) => void;
   skipProjects?: string[]; // M10.5: memory.skip_projects
+  /** Stage 2 §8: the direct path's save deps bound to a conversation, with the direct judge; absent = no direct path. */
+  direct?: (conversationId: string) => SaveDeps;
   event?: (e: EventInput) => void; // maintenance results and failures (M6 Task 2)
 };
 
@@ -135,6 +138,7 @@ export function startWorker(deps: WorkerDeps, opts: { pollMs?: number; maintainM
     }
   };
   const reflectOnce = async () => {
+    await directOnce(deps); // first: a "remember that" does not wait for the quiet minutes
     const id = pickConversation(db, deps.reflect.now(), deps.quietMinutes, [], deps.skipProjects);
     if (id) await reflectClaimed(id);
   };
