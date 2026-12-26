@@ -7,6 +7,7 @@ import { nextTheme, THEMES } from "../ui/lib/theme.js";
 import { EN, getLang, setLang, t } from "../ui/lib/i18n.js";
 import { HE } from "../ui/lib/i18n-he.js";
 import { nextLang } from "../ui/lib/lang.js";
+import { agentsTable, integrationsView, serverStatus } from "../ui/pages/integrations.js";
 import { GROUPS, PAGE_ICONS, PAGE_TITLES, badgeMap, groupTabs, railModel } from "../ui/lib/nav.js";
 import { Rail } from "../ui/components/rail.js";
 import { Header } from "../ui/components/header.js";
@@ -880,11 +881,11 @@ describe("string table", () => {
 });
 
 describe("rail", () => {
-  const ALL = ["chat", "overview", "inbox", "conversations", "memories", "reflection", "cost", "routing", "models", "errors", "tools", "compare", "annotations", "settings", "spaces"];
+  const ALL = ["chat", "overview", "inbox", "conversations", "memories", "reflection", "cost", "routing", "models", "errors", "tools", "integrations", "compare", "annotations", "settings", "spaces"];
   const noop = () => {};
   const railProps = { expanded: false, open: false, themeLabel: "Theme: System", onPalette: noop, onTheme: noop, onLabels: noop };
 
-  test("the 8 groups reach each of the 15 pages once, Ask first, Spaces second and Settings last", () => {
+  test("the 8 groups reach each of the 16 pages once, Ask first, Spaces second and Settings last", () => {
     const pages = GROUPS.flatMap((g) => g.pages);
     expect(GROUPS.length).toBe(8);
     expect(GROUPS[1]!.pages).toEqual(["spaces"]);
@@ -914,7 +915,7 @@ describe("rail", () => {
   });
 
   test("groupTabs lists sibling pages only for a group with several pages", () => {
-    expect(groupTabs("routing").items.map((i) => [i.key, i.current])).toEqual([["conversations", false], ["routing", true], ["models", false], ["tools", false]]);
+    expect(groupTabs("routing").items.map((i) => [i.key, i.current])).toEqual([["conversations", false], ["routing", true], ["models", false], ["tools", false], ["integrations", false]]);
     expect(groupTabs("routing").label).toBe("Traffic & routing");
     expect(groupTabs("cost").items).toEqual([]);
     expect(groupTabs("chat").items).toEqual([]);
@@ -1827,5 +1828,27 @@ describe("documents in the composer (Stage 1, Task 4)", () => {
       expect(HE[key as keyof typeof HE], key).toBeTruthy();
     }
     expect(refusalText("nope")).toBe("doc.refused.failed");
+  });
+});
+
+describe("integrations page", () => {
+  const agent = { name: "a1", last_at: null, requests: 0, errors: 0, cost_usd: 0, unknown_cost: 0, today_usd: 0, daily_usd: null, rpm: null, as_provider: null };
+  const server = { name: "s1", host: "h:1", status: "down", error: "refused", tools: [], def_chars: 0, clients: [], calls: 0, errors: 0, last_error: null };
+  const cells = (row: { cells: unknown[] }) => row.cells.map((c) => (c !== null && typeof c === "object" ? (c as { text: string }).text : c));
+
+  test("an agent never seen says so, never 'connected'; spend shows against its cap; a same-named provider adds its counts", () => {
+    expect(cells(agentsTable([agent], "UTC").rows[0]!)[1]).toBe("never seen");
+    const seen = cells(agentsTable([{ ...agent, last_at: "2026-12-26T10:00:00.000Z", today_usd: 0.5, daily_usd: 1, rpm: 20, unknown_cost: 2, cost_usd: 1, as_provider: { requests: 3, errors: 1 } }], "UTC").rows[0]!);
+    expect(seen.slice(1)).toEqual(["last seen 2026-12-26 10:00", "0", "0", "$1.00 + 2 unknown", "$0.50 / $1.00", "20", "3 requests, 1 errors"]);
+  });
+
+  test("empty and down states: MCP off, no server, a down server with its reason", () => {
+    expect(serverStatus(server)).toBe("down: refused");
+    expect(serverStatus({ status: "unprobed" })).toBe("not checked yet");
+    const view = (d: object) => textOf(integrationsView(d, "UTC"));
+    expect(view({ enabled: false, servers: [], agents: [] })).toContain("MCP upstream is off");
+    expect(view({ enabled: false, servers: [], agents: [] })).toContain("No agent profile");
+    expect(view({ enabled: true, servers: [], agents: [] })).toContain("No outside MCP server is configured");
+    expect(view({ enabled: true, servers: [server], agents: [] })).toContain("down: refused");
   });
 });

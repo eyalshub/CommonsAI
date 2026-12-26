@@ -28,6 +28,7 @@ import { Routing } from "./pages/routing.js";
 import { Models } from "./pages/models.js";
 import { Errors } from "./pages/errors.js";
 import { Tools } from "./pages/tools.js";
+import { Integrations } from "./pages/integrations.js";
 import { Compare } from "./pages/compare.js";
 import { Annotations } from "./pages/annotations.js";
 import { Settings } from "./pages/settings.js";
@@ -48,6 +49,7 @@ export const PAGES = [
   { key: "models", title: "page.models", view: Models },
   { key: "errors", title: "page.errors", view: Errors },
   { key: "tools", title: "page.tools", view: Tools },
+  { key: "integrations", title: "page.integrations", view: Integrations },
   { key: "compare", title: "page.compare", view: Compare },
   { key: "annotations", title: "page.annotations", view: Annotations },
   { key: "settings", title: "page.settings", view: Settings },

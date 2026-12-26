@@ -515,3 +515,18 @@ describe("XSS: the Spaces page", () => {
     expectTextOnly(skillsView(space, { onNew: noop, onImport: noop, onEdit: noop, onDelete: noop, error: evil }), [evil]);
   });
 });
+
+import { integrationsView } from "../ui/pages/integrations.js";
+
+describe("XSS through the Integrations page", () => {
+  test("server names, hosts, tool names, error texts and agent names render as text only", () => {
+    const P = PAYLOADS;
+    expectTextOnly(integrationsView({
+      enabled: true,
+      agents: [{ name: all, last_at: null, requests: 1, errors: 1, cost_usd: 0, unknown_cost: 0, today_usd: 0, daily_usd: null, rpm: null, as_provider: null }],
+      servers: [
+        { name: P[0], host: P[1], status: "down", error: P[2], tools: [P[3]], def_chars: 1, clients: [all], calls: 1, errors: 1, last_error: all },
+      ],
+    }, "UTC"));
+  });
+});

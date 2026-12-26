@@ -1,5 +1,5 @@
 // @ts-check
-// The icon rail's model (Signal): 8 groups that reach the 15 pages; a group with several pages shows them as tabs. Adding a page means an entry in a group here (and in PAGES in app.js).
+// The icon rail's model (Signal): 8 groups that reach the 16 pages; a group with several pages shows them as tabs. Adding a page means an entry in a group here (and in PAGES in app.js).
 import { link } from "./url.js";
 import { t } from "./i18n.js";
 
@@ -9,7 +9,7 @@ export const GROUPS = [
   { id: "spaces", label: "group.spaces", short: "group.spaces", icon: "spaces", pages: ["spaces"] },
   { id: "overview", label: "group.overview", short: "group.overview", icon: "overview", pages: ["overview", "inbox"] },
   { id: "memory", label: "group.memory", short: "group.memory", icon: "memory", pages: ["memories", "reflection"] },
-  { id: "traffic", label: "group.traffic", short: "group.short.traffic", icon: "traffic", pages: ["conversations", "routing", "models", "tools"] },
+  { id: "traffic", label: "group.traffic", short: "group.short.traffic", icon: "traffic", pages: ["conversations", "routing", "models", "tools", "integrations"] },
   { id: "cost", label: "group.cost", short: "group.cost", icon: "cost", pages: ["cost"] },
   { id: "quality", label: "group.quality", short: "group.quality", icon: "quality", pages: ["errors", "annotations", "compare"] },
   { id: "settings", label: "group.settings", short: "group.settings", icon: "settings", pages: ["settings"] },
@@ -18,11 +18,11 @@ export const GROUPS = [
 /** Page key → its icon in ui/lib/icons.js: one distinct shape per page (a test checks they differ). @type {Record<string, string>} */
 export const PAGE_ICONS = {
   chat: "ask", spaces: "spaces", overview: "overview", inbox: "inbox", conversations: "conversations", memories: "memories", reflection: "reflection", cost: "cost",
-  routing: "routing", models: "models", errors: "errors", tools: "tools", compare: "compare", annotations: "annotations", settings: "settings",
+  routing: "routing", models: "models", errors: "errors", tools: "tools", integrations: "integrations", compare: "compare", annotations: "annotations", settings: "settings",
 };
 
 /** Page key → string-table key. @type {Record<string, string>} */
-export const PAGE_TITLES = Object.fromEntries(["chat", "spaces", "overview", "inbox", "conversations", "memories", "reflection", "cost", "routing", "models", "errors", "tools", "compare", "annotations", "settings"].map((k) => [k, `page.${k}`]));
+export const PAGE_TITLES = Object.fromEntries(["chat", "spaces", "overview", "inbox", "conversations", "memories", "reflection", "cost", "routing", "models", "errors", "tools", "integrations", "compare", "annotations", "settings"].map((k) => [k, `page.${k}`]));
 
 /** @typedef {{ count: number, tone: "accent" | "bad" | "warn", kind: "errors" | "review" | "alerts" }} Badge a number on a rail icon; `kind` names its meaning */
 

@@ -20,6 +20,7 @@ const PATHS = {
   routing: "M4 12h6l4-6h6M10 12l4 6h6M17 3l3 3-3 3M17 15l3 3-3 3",
   models: "M7 7h10v10H7zM10 3v4M14 3v4M10 17v4M14 17v4M3 10h4M3 14h4M17 10h4M17 14h4",
   tools: "M15 4a5 5 0 0 0-4.6 7L4 17.4V20h2.6l6.4-6.4A5 5 0 0 0 20 9l-3 3-3-1-1-3z",
+  integrations: "M9 3v5M15 3v5M6 8h12v3a6 6 0 0 1-12 0zM12 17v4", // a plug
   errors: "M12 4l9 16H3zM12 10v4M12 17h.01",
   annotations: "M5 21V4M5 4h12l-2 4 2 4H5",
   compare: "M8 4L3 9l5 5M3 9h13M16 20l5-5-5-5M21 15H8",
