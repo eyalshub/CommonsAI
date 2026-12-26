@@ -8,12 +8,12 @@ import { get } from "./lib/api.js";
 import { t } from "./lib/i18n.js";
 import { badgeMap, groupTabs, railModel } from "./lib/nav.js";
 import { icon } from "./lib/icons.js";
-import { applyLang, nextLang, savedLang } from "./lib/lang.js";
+import { applyLang, LANGS, savedLang } from "./lib/lang.js";
 import { Palette } from "./components/palette.js";
 import { Rail } from "./components/rail.js";
 import { Header } from "./components/header.js";
 import { SetupDialog } from "./components/setup-dialog.js";
-import { applyTheme, nextTheme, savedTheme } from "./lib/theme.js";
+import { applyTheme, savedTheme, THEMES } from "./lib/theme.js";
 import { Chat } from "./pages/chat.js";
 import { Spaces } from "./pages/spaces.js";
 import { Overview } from "./pages/overview.js";
@@ -135,13 +135,11 @@ class App extends Component {
       this.setState({ open: !this.state.open }, () => {
         if (this.state.open) /** @type {HTMLElement | null} */ (document.querySelector("#nav .rail-item"))?.focus();
       });
-    this.cycleLang = () => {
-      const lang = nextLang(this.state.lang);
+    this.pickLang = (/** @type {string} */ lang) => {
       applyLang(lang);
       this.setState({ lang });
     };
-    this.cycleTheme = () => {
-      const theme = nextTheme(this.state.theme);
+    this.pickTheme = (/** @type {string} */ theme) => {
       applyTheme(theme);
       this.setState({ theme });
     };
@@ -173,7 +171,7 @@ class App extends Component {
         <span class="brand">${t("app.brand")}</span>
       </div>
       ${open ? html`<div class="scrim" onClick=${this.toggleOpen}></div>` : null}
-      <${Rail} items=${railModel(r.page, badgeMap(this.state.badges, this.state.alerts.length))} expanded=${expanded} open=${open} themeLabel=${themeLabel} onPalette=${this.openPalette} onTheme=${this.cycleTheme} langLabel=${t("lang.button", { lang: t(this.state.lang === "he" ? "lang.he" : "lang.en") })} onLang=${this.cycleLang} onLabels=${this.toggleLabels} />
+      <${Rail} items=${railModel(r.page, badgeMap(this.state.badges, this.state.alerts.length))} expanded=${expanded} open=${open} themeLabel=${themeLabel} themes=${THEMES.map((v) => ({ value: v, label: t(THEME_KEYS[/** @type {keyof typeof THEME_KEYS} */ (v)]) }))} theme=${theme} onPalette=${this.openPalette} onTheme=${this.pickTheme} langLabel=${t("lang.button", { lang: t(this.state.lang === "he" ? "lang.he" : "lang.en") })} langs=${LANGS.map((v) => ({ value: v, label: t(v === "he" ? "lang.he" : "lang.en") }))} lang=${this.state.lang} onLang=${this.pickLang} onLabels=${this.toggleLabels} />
       <${Palette} open=${this.state.palette} onClose=${this.closePalette} models=${this.state.models} onModel=${this.onModel} />
       <${SetupDialog} open=${this.state.setup} onDone=${this.setupDone} onSkip=${this.skipSetup} onClose=${this.closeSetup} />
       <main id="main" tabindex="-1" inert=${open || undefined}>${r.page === "chat" ? null : html`<${Header} tz=${tz} now=${new Date()} onPalette=${this.openPalette} />`}${alertBanner(this.state.alerts)}${tabs.items.length ? html`<nav class="tabs group-tabs" aria-label=${t("tabs.label", { group: tabs.label })}>${tabs.items.map((i) => html`<a key=${i.key} href=${i.href} aria-current=${i.current ? "page" : undefined}>${icon(i.icon)}${i.label}</a>`)}</nav>` : null}${page ? html`<${page.view} key=${this.state.hash} id=${r.id} state=${r.state} tz=${tz} />` : html`<h1>${t("app.notFound")}</h1><p class="empty">${t("app.notFoundBody", { page: r.page })}</p>`}</main>`;

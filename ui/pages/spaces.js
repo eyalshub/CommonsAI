@@ -126,7 +126,7 @@ export const skillsView = (space, h) => {
       <label>${t("spaces.skill.name")} <input class="input" name="name" dir="ltr" required pattern="[a-z0-9][a-z0-9\\-]{0,39}" spellcheck="false" /></label>
       <button type="submit" class="btn">${t("spaces.skill.new")}</button>
     </form>
-    <p><label>${t("spaces.skill.import")} <input type="file" accept=".md,text/markdown,text/plain" onChange=${(/** @type {Event} */ e) => {
+    <p><label class="btn btn-ghost">${t("spaces.skill.import")}<input type="file" class="sr-only" accept=".md,text/markdown,text/plain" onChange=${(/** @type {Event} */ e) => {
       const input = /** @type {HTMLInputElement} */ (e.target);
       const f = input.files?.[0];
       if (f) void f.text().then(h.onImport).finally(() => (input.value = ""));
