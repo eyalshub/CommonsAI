@@ -67,7 +67,7 @@ async function setup(judge: Judge) {
 test("eval: missed_memory passes when ref_id is injected; wrong_memory_injected passes when the memory is gone; silent judge → null; compare labels null until a verdict", async () => {
   let ids: Record<string, string> = {};
   // the judge's verdict depends on which existing memory it is shown
-  const judge: Judge = async (_, existing) => (existing.id === ids.same ? "same" : existing.id === ids.distinct ? "distinct" : null);
+  const judge: Judge = async (_, [existing]) => (existing!.id === ids.same ? { label: "duplicate", target: existing!.id } : existing!.id === ids.distinct ? { label: "distinct" } : null);
   const { c, deps, turnA, mem, annotate } = await setup(judge);
   const reflected = (title: string, i: number) => c.memories.insert({ kind: "fact", title, content: `${title} content`, project: "sync-tools", source_conversation_id: turnA.conversation_id }, ring(i));
   ids = { same: reflected("Judged same", 4).id, distinct: reflected("Judged distinct", 5).id, silent: reflected("Judged silent", 6).id };

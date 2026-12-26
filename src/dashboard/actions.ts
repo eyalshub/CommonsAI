@@ -26,8 +26,7 @@ import { allowSpend, DASHBOARD_PURPOSE, estimateUsd, spendLimit, spentToday } fr
 type Obj = Record<string, any>;
 
 const WIZARD_MAX_TOKENS = 6000; // spaces/propose: the room one proposal gets
-const JUDGED = 3; // save.ts asks the judge about at most 3 candidates per save
-const JUDGE_CHARS = 4000;
+const JUDGE_CHARS = 6000; // one judge call per save (save.ts): its system text, the item, its quote and at most 3 neighbours, each cut at 600
 const JUDGE_OUT = 1024;
 const REFLECTION_OUT = 2048;
 const REFLECTION_PROMPT_CHARS = 3000;
@@ -121,7 +120,7 @@ export function writeRoutes(deps: DashboardDeps): Route[] {
   /** One reflection call per chunk the pass may ask: a chunk holds at least one turn, so `turns` bounds them, MAX_CHUNKS caps them; at least one. */
   const reflectionCalls = (turns: number): Part[] => Array.from({ length: Math.min(MAX_CHUNKS, Math.max(1, turns)) }, () => reflectionCall(TRANSCRIPT_CHARS));
   /** Saving every item a reflection may return. */
-  const saves = (): Part[] => [...judgePart(items * JUDGED), ...Array.from({ length: items }, () => embedPart(1000)).flat()];
+  const saves = (): Part[] => [...judgePart(items), ...Array.from({ length: items }, () => embedPart(1000)).flat()];
   /**
    * A recorded request's sizes, read in SQL so no body column reaches the main thread (§11.2): `bytes` the stored body's length from the
    * record header (octet_length; null without a stored body), `max_tokens` read from the body by SQLite, `blocks` every stored context block
@@ -173,7 +172,7 @@ export function writeRoutes(deps: DashboardDeps): Route[] {
     add: (body: unknown) => {
       const p = parse(z.intersection(z.object({ kind: z.enum(["fact", "preference", "procedure", "contact"]), title: z.string().min(1).max(200), content: z.string().min(1).max(1000), valid_from: date.optional() }), target), body);
       if (p.project === UNASSIGNED) throw new ApiError(400, `project: ${UNASSIGNED} is reserved for memories with no project yet`);
-      return { p, parts: [...judgePart(JUDGED), ...embedPart(p.title.length + p.content.length)] };
+      return { p, parts: [...judgePart(1), ...embedPart(p.title.length + p.content.length)] };
     },
     correct: (body: unknown) => {
       const p = parse(z.object({ content: z.string().min(1).max(1000), title: z.string().min(1).max(200).optional(), valid_from: date.optional() }), body);

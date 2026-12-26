@@ -453,7 +453,7 @@ test("cli: reflect --now <id> saves the mocked memories, prints the run line, an
     expect(r.stdout).toBe("cv_cli  turns 1-1  returned 1  saved 1  unchanged 0  failed 0  rejected 0  ok\npromoted 0  from schedule 0  expired 0  failed 0\n");
     const db = openDb(join(dir, "commons.db"));
     expect(new MemoryStore(db, (t) => t).list({})).toEqual([expect.objectContaining({ title: "Deploy host", project: "shop", source_conversation_id: "cv_cli", confidence: 55, recorded_by: null })]);
-    expect(db.prepare("select conversation_id, purpose from requests where origin = 'commons'").all()).toEqual([{ conversation_id: "cv_cli", purpose: "reflection" }]);
+    expect(db.prepare("select conversation_id, purpose from requests where origin = 'commons' order by seq").all()).toEqual([{ conversation_id: "cv_cli", purpose: "reflection" }, { conversation_id: "cv_cli", purpose: "judge" }]);
     db.close();
   } finally {
     mock.close();

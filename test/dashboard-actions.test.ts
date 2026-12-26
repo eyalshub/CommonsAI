@@ -420,9 +420,9 @@ test("GET estimate: the calls each POST charges with tokens and dollars, the tot
   const add = { kind: "fact", title: "Deploy", content: "rsync to deploy@host", project: "alpha" };
   const a = await est("add", add);
   expect(a.status).toBe(200);
-  expect(a.body.parts.map((p: Obj) => p.call)).toEqual(["judge", "judge", "judge", "embedding"]);
-  expect(a.body.parts[0]).toMatchObject({ model: "claude-haiku-4-5", input_tokens: 1334, output_tokens: 1024 });
-  expect(a.body.parts[3]).toEqual({ call: "embedding", model: "embed-x", input_tokens: 9, output_tokens: 0, usd: 0.001 });
+  expect(a.body.parts.map((p: Obj) => p.call)).toEqual(["judge", "embedding"]);
+  expect(a.body.parts[0]).toMatchObject({ model: "claude-haiku-4-5", input_tokens: 2000, output_tokens: 1024 });
+  expect(a.body.parts[1]).toEqual({ call: "embedding", model: "embed-x", input_tokens: 9, output_tokens: 0, usd: 0.001 });
   expect(a.body.total_usd).toBeCloseTo(a.body.parts.reduce((t: number, p: Obj) => t + p.usd, 0), 12);
   expect(a.body).toMatchObject({ action: "add", spent_today: 0, cap: 1, refusal: null });
   expect((await est("correct", { content: "uses helix" })).body.parts).toEqual([{ call: "embedding", model: "embed-x", input_tokens: 70, output_tokens: 0, usd: 0.001 }]); // a blank title counts 200 characters

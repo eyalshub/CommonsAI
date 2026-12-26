@@ -3,19 +3,20 @@ import type { DatabaseSync } from "node:sqlite";
 import { complete, type OwnCallDeps } from "../llm.ts";
 import type { TypedError } from "../record.ts";
 import { redactSecrets } from "../redact.ts";
-import { judgePrompt, readRelationship, type Relationship } from "./prompts.ts";
+import { oneOffQuote } from "./admit.ts";
+import { judgePrompt, readVerdict, type Relationship, type Verdict } from "./prompts.ts";
 import { cosine, type EmbedOf } from "./search.ts";
 import { normalizeText, overlap, wordSet, type AuditSource, type MemoryInput, type MemoryRow, type MemoryStore, type RejectReason } from "./store.ts";
 
 export type { Relationship } from "./prompts.ts";
-/** null = silent (timeout, parse failure, any error). */
-export type Judge = (incoming: MemoryInput, existing: MemoryRow, deadline: AbortSignal) => Promise<Relationship | null>;
+/** One call per item, with its closest visible rows (maybe none); null = silent (timeout, parse failure, any error). */
+export type Judge = (incoming: MemoryInput, neighbours: MemoryRow[], deadline: AbortSignal) => Promise<Verdict | null>;
 export type SaveDecision = {
   outcome: "created" | "updated" | "unchanged" | "superseded" | "scheduled" | "rejected";
   memoryId: string;
   /** A rejected item's reason, else how it relates to the row it was compared with. */
   relationship: Relationship | "none" | RejectReason;
-  judge: Relationship | "silent" | "not_asked";
+  judge: Relationship | "silent" | "not_asked" | "reject" | "one_off";
   judgeMs: number;
   candidates: number;
   best?: { id: string; distance: number | null; overlap: number; sameTitle: boolean };
@@ -104,10 +105,10 @@ function refuse(deps: SaveDeps, input: MemoryInput, reason: RejectReason, base: 
   const key = input.idempotency_key === undefined || conversation === undefined ? null : `rejected:${input.idempotency_key}`;
   const decision = store.tx((): SaveDecision => {
     const seen = key && (store.db.prepare("select memory_id from memory_saves where source_conversation_id = ? and idempotency_key = ?").get(conversation!, key) as { memory_id: string } | undefined);
-    if (seen) return { outcome: "unchanged", memoryId: seen.memory_id, relationship: reason, ...base };
+    if (seen) return { outcome: "unchanged", memoryId: seen.memory_id, ...base, relationship: reason };
     const row = store.reject(input, reason, deps.source);
     if (key) store.db.prepare("insert into memory_saves(source_conversation_id, idempotency_key, memory_id, outcome, at) values (?, ?, ?, 'rejected', ?)").run(conversation!, key, row.id, new Date().toISOString());
-    return { outcome: "rejected", memoryId: row.id, relationship: reason, ...base };
+    return { outcome: "rejected", memoryId: row.id, ...base, relationship: reason };
   });
   deps.log(decision);
   return decision;
@@ -151,38 +152,41 @@ async function save(deps: SaveDeps, input: MemoryInput): Promise<SaveDecision> {
   const ranked = rank(store.candidates(incoming.project), masked, vector);
   const top = ranked.slice(0, KEEP);
   const exact = top.find((c) => c.exact);
-  const asked = exact ? [] : top.filter(askable);
+  // Rows of the item's own project first: a global (or other-scope) row is never rewritten from here, so its own match must win.
+  const own = (c: Candidate) => Number(c.row.project === incoming.project);
+  const asked = exact ? [] : top.filter(askable).sort((a, b) => own(b) - own(a));
+  // Only reflection may be refused, and it asks with no neighbour too: what the user typed, or what was admitted before, is never refused here.
+  const mayRefuse = source === "reflection";
+  const ask = !exact && (mayRefuse || asked.length > 0);
   let judgeMs = 0;
-  let verdicts: (Relationship | null)[] = [];
-  if (asked.length) {
+  let verdict: Verdict | null = null;
+  if (ask) {
     const deadline = AbortSignal.timeout(deps.judgeTimeoutMs ?? JUDGE_TIMEOUT_MS);
     const t0 = Date.now();
     // The deadline is enforced here, so a judge that ignores its signal or throws synchronously is silent, never a hang.
-    const ask = (c: Candidate) =>
-      new Promise<Relationship | null>((resolve) => {
-        deadline.addEventListener("abort", () => resolve(null), { once: true });
-        Promise.resolve().then(() => deps.judge(masked, c.row, deadline)).then(resolve, () => resolve(null));
-      });
-    verdicts = await Promise.all(asked.map(ask));
+    verdict = await new Promise<Verdict | null>((resolve) => {
+      deadline.addEventListener("abort", () => resolve(null), { once: true });
+      Promise.resolve().then(() => deps.judge(masked, asked.map((c) => c.row), deadline)).then(resolve, () => resolve(null));
+    });
     judgeMs = Date.now() - t0;
   }
-  const silent = asked.length > 0 && verdicts.every((v) => v === null);
-  if (silent) verdicts = asked.map(silentVerdict);
-  // A deciding row of the incoming project wins over a foreign (global) one that ranks higher: the foreign one is never rewritten (below).
-  const decides = (i: number) => verdicts[i] === "same" || verdicts[i] === "conflict";
-  const own = asked.findIndex((c, i) => decides(i) && c.row.project === incoming.project);
-  const hitAt = own >= 0 ? own : verdicts.findIndex((_, i) => decides(i));
-  const hit = hitAt < 0 ? undefined : asked[hitAt]!;
-  const verdict = hitAt < 0 ? undefined : verdicts[hitAt]!;
+  const silent = ask && verdict === null;
+  // A silent judge may find a duplicate by distance; it never supersedes and never refuses. A target that is not a neighbour is no hit.
+  const hit = silent ? asked.find((c) => silentVerdict(c) === "same") : asked.find((c) => c.row.id === verdict?.target);
+  const relation: Relationship = !hit ? "distinct" : silent || verdict!.label === "duplicate" ? "same" : verdict!.label === "update" ? "conflict" : "distinct";
 
   const best = top[0];
   const base = {
-    relationship: exact ? "same" : verdict ?? (asked.length ? "distinct" : "none"),
-    judge: exact || !asked.length ? "not_asked" : silent ? "silent" : verdict ?? "distinct",
+    relationship: exact ? "same" : asked.length ? relation : "none",
+    judge: !ask ? "not_asked" : silent ? "silent" : relation,
     judgeMs,
     candidates: ranked.length,
     ...(best ? { best: { id: best.row.id, distance: best.distance, overlap: best.overlap, sameTitle: best.sameTitle } } : {}),
   } satisfies Partial<SaveDecision>;
+  if (mayRefuse && verdict?.label === "reject") return refuse(deps, incoming, verdict.reason ?? "other", { ...base, judge: "reject" });
+  if (mayRefuse && verdict?.label === "one_off") return refuse(deps, incoming, "one_off", { ...base, judge: "one_off" });
+  // The one-off guard (§7) runs before the scope check below: against a global rule the exception would otherwise be stored as a row of its own.
+  if (mayRefuse && relation === "conflict" && (hit!.row.kind === "preference" || hit!.row.kind === "constraint") && oneOffQuote(incoming.quote ?? "")) return refuse(deps, incoming, "one_off", base);
   const done = (outcome: SaveDecision["outcome"], memoryId: string) => {
     const decision: SaveDecision = { outcome, memoryId, ...base };
     // `or ignore`: another process may have saved the same pair while this one waited on the judge.
@@ -197,8 +201,8 @@ async function save(deps: SaveDeps, input: MemoryInput): Promise<SaveDecision> {
     // A global row (or any row of another scope) is never rewritten by a save from a project: spec §10.1, only a move can change it.
     const foreign = hit !== undefined && hit.row.project !== incoming.project;
     // A global (or other-scope) row is not touched at all, not even its confidence: spec §10.1, only a move changes it.
-    if (hit && verdict === "same" && foreign) return done("unchanged", hit.row.id);
-    if (hit && verdict === "same") {
+    if (hit && relation === "same" && foreign) return done("unchanged", hit.row.id);
+    if (hit && relation === "same") {
       const have = wordSet(hit.row.content);
       const want = wordSet(masked.content);
       const added = [...want].filter((w) => !have.has(w)).length;
@@ -207,7 +211,7 @@ async function save(deps: SaveDeps, input: MemoryInput): Promise<SaveDecision> {
       store.merge(hit.row.id, { ...(changed ? { title: incoming.title, content: incoming.content, embedding: vector, quote: incoming.quote ?? null } : {}), confidenceDelta: 5, material: changed }, "same", source);
       return done(changed ? "updated" : "unchanged", hit.row.id);
     }
-    if (hit && verdict === "conflict" && !foreign) {
+    if (hit && relation === "conflict" && !foreign) {
       if (incoming.valid_from! <= today) return done("superseded", store.supersede(hit.row.id, incoming, vector, "conflict", source).live.id);
       return done("scheduled", store.schedule(hit.row.id, incoming, vector, "conflict", source).id);
     }
@@ -235,13 +239,13 @@ export async function correctMemory(deps: SaveDeps, id: string, input: { title?:
 
 /** The configured judge model through `complete`; null on any throw (timeout, abort, bad response) or unreadable answer. */
 export function makeJudge(own: OwnCallDeps, judgeModel: string, today: () => string): Judge {
-  return async (incoming, existing, deadline) => {
+  return async (incoming, neighbours, deadline) => {
     try {
-      const prompt = judgePrompt(incoming, existing, today());
+      const prompt = judgePrompt(incoming, neighbours, today());
       const req = { model: judgeModel, ...prompt, maxTokens: 1024, purpose: "judge" as const, timeoutMs: JUDGE_CALL_TIMEOUT_MS, signal: deadline };
       // reasoning off, as reflection and the classifier; a model where reasoning is mandatory answers 400 to that, so ask once more as before.
       const out = await complete(own, { ...req, reasoning: "off" }).catch((e) => (e?.code === "upstream.http_400" ? complete(own, req) : Promise.reject(e)));
-      return readRelationship(out.text);
+      return readVerdict(out.text);
     } catch {
       return null;
     }

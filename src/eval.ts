@@ -169,7 +169,7 @@ function memoryRow(db: DatabaseSync, id: string): MemoryRow | null {
   return removed ? (JSON.parse(removed.before_json) as MemoryRow) : null;
 }
 
-/** memory_wrong / memory_should_not_exist: a dry run over the run's turns; passes when the judge calls no returned item `same` as the flagged memory. */
+/** memory_wrong / memory_should_not_exist: a dry run over the run's turns; passes when no returned item survives the hard rules and is judged a `duplicate` of the flagged memory. */
 async function reflection(deps: EvalDeps, a: Annotation, base: Detail): Promise<Outcome> {
   const memoryId = a.target_kind === "memory" ? a.target_id : a.ref_id;
   if (!memoryId) return na(a.label, `${a.label} flags a memory: target it, or name it in ref_id`);
@@ -185,9 +185,9 @@ async function reflection(deps: EvalDeps, a: Annotation, base: Detail): Promise<
   const judge = deps.reflect.saveDeps(run.conversation_id, "").judge;
   const verdicts: string[] = [];
   const kept = dry.items.filter((i) => !i.rejected); // a refused item would not be saved
-  for (const item of kept) verdicts.push((await judge({ ...item, project: flagged.project }, flagged, AbortSignal.timeout(JUDGE_MS))) ?? "silent");
+  for (const item of kept) verdicts.push((await judge({ ...item, project: flagged.project }, [flagged], AbortSignal.timeout(JUDGE_MS)))?.label ?? "silent");
   const out = { ...detail, items: dry.items.length, rejected: dry.items.length - kept.length, verdicts };
-  if (verdicts.includes("same")) return { passed: 0, detail: out };
+  if (verdicts.includes("duplicate")) return { passed: 0, detail: out };
   if (verdicts.includes("silent")) return { passed: null, detail: { ...out, reason: "the judge was silent" } }; // never a pass
   return { passed: 1, detail: out };
 }
