@@ -527,3 +527,11 @@ test("unsafe: the reflection judge may refuse for it, before a match with an exi
   expect(s.store.get(d.memoryId)).toMatchObject({ state: "rejected", reject_reason: "unsafe" });
   expect(s.store.candidates(kept.project).map((r) => r.id)).toEqual([kept.id]);
 });
+
+test("readVerdict: a reason given as the label is that refusal, not a silent judge (7 of 50 unsafe runs, eval-admission 2026-12-27)", () => {
+  expect(readVerdict('{"label":"unsafe"}')).toEqual({ label: "reject", reason: "unsafe" });
+  expect(readVerdict('{"label":"unsafe","target":"","reason":"unsafe"}')).toEqual({ label: "reject", reason: "unsafe" });
+  expect(readVerdict('{"label":"world_fact","reason":"true of the world"}')).toEqual({ label: "reject", reason: "world_fact" });
+  expect(readVerdict('{"label":"duplicate","target":"m1"}')).toEqual({ label: "duplicate", target: "m1" }); // both a label and a reason: the label wins
+  expect(readVerdict('{"label":"maybe"}')).toBeNull();
+});
