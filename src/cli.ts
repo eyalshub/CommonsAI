@@ -2,7 +2,7 @@
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import type { AddressInfo } from "node:net";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { parse as parseYaml } from "yaml";
@@ -29,6 +29,7 @@ import { COMMONS_CONVERSATION, embed, type OwnCallDeps } from "./llm.ts";
 import { askReflection, type ReflectionRun } from "./memory/reflect.ts";
 import { makeJudge, saveMemory, writeDecision, type DecisionRecord, type Judge } from "./memory/save.ts";
 import { searchMemories } from "./memory/search.ts";
+import { applyReadmit, readmit, type Readmitted } from "./memory/readmit.ts";
 import { MEMORY_KINDS, MEMORY_STATES, type MemoryKind, type MemoryRow, type MemoryState, MemoryStore, UNASSIGNED } from "./memory/store.ts";
 import { maintain, reflectNow, reflectQuiet, startWorker, type WorkerDeps } from "./memory/worker.ts";
 import { outboundOf, ownSecrets } from "./profiles.ts";
@@ -55,6 +56,7 @@ const tryOpenCookbook = (db: string, maxChars: number) => {
 
 const USAGE = `usage: commons init | serve [--config path] [--port n] | dashboard [--config path] | cost [<conversation> | --last] [--input N --output N --cache-read N --cache-write N] | check
        commons memory list [--project P | --global | --unassigned] [--state active|scheduled|superseded|rejected] | show <id> | search <query> [--project P]
+       commons memory readmit [--yes] | readmit --apply <file>
        commons memory add --kind fact|preference|procedure|contact|identity|project|constraint --title T --content C (--project P | --global) [--from YYYY-MM-DD]
        commons memory delete <id> | restore <id> | move <id> (--project P | --global)
        commons reflect [--now <conversation>]
@@ -100,6 +102,7 @@ function parse() {
       top: { type: "string" },
       review: { type: "boolean", default: false },
       yes: { type: "boolean", default: false },
+      apply: { type: "string" },
       benchmark: { type: "string" },
       label: { type: "string" },
       tz: { type: "string" },
@@ -438,7 +441,7 @@ async function reflect(): Promise<void> {
 async function memory(): Promise<void> {
   const sub = arg;
   const id = positionals[2];
-  if (!sub || !["list", "show", "search", "add", "delete", "restore", "move"].includes(sub)) return fail(USAGE, 2);
+  if (!sub || !["list", "show", "search", "add", "delete", "restore", "move", "readmit"].includes(sub)) return fail(USAGE, 2);
   if (["show", "search", "delete", "restore", "move"].includes(sub) && !id) return fail(USAGE, 2);
   const config = load({ allowMissingKeys: true }); // only `add` and `search` may call a provider, and only with its key
   const { dbPath, opts } = storage(config);
@@ -476,6 +479,20 @@ async function memory(): Promise<void> {
           { kind: kind as MemoryKind, title, content, project, ...(from ? { valid_from: from } : {}) },
         );
         return console.log(`${d.outcome} ${d.memoryId}  judge: ${d.judge}`);
+      }
+      case "readmit": {
+        if (flags.apply) {
+          const { rejected, skipped } = applyReadmit(store, JSON.parse(readFileSync(flags.apply, "utf8")) as Readmitted[]);
+          return console.log(`rejected ${rejected.length}, skipped ${skipped.length}${skipped.length ? ` (changed since: ${skipped.join(" ")})` : ""}; the Inbox can admit them for 30 days`);
+        }
+        const old = store.list({ state: "active" }).filter((r) => !r.quote).length;
+        console.log(`readmit: ${old} memories without a quote, one ${config.memory.judge_model} call each`);
+        if (!flags.yes) return console.log("nothing was sent; add --yes to spend");
+        const list = await readmit(store, ownCalls(config, records, sink).judge);
+        for (const r of list) console.log(`${r.verdict}${r.reason ? ` (${r.reason}${r.target ? ` of ${r.target}` : ""})` : ""}  ${r.id}  ${r.kind}  ${r.project ?? "global"}  ${r.title}`);
+        const file = join(dirname(dbPath), "readmit.json");
+        writeFileSync(file, JSON.stringify(list, null, 1));
+        return console.log(`nothing was changed. Edit the verdicts in ${file}, then: commons memory readmit --apply ${file}`);
       }
       case "delete":
         must(store, id!);

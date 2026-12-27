@@ -198,6 +198,14 @@ export class MemoryStore {
     return this.as(source, () => this.insertRow(input, null, "rejected", null, "rejected", reason, this.mask, reason));
   }
 
+  /** An active memory the user agreed to take out (readmit): `rejected` with its reason, so the Inbox can admit it again for 30 days. */
+  withdraw(id: string, reason: RejectReason, source?: AuditSource): MemoryRow {
+    return this.as(source, () => this.tx(() => {
+      this.must(id, "active");
+      return this.setValues(id, { state: "rejected", reject_reason: reason }, this.now(), "rejected", reason);
+    }));
+  }
+
   /** The user takes back a refusal (Stage 2 §11): the row is a memory from now on, with no judge; one dated later waits as scheduled. It has no vector until the next maintenance pass. */
   admit(id: string, source?: AuditSource): MemoryRow {
     return this.as(source, () => this.tx(() => {

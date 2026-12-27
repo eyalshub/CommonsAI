@@ -52,7 +52,7 @@ const JUDGE_TIMEOUT_MS = 5000;
 const SAME_TITLE_LIMIT = 20;
 const NEAREST = 8;
 const RECENT = 200;
-const KEEP = 3;
+export const KEEP = 3;
 const ASK_OVERLAP = 0.2;
 const ASK_DISTANCE = 0.45;
 const SILENT_DISTANCE = 0.12;
@@ -66,7 +66,7 @@ const textOf = (r: { title: string; content: string }) => `${r.title}\n${r.conte
 const byDistance = (a: Candidate, b: Candidate) => (a.distance ?? Infinity) < (b.distance ?? Infinity) ? -1 : (a.distance ?? Infinity) > (b.distance ?? Infinity) ? 1 : 0;
 
 /** Spec §10.3 step 2: same-title rows plus the nearest (or most recent) ones, ranked exact → same title → distance → overlap. */
-function rank(rows: MemoryRow[], masked: MemoryInput, vector: Float32Array | null): Candidate[] {
+export function rank(rows: MemoryRow[], masked: Pick<MemoryInput, "title" | "content">, vector: Float32Array | null): Candidate[] {
   const text = textOf(masked);
   const nTitle = normalizeText(masked.title);
   const nText = normalizeText(text);

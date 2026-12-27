@@ -1,0 +1,51 @@
+import { DatabaseSync } from "node:sqlite";
+import { expect, test } from "vitest";
+import { openDb } from "../src/db.ts";
+import { applyReadmit, readmit } from "../src/memory/readmit.ts";
+import { MemoryStore, type MemoryInput } from "../src/memory/store.ts";
+import type { Judge } from "../src/memory/save.ts";
+
+/** Each write one second after the last: readmit goes oldest first. */
+const setup = () => {
+  let n = 0;
+  return new MemoryStore(openDb(":memory:") as DatabaseSync, (t) => t, () => new Date(Date.UTC(2026, 11, 1) + 1000 * n++).toISOString());
+};
+const put = (s: MemoryStore, content: string, extra: Partial<MemoryInput> = {}) => s.insert({ kind: "fact", title: content.split(" ")[0]!, content, project: "p1", ...extra }, null);
+const byContent = (word: string): Judge => async (m) => (m.content.includes(word) ? { label: "reject", reason: "world_fact" } : { label: "distinct" });
+
+test("readmit: the dry run lists every active row without a quote and changes nothing; apply takes out exactly the listed rejects, and admit brings one back", async () => {
+  const s = setup();
+  const rows = ["Water boils at 100", "Lives in Haifa", "Iron is a metal, boils late", "Has a dog"].map((c) => put(s, c));
+  put(s, "Quoted boils row", { quote: "it boils" });
+  const list = await readmit(s, byContent("boils"));
+  expect(list.map((r) => [r.id, r.verdict, r.reason])).toEqual([[rows[0]!.id, "reject", "world_fact"], [rows[1]!.id, "keep", null], [rows[2]!.id, "reject", "world_fact"], [rows[3]!.id, "keep", null]]);
+  expect(s.list({ state: "active" })).toHaveLength(5);
+  expect(applyReadmit(s, list)).toEqual({ rejected: [rows[0]!.id, rows[2]!.id], skipped: [] });
+  expect(s.get(rows[0]!.id)).toMatchObject({ state: "rejected", reject_reason: "world_fact" });
+  expect(s.audit(rows[0]!.id).at(-1)).toMatchObject({ action: "rejected", reason: "world_fact" });
+  expect(s.admit(rows[0]!.id)).toMatchObject({ state: "active", reject_reason: null });
+});
+
+test("readmit: of two duplicates one stays; a silent judge keeps; a row sees only its own project and global", async () => {
+  const s = setup();
+  const [a, b] = [put(s, "Lives in Haifa"), put(s, "Lives in Haifa, Israel")];
+  const list = await readmit(s, async (_, near) => (near[0] ? { label: "duplicate", target: near[0].id } : { label: "distinct" }));
+  expect(list.map((r) => [r.verdict, r.reason, r.target])).toEqual([["reject", "duplicate", b.id], ["keep", null, null]]);
+  expect(list[0]!.id).toBe(a.id);
+  expect((await readmit(s, async () => null)).map((r) => r.verdict)).toEqual(["silent", "silent"]);
+  const other = put(s, "Space row here", { project: "space:x" });
+  const seen: Record<string, string[]> = {};
+  await readmit(s, async (m, near) => ((seen[m.content] = near.map((n) => n.id)), null));
+  expect(seen["Space row here"]).toEqual([]);
+  expect(seen["Lives in Haifa"]).toEqual([b.id]);
+  expect(other.state).toBe("active");
+});
+
+test("applyReadmit: a row edited, removed or already out since the dry run is skipped", async () => {
+  const s = setup();
+  const [a, b] = [put(s, "Water boils at 100"), put(s, "Milk boils over")];
+  const list = await readmit(s, byContent("boils"));
+  s.remove(a.id, "test");
+  expect(applyReadmit(s, [...list.slice(0, 1), { ...list[1]!, content: "another text" }])).toEqual({ rejected: [], skipped: [a.id, b.id] });
+  expect(s.get(b.id)!.state).toBe("active");
+});
