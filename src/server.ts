@@ -33,7 +33,7 @@ import type { EventInput } from "./events.ts";
 import { Cooldowns, pickFallbacks, type Attempt } from "./fallback.ts";
 import { trimOldToolResults, type ToolTrim } from "./tool-trim.ts";
 import { forward, MAX_HOPS, type Captured, type Sink } from "./forward.ts";
-import type { SecretKind } from "./redact.ts";
+import type { SecretKind } from "./safety/redact.ts";
 import { sensePassive } from "./guardrails/passive.ts";
 import {
   conversationIdOf,

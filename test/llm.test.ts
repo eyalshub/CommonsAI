@@ -380,7 +380,7 @@ test("classifier: an answer cut at the token cap logs route.classifier_truncated
 
 // --- Outbound hardening Stage A -----------------------------------------------------
 
-import { maskOutbound } from "../src/redact.ts";
+import { maskOutbound } from "../src/safety/redact.ts";
 import { CLASSIFIER_SYSTEM, LADDER_SYSTEM } from "../src/classify.ts";
 import { JUDGE_SYSTEM } from "../src/judge.ts";
 

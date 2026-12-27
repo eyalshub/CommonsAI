@@ -1,5 +1,5 @@
 import { test, expect } from "vitest";
-import { redactCount, redactSecrets, maskToken } from "../src/redact.ts";
+import { redactCount, redactSecrets, maskToken } from "../src/safety/redact.ts";
 
 // 24 characters: long enough for the first-6 + last-4 mask. Not a real secret.
 const K = "abcdefghijklmnopqrstuvwx";
@@ -228,7 +228,7 @@ test("the new rules stay linear on long hostile text", () => {
   }
 });
 // maskOutbound: Commons's own calls. A client's body: test/secret-markers.test.ts.
-import { maskOutbound } from "../src/redact.ts";
+import { maskOutbound } from "../src/safety/redact.ts";
 
 const SK = "sk-ant-abcdefghijklmnopqrstu"; // 28 characters: masked as sk-ant…rstu
 const MASKED = "sk-ant…rstu";

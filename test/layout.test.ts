@@ -8,7 +8,6 @@ const ORDER = ["core", "translate", "safety", "store", "models", "guardrails", "
 /** Files that do not sit in a folder named after their part. */
 const LOOSE: Record<string, string> = {
   core: "config time tool-name tool-trim errors route-prompts", // route-prompts: config checks its version names, and it imports nothing
-  safety: "redact secret-markers pii",
   store: "db record turns shape runs events backup",
   models: "catalog discovery cost llm keepwarm dashboard/spend",
   routing: "router smart-route route-rules classify jev",

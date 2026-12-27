@@ -2,7 +2,7 @@ import { createHash, randomBytes } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import { complete, type OwnCallDeps } from "../llm.ts";
 import type { TypedError } from "../record.ts";
-import { redactSecrets } from "../redact.ts";
+import { redactSecrets } from "../safety/redact.ts";
 import { oneOffQuote } from "./admit.ts";
 import { judgePrompt, readVerdict, type Relationship, type Verdict } from "./prompts.ts";
 import { cosine, type EmbedOf } from "./search.ts";

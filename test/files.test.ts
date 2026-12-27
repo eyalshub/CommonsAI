@@ -5,7 +5,7 @@ import { ApiError } from "../src/core/http.ts";
 import { checkDocs, filesBodyLimit, uploadFile, type FilesDeps } from "../src/dashboard/files.ts";
 import { ChatStore } from "../src/chats.ts";
 import { openDb } from "../src/db.ts";
-import { redactCount } from "../src/redact.ts";
+import { redactCount } from "../src/safety/redact.ts";
 import type { Config } from "../src/config.ts";
 import { makeDocx } from "./helpers/zip.ts";
 

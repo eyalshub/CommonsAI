@@ -1,5 +1,5 @@
 import { test, expect } from "vitest";
-import { newContent, scanOwn, scanPii, scanRequest, validIlId } from "../src/pii.ts";
+import { newContent, scanOwn, scanPii, scanRequest, validIlId } from "../src/safety/pii.ts";
 
 // Sample and well-known test numbers only, never a real one.
 const ID = "123456782"; // passes the Israeli check digit

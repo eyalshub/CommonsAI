@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import { admission, decodeQuote, hardRules, ONE_OFF_MARKERS, oneOffQuote, quoteFound } from "../src/memory/admit.ts";
-import { redactSecrets } from "../src/redact.ts";
+import { redactSecrets } from "../src/safety/redact.ts";
 
 const mask = (t: string) => redactSecrets(t);
 const KEY = "TOKEN=abcdefghijklmnopqrstuvwxyz0123456789";

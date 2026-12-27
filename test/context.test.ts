@@ -15,7 +15,7 @@ import type { TypedError } from "../src/record.ts";
 import type { EmbedOf, MemoryHit } from "../src/memory/search.ts";
 import { MemoryStore, UNASSIGNED, type MemoryInput } from "../src/memory/store.ts";
 import { deltaOf, latestUserMessage, type Delta } from "../src/turns.ts";
-import { redactSecrets } from "../src/redact.ts";
+import { redactSecrets } from "../src/safety/redact.ts";
 
 type Obj = Record<string, any>;
 

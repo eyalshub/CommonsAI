@@ -1,5 +1,5 @@
 import type { DatabaseSync } from "node:sqlite";
-import type { SecretKind } from "../redact.ts";
+import type { SecretKind } from "../safety/redact.ts";
 import { addDays, dayStart } from "./spend.ts";
 
 /** Memory Stage 1 §5: the memory pipeline's five counters for one local day. */

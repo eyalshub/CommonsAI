@@ -15,7 +15,7 @@ import {
   jevState,
   type JevAnswer,
 } from "./jev.ts";
-import { maskOutbound } from "./redact.ts";
+import { maskOutbound } from "./safety/redact.ts";
 import { jevVersionOfHash } from "./route-prompts.ts";
 import type { OwnCallDeps } from "./llm.ts";
 import type { SwitchReason, TypedError } from "./record.ts";

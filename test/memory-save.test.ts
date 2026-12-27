@@ -9,7 +9,7 @@ import type { Verdict } from "../src/memory/prompts.ts";
 import { askReflection } from "../src/memory/reflect.ts";
 import { searchMemories } from "../src/memory/search.ts";
 import { MemoryConflictError, MemoryStore, type MemoryInput, type MemoryRow } from "../src/memory/store.ts";
-import { redactSecrets } from "../src/redact.ts";
+import { redactSecrets } from "../src/safety/redact.ts";
 
 vi.mock("../src/llm.ts", () => ({ complete: vi.fn() }));
 

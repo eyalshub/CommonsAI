@@ -1,7 +1,7 @@
 import { test, expect } from "vitest";
 import { openDb } from "../src/db.ts";
 import { EVENT_CAP_PER_HOUR, eventSink } from "../src/events.ts";
-import { redactSecrets } from "../src/redact.ts";
+import { redactSecrets } from "../src/safety/redact.ts";
 import { LEGACY_RUN } from "../src/runs.ts";
 
 type Obj = Record<string, any>;

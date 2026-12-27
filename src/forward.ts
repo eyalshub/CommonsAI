@@ -1,8 +1,8 @@
 import type { Format, Resolved } from "./catalog.ts";
 import { reasonOf, type Attempt } from "./fallback.ts";
-import { scanRequest, type Scan } from "./pii.ts";
-import { redactCount, type SecretKind } from "./redact.ts";
-import { hideSecrets, MarkerChanged, revealAnswer } from "./secret-markers.ts";
+import { scanRequest, type Scan } from "./safety/pii.ts";
+import { redactCount, type SecretKind } from "./safety/redact.ts";
+import { hideSecrets, MarkerChanged, revealAnswer } from "./safety/secret-markers.ts";
 import type { TypedError, Usage } from "./record.ts";
 import { sseEvents } from "./sse.ts";
 import { toAnthropicError, toAnthropicMessage } from "./translate/anthropic.ts";

@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
 import { openDb } from "../src/db.ts";
 import { MemoryConflictError, MemoryStore, normalizeText, overlap, UNASSIGNED, wordSet, type MemoryInput } from "../src/memory/store.ts";
-import { redactSecrets } from "../src/redact.ts";
+import { redactSecrets } from "../src/safety/redact.ts";
 
 let clock = "2026-10-20T10:00:00.000Z";
 const fresh = () => new MemoryStore(openDb(":memory:"), (t) => redactSecrets(t), () => clock);

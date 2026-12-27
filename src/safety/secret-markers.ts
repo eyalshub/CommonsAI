@@ -1,5 +1,5 @@
 import { createHmac, randomBytes } from "node:crypto";
-import type { Format } from "./catalog.ts";
+import type { Format } from "../catalog.ts";
 import { maskWith, type SecretKind } from "./redact.ts";
 
 type Obj = Record<string, any>;

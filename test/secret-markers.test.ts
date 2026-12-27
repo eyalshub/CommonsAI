@@ -1,5 +1,5 @@
 import { test, expect } from "vitest";
-import { hideSecrets, Revealer, MarkerChanged } from "../src/secret-markers.ts";
+import { hideSecrets, Revealer, MarkerChanged } from "../src/safety/secret-markers.ts";
 
 // Layer 2: a provider sees SECRET_<12 hex>, the client gets the value back. Values are fake.
 const K = "Zx9Kq2Lm7Pw4Rt8Yv3Nb6Hc1Jd5Gf0Se";

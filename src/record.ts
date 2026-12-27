@@ -5,7 +5,7 @@ import type { DatabaseSync } from "node:sqlite";
 import type { ContextResult } from "./context.ts";
 import type { PricedRow } from "./cost.ts";
 import type { Identity } from "./identity.ts";
-import { redactCount } from "./redact.ts";
+import { redactCount } from "./safety/redact.ts";
 import type { RequestShape } from "./shape.ts";
 import { LEGACY_RUN } from "./runs.ts";
 
