@@ -1,15 +1,15 @@
 // M10.6 §6.2: benchmark candidates. A free, ranked list of conversations with measurable trouble, to help the user choose cases by hand.
 // It never marks a case and never reads a body: ids and numbers only (no prompt text). Costs use the run price snapshot (costLookup).
 import type { DatabaseSync } from "node:sqlite";
-import { costLookup, windowOf, windowRows, type CostedRow } from "./dashboard/queries.ts";
-import type { Measure } from "./dashboard/metrics.ts";
-import { estimateUsd } from "./models/spend.ts";
-import type { Catalog } from "./models/catalog.ts";
-import type { Config } from "./config.ts";
-import type { EventSink } from "./store/events.ts";
+import { costLookup, windowOf, windowRows, type CostedRow } from "./queries.ts";
+import type { Measure } from "./metrics.ts";
+import { estimateUsd } from "../models/spend.ts";
+import type { Catalog } from "../models/catalog.ts";
+import type { Config } from "../config.ts";
+import type { EventSink } from "../store/events.ts";
 import { trimTranscript } from "./judge.ts";
-import { complete, type OwnCallDeps } from "./models/llm.ts";
-import { namedIn } from "./tool-name.ts";
+import { complete, type OwnCallDeps } from "../models/llm.ts";
+import { namedIn } from "../tool-name.ts";
 
 export type Reason = "cost_per_turn" | "searches" | "oversized" | "tool_error" | "abandoned" | "fallback" | "error" | "long_loop";
 export type Candidate = {

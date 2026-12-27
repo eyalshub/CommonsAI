@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { parseCsv } from "./tools/cookbook/import.ts";
+import { parseCsv } from "../tools/cookbook/import.ts";
 
 /**
  * Prompt versions spec §4.2: the local routing test set. Items and labels live in `.commons/route-set/` (gitignored, they hold real

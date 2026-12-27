@@ -3,7 +3,7 @@
 // 60 characters of each changed first decision.
 // Usage: node scripts/route-eval.ts --db <copy.db> [--since YYYY-MM-DD] [--turns] [--permute] [--show] [--config commons.yaml]
 // Prompt versions (plan Task 5): node scripts/route-eval.ts --set .commons/route-set --version jev:v1|ladder:v1 [--split tune|hold] [--compare jev:v2] [--config commons.yaml]
-//   scores a prompt version on the labeled set (src/route-score.ts), PAID; prints the scoreboard table, the flips (ids and labels only) and the cost;
+//   scores a prompt version on the labeled set (src/measure/route-score.ts), PAID; prints the scoreboard table, the flips (ids and labels only) and the cost;
 //   saves each run's rows to <set>/runs/<version>-<split>-<date>.jsonl. How to read it: docs/routing-prompts/AGENTS.md.
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve, sep } from "node:path";
@@ -16,8 +16,8 @@ import { COMMONS_CONVERSATION, type OwnCallDeps } from "../src/models/llm.ts";
 import { ownSecrets } from "../src/profiles.ts";
 import { RecordStore } from "../src/store/record.ts";
 import { JEV_VERSIONS, LADDER_VERSIONS } from "../src/route-prompts.ts";
-import { compareRuns, formatMetrics, scoreRun, type EvalRow } from "../src/route-score.ts";
-import { readLabels, splitOf, type SetItem } from "../src/route-set.ts";
+import { compareRuns, formatMetrics, scoreRun, type EvalRow } from "../src/measure/route-score.ts";
+import { readLabels, splitOf, type SetItem } from "../src/measure/route-set.ts";
 import { rungOf } from "../src/routing/smart-route.ts";
 import { loadConfig, type JevConfig } from "../src/config.ts";
 import { jevJudge, jevRung, jevState, type JevResult } from "../src/routing/jev.ts";

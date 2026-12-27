@@ -1,12 +1,12 @@
 import { randomBytes } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
-import type { Catalog } from "./models/catalog.ts";
-import type { Config } from "./config.ts";
-import { priceRequests, type PricedRow } from "./models/cost.ts";
-import { complete, type OwnCallDeps } from "./models/llm.ts";
-import { OUTCOME_BLOCK } from "./memory/prompts.ts";
-import { buildTranscript, parseOutcome } from "./memory/reflect.ts";
-import { latestDecision } from "./routing/router.ts";
+import type { Catalog } from "../models/catalog.ts";
+import type { Config } from "../config.ts";
+import { priceRequests, type PricedRow } from "../models/cost.ts";
+import { complete, type OwnCallDeps } from "../models/llm.ts";
+import { OUTCOME_BLOCK } from "../memory/prompts.ts";
+import { buildTranscript, parseOutcome } from "../memory/reflect.ts";
+import { latestDecision } from "../routing/router.ts";
 
 /** Routing ladder §6.5: the fixed rubric, identical on every call so provider caching applies. Wording fixed by the user. */
 export const JUDGE_SYSTEM = `You grade one conversation between a user and an AI assistant, for a gateway that measures whether its model routing worked. The user message gives how the conversation was routed, then the transcript; the middle of a long transcript may be cut. Reply with exactly one JSON object and nothing else:

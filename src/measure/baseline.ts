@@ -1,9 +1,9 @@
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
-import { MEASURE_DEFAULTS, metric, share, type Measure, type MetricValue, type Range } from "./dashboard/metrics.ts";
-import { TURN_START_JOIN, windowOf } from "./dashboard/queries.ts";
-import { todayIn } from "./time.ts";
+import { MEASURE_DEFAULTS, metric, share, type Measure, type MetricValue, type Range } from "./metrics.ts";
+import { TURN_START_JOIN, windowOf } from "./queries.ts";
+import { todayIn } from "../time.ts";
 
 /** M10.6 §5: what a baseline holds: the §4 metrics and the existing ones a settings change moves. */
 export const BASELINE_METRICS: string[] = [

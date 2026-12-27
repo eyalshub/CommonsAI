@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { candidates, LONG_LOOP_MIN, parseReview, reviewCandidates, reviewEstimate, reviewInput } from "../src/benchmark.ts";
+import { candidates, LONG_LOOP_MIN, parseReview, reviewCandidates, reviewEstimate, reviewInput } from "../src/measure/benchmark.ts";
 import { Catalog } from "../src/models/catalog.ts";
 import { openDb } from "../src/store/db.ts";
 

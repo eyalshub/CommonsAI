@@ -1,5 +1,5 @@
 import type { Label } from "./route-set.ts";
-import { rungOf } from "./routing/smart-route.ts";
+import { rungOf } from "../routing/smart-route.ts";
 
 /**
  * Prompt versions spec §4.3: scores one prompt version's answers on the labeled set. Pure: `scripts/route-eval.ts --set` makes the calls

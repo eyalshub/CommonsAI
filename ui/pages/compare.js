@@ -13,7 +13,7 @@ import { t } from "../lib/i18n.js";
 const daysOf = (r) => (r?.from && r?.to ? Math.round((Date.parse(r.to) - Date.parse(r.from)) / 86_400_000) + 1 : null);
 
 /**
- * The diff of two baselines as a table model, as diffBaselines in src/baseline.ts: change = b − a; same when both are 0 or |change| < 1% of |a|;
+ * The diff of two baselines as a table model, as diffBaselines in src/measure/baseline.ts: change = b − a; same when both are 0 or |change| < 1% of |a|;
  * n/a when either side is n/a; a neutral metric that moved is "changed"; a volume metric over ranges of different length is "not comparable".
  * @param {any} a @param {any} b @returns {import("../lib/view.js").TableModel}
  */

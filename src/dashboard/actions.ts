@@ -2,11 +2,11 @@ import { randomBytes } from "node:crypto";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { z } from "zod";
-import { candidates, REVIEW_SYSTEM, reviewCandidates } from "../benchmark.ts";
+import { candidates, REVIEW_SYSTEM, reviewCandidates } from "../measure/benchmark.ts";
 import type { Format } from "../models/catalog.ts";
-import { CompareError, runCompare } from "../compare.ts";
+import { CompareError, runCompare } from "../measure/compare.ts";
 import { defaultConfigText, SETUP_KEYS, setupNeeded, writeEnvKey } from "../config.ts";
-import { COMPARE_LABELS, dryRun, recordVerdict, requestOf, runEval, type EvalDeps } from "../eval.ts";
+import { COMPARE_LABELS, dryRun, recordVerdict, requestOf, runEval, type EvalDeps } from "../measure/eval.ts";
 import { correctMemory, saveMemory, writeDecision, type SaveDeps } from "../memory/save.ts";
 import { MEMORY_KINDS, MemoryConflictError, UNASSIGNED, type MemoryRow } from "../memory/store.ts";
 import { maintain, reflectNow } from "../memory/worker.ts";
@@ -22,8 +22,8 @@ import { architectPrompt, proposeSpace, WizardError, type Ask } from "../space-w
 import type { DashboardDeps } from "./http.ts";
 import { contextDeps, embedder, embedParts, judgeOf, ownCalls, spendRefusal, todayOf, type Part } from "./own.ts";
 import { outboundOf } from "../profiles.ts";
-import * as q from "./queries.ts";
-import { rebuildClientBody } from "./rebuild.ts";
+import * as q from "../measure/queries.ts";
+import { rebuildClientBody } from "../measure/rebuild.ts";
 import { allowSpend, DASHBOARD_PURPOSE, estimateUsd, spendLimit, spentToday, tokens } from "../models/spend.ts";
 
 type Obj = Record<string, any>;

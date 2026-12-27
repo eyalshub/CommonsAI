@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, expect, test } from "vitest";
 import { Catalog } from "../src/models/catalog.ts";
-import { CompareError, type CompareResult, renderCompareTable, runCompare } from "../src/compare.ts";
+import { CompareError, type CompareResult, renderCompareTable, runCompare } from "../src/measure/compare.ts";
 import type { Config } from "../src/config.ts";
 import { openDb } from "../src/store/db.ts";
 import { COMMONS_CONVERSATION } from "../src/models/llm.ts";

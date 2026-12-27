@@ -10,7 +10,7 @@ import { Catalog } from "../src/models/catalog.ts";
 import { openDb } from "../src/store/db.ts";
 import { readRoutes } from "../src/dashboard/api.ts";
 import { compile, type DashboardDeps } from "../src/dashboard/http.ts";
-import { METRICS } from "../src/dashboard/metrics.ts";
+import { METRICS } from "../src/measure/metrics.ts";
 import { spentToday } from "../src/models/spend.ts";
 import { startCommons } from "../test/helpers/mock-upstream.ts";
 import { capture, planViolations } from "../test/helpers/plans.ts";

@@ -4,7 +4,7 @@ import { join, resolve } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import type { Config } from "../config.ts";
 import { priceRequests, type PricedRow } from "../models/cost.ts";
-import { parseJson } from "../eval.ts";
+import { parseJson } from "./eval.ts";
 import { UNASSIGNED } from "../memory/store.ts";
 import { BINDING_TTL_MS } from "../routing/router.ts";
 import { todayIn } from "../time.ts";

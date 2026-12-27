@@ -6,7 +6,7 @@ import type { Config } from "../config.ts";
 import { ApiError } from "../core/http.ts";
 import { Download, readRoutes } from "./api.ts";
 import type { DashboardDeps } from "./http.ts";
-import { keepHours } from "./queries.ts";
+import { keepHours } from "../measure/queries.ts";
 
 /** The dashboard's GET routes answered off serve's event loop (§4 anti-goal: the dashboard never slows model calls). */
 export type Reader = { read(route: string, params: Record<string, string>, query: string): Promise<unknown>; close(): Promise<void> };

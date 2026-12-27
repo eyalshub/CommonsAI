@@ -1,6 +1,6 @@
 import { test, expect } from "vitest";
-import { compareRuns, formatMetrics, labelRung, scoreRun, type EvalRow } from "../src/route-score.ts";
-import type { Label } from "../src/route-set.ts";
+import { compareRuns, formatMetrics, labelRung, scoreRun, type EvalRow } from "../src/measure/route-score.ts";
+import type { Label } from "../src/measure/route-set.ts";
 
 const L = (id: string, family: Label["family"], complexity: Label["complexity"]): Label => ({ id, family, complexity, note: "" });
 const got = (family: string, score: number, rung: 1 | 2 | 3, confidence: number | null = 0.9) => ({ family, score, confidence, rung });

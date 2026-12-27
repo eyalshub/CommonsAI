@@ -15,7 +15,7 @@ import { openDb } from "../src/store/db.ts";
 import { complete, COMMONS_CONVERSATION, type OwnCallDeps } from "../src/models/llm.ts";
 import { ownSecrets } from "../src/profiles.ts";
 import { RecordStore } from "../src/store/record.ts";
-import { LABEL_SYSTEM, writeLabels, type Label, type SetItem } from "../src/route-set.ts";
+import { LABEL_SYSTEM, writeLabels, type Label, type SetItem } from "../src/measure/route-set.ts";
 
 const { values: args, positionals } = parseArgs({
   allowPositionals: true,

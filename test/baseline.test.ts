@@ -2,9 +2,9 @@ import { test, expect } from "vitest";
 import { existsSync, mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { type Baseline, BASELINE_METRICS, buildBaseline, DIRECTION, diffBaselines, VOLUME_METRICS, writeBaseline } from "../src/baseline.ts";
+import { type Baseline, BASELINE_METRICS, buildBaseline, DIRECTION, diffBaselines, VOLUME_METRICS, writeBaseline } from "../src/measure/baseline.ts";
 import { openDb } from "../src/store/db.ts";
-import type { Range } from "../src/dashboard/metrics.ts";
+import type { Range } from "../src/measure/metrics.ts";
 import { todayIn } from "../src/time.ts";
 import { seed } from "./helpers/seed.ts";
 

@@ -1,7 +1,7 @@
 import { priceRequests, type PricedRow } from "../models/cost.ts";
 import { createMounts } from "../tools/mcp-client/mount.ts";
 import type { DashboardDeps } from "./http.ts";
-import type { Window } from "./queries.ts";
+import type { Window } from "../measure/queries.ts";
 import { DASHBOARD_CONVERSATION, DASHBOARD_PURPOSE, PRICED_COLUMNS, PRICED_JOINS, SNAPSHOT_ONLY, spentTodayAll } from "../models/spend.ts";
 
 type Row = PricedRow & { served_provider: string | null; profile: string | null; chat_profile: string | null; ok: number | null };

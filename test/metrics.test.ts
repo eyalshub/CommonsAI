@@ -6,9 +6,9 @@ import { openDb } from "../src/store/db.ts";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Config } from "../src/config.ts";
-import { DEFAULT_THRESHOLDS, METRICS, metric, type Range } from "../src/dashboard/metrics.ts";
-import * as q from "../src/dashboard/queries.ts";
-import { windowOf } from "../src/dashboard/queries.ts";
+import { DEFAULT_THRESHOLDS, METRICS, metric, type Range } from "../src/measure/metrics.ts";
+import * as q from "../src/measure/queries.ts";
+import { windowOf } from "../src/measure/queries.ts";
 import { MemoryStore, type MemoryInput } from "../src/memory/store.ts";
 
 const sum = (xs: number[]) => xs.reduce((a, b) => a + b, 0);

@@ -9,7 +9,6 @@ const ORDER = ["core", "translate", "safety", "store", "models", "guardrails", "
 const LOOSE: Record<string, string> = {
   core: "config time tool-name tool-trim errors route-prompts", // route-prompts: config checks its version names, and it imports nothing
   gateway: "server profiles identity client-limits forward sse fallback",
-  measure: "baseline benchmark compare eval judge route-set route-score dashboard/queries dashboard/metrics dashboard/rebuild dashboard/routing",
   app: "chats chat-tools spaces space-wizard dashboard/chat dashboard/chat-loop dashboard/files dashboard/proposals dashboard/ask documents/docx documents/kind documents/pdf documents/text",
   cli: "cli",
 };

@@ -1,7 +1,7 @@
 import { test, expect } from "vitest";
 import type { DatabaseSync } from "node:sqlite";
 import { openDb } from "../src/store/db.ts";
-import { METRICS } from "../src/dashboard/metrics.ts";
+import { METRICS } from "../src/measure/metrics.ts";
 import { sensorAlerts, sensorCounters } from "../src/memory/sensors.ts";
 
 type Req = { endpoint?: string; origin?: "client" | "commons"; purpose?: string | null; ok?: 0 | 1 };

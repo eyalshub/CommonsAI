@@ -740,7 +740,7 @@ import { perToolTable, toolsView } from "../ui/pages/tools.js";
 import { compareView } from "../ui/pages/compare.js";
 import { questionTile } from "../ui/pages/overview.js";
 import { DIRECTION as UI_DIRECTION, VOLUME as UI_VOLUME } from "../ui/lib/direction.js";
-import { DIRECTION, VOLUME_METRICS } from "../src/baseline.ts";
+import { DIRECTION, VOLUME_METRICS } from "../src/measure/baseline.ts";
 
 describe("M10.6 pages", () => {
   test("toolsView: the per-tool table, offered and never called, oversized results linked to their conversation, ≈ on the definitions' share", () => {
@@ -776,7 +776,7 @@ describe("M10.6 pages", () => {
     expect(t.rows.find((r) => r.key === "error_rate")!.cls).toBe("warn");
   });
 
-  test("the UI direction table equals DIRECTION in src/baseline.ts", () => {
+  test("the UI direction table equals DIRECTION in src/measure/baseline.ts", () => {
     expect(UI_DIRECTION).toEqual(DIRECTION);
     expect([...UI_VOLUME].sort()).toEqual([...VOLUME_METRICS].sort());
   });

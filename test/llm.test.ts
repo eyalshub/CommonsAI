@@ -382,7 +382,7 @@ test("classifier: an answer cut at the token cap logs route.classifier_truncated
 
 import { maskOutbound } from "../src/safety/redact.ts";
 import { CLASSIFIER_SYSTEM, LADDER_SYSTEM } from "../src/routing/classify.ts";
-import { JUDGE_SYSTEM } from "../src/judge.ts";
+import { JUDGE_SYSTEM } from "../src/measure/judge.ts";
 
 const OSK = "sk-ant-abcdefghijklmnopqrstu";
 const OUTBOUND = { maskSecrets: true, piiDetect: true, piiMaxChars: 100_000, ownSecrets: [] as string[] };

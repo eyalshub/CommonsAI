@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { expect, test } from "vitest";
 import type { ContextDeps } from "../src/memory/context.ts";
 import { openDb } from "../src/store/db.ts";
-import { retrievalEval } from "../src/eval.ts";
+import { retrievalEval } from "../src/measure/eval.ts";
 import { DUP_COSINE, cosine } from "../src/memory/search.ts";
 import { MemoryStore, type MemoryInput } from "../src/memory/store.ts";
 

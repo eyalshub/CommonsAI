@@ -1,5 +1,5 @@
 import { test, expect } from "vitest";
-import { readLabels, splitOf, writeLabels, type Label, type SetItem } from "../src/route-set.ts";
+import { readLabels, splitOf, writeLabels, type Label, type SetItem } from "../src/measure/route-set.ts";
 
 const item = (id: string, text: string): SetItem => ({ id, text, hasDocument: false, source: "trap" });
 const label = (id: string, family: Label["family"], complexity: Label["complexity"]): Label => ({ id, family, complexity, note: "" });
