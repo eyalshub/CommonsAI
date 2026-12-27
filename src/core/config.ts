@@ -60,7 +60,7 @@ export type ToolsConfig = {
   cookbook: { enabled: boolean; db: string; max_chars: number };
   scrape?: { enabled: boolean; url: string; timeout_ms: number; max_concurrency: number }; // geo_scrape / geo_compare: the scrape sidecar (deploy/chat-uis/scrape); optional so hand-built configs read as off
   web?: { enabled: boolean; searxng_url: string; extract_url: string; timeout_ms: number; max_chars: number }; // search_web / fetch_url for the app chat (src/tools/web); optional so hand-built configs read as off
-  documents?: { enabled: boolean; pdf_url?: string; file_max_bytes: number; files_max: number; full_text_chars: number; pdf_pages_max: number; unpacked_max_bytes: number }; // attach files in the app chat (src/documents, deploy/chat-uis/parse); optional so hand-built configs read as off
+  documents?: { enabled: boolean; pdf_url?: string; file_max_bytes: number; files_max: number; full_text_chars: number; pdf_pages_max: number; unpacked_max_bytes: number }; // attach files in the app chat (src/app/documents, deploy/chat-uis/parse); optional so hand-built configs read as off
   mcp_upstream?: McpUpstreamConfig; // outside MCP servers mounted on /tools (docs/superpowers/specs/2026-12-20-mcp-upstream-client-design.md); optional so hand-built configs read as off
   mcp?: { enabled: boolean }; // /tools/mcp, the MCP endpoint (mcp-tool-server spec §5.2); optional so hand-built configs read as off
 }; // M7.5: /tools, agent-reach subprocesses; chef §5.3: the cookbook corpus
