@@ -1,7 +1,7 @@
 import { test, expect } from "vitest";
 import { openDb } from "../src/store/db.ts";
 import { MemoryStore } from "../src/memory/store.ts";
-import { todayIn, weekdayOf } from "../src/time.ts";
+import { todayIn, weekdayOf } from "../src/core/time.ts";
 
 test("todayIn Asia/Jerusalem at 22:30 UTC is the next day; store insert defaults valid_from to that day", () => {
   const at = new Date("2026-10-21T22:30:00Z");

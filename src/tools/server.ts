@@ -1,5 +1,5 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
-import type { Config } from "../config.ts";
+import type { Config } from "../core/config.ts";
 import { ApiError, parse, readJson, TOOLS_PREFIX } from "../core/http.ts";
 import type { EventInput } from "../store/events.ts";
 import { matchProfile } from "../gateway/profiles.ts";

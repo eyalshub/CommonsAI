@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { z } from "zod";
 import { ChatStore, type Part } from "./chats.ts";
-import type { Config } from "../config.ts";
+import type { Config } from "../core/config.ts";
 import { docxText } from "./documents/docx.ts";
 import { Refusal, sniffKind } from "./documents/kind.ts";
 import { pdfText } from "./documents/pdf.ts";

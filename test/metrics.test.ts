@@ -5,7 +5,7 @@ import type { DatabaseSync } from "node:sqlite";
 import { openDb } from "../src/store/db.ts";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { Config } from "../src/config.ts";
+import type { Config } from "../src/core/config.ts";
 import { DEFAULT_THRESHOLDS, METRICS, metric, type Range } from "../src/measure/metrics.ts";
 import * as q from "../src/measure/queries.ts";
 import { windowOf } from "../src/measure/queries.ts";

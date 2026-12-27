@@ -3,7 +3,7 @@ import { expect, test, vi } from "vitest";
 import { openDb } from "../src/store/db.ts";
 import { complete, type OwnCallDeps } from "../src/models/llm.ts";
 import { judgePrompt, readVerdict } from "../src/memory/prompts.ts";
-import { todayIn } from "../src/time.ts";
+import { todayIn } from "../src/core/time.ts";
 import { correctMemory, idempotencyKey, makeJudge, saveMemory, writeDecision, type DecisionRecord, type Judge, type Relationship, type SaveDecision, type SaveDeps } from "../src/memory/save.ts";
 import type { Verdict } from "../src/memory/prompts.ts";
 import { askReflection } from "../src/memory/reflect.ts";

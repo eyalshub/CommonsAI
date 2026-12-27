@@ -12,7 +12,7 @@ import { Catalog, type Format } from "./models/catalog.ts";
 import { Discovery } from "./models/discovery.ts";
 import { baselineModel, snapshotRoutingPrices } from "./measure/routing.ts";
 import { type CompareSource, renderCompareTable, runCompare } from "./measure/compare.ts";
-import { type Config, defaultConfigText, loadConfig, loadDotEnv, setupNeeded } from "./config.ts";
+import { type Config, defaultConfigText, loadConfig, loadDotEnv, setupNeeded } from "./core/config.ts";
 import { requestEmbedOf, type ContextDeps } from "./memory/context.ts";
 import { keepWarm } from "./models/keepwarm.ts";
 import { createDashboard } from "./dashboard/http.ts";
@@ -42,7 +42,7 @@ import { createTools } from "./tools/server.ts";
 import { ChatStore } from "./app/chats.ts";
 import { execFileRunner, serviceRunner } from "./tools/reach/reach.ts";
 import { openCookbook } from "./tools/cookbook/cookbook.ts";
-import { todayIn } from "./time.ts";
+import { todayIn } from "./core/time.ts";
 import { TurnTracker } from "./store/turns.ts";
 
 /** The corpus, or the Error that says why not: serve still starts, and the tools answer 503 (chef §5.3). */

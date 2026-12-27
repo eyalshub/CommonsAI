@@ -15,11 +15,11 @@ import { openDb } from "../src/store/db.ts";
 import { COMMONS_CONVERSATION, type OwnCallDeps } from "../src/models/llm.ts";
 import { ownSecrets } from "../src/gateway/profiles.ts";
 import { RecordStore } from "../src/store/record.ts";
-import { JEV_VERSIONS, LADDER_VERSIONS } from "../src/route-prompts.ts";
+import { JEV_VERSIONS, LADDER_VERSIONS } from "../src/core/route-prompts.ts";
 import { compareRuns, formatMetrics, scoreRun, type EvalRow } from "../src/measure/route-score.ts";
 import { readLabels, splitOf, type SetItem } from "../src/measure/route-set.ts";
 import { rungOf } from "../src/routing/smart-route.ts";
-import { loadConfig, type JevConfig } from "../src/config.ts";
+import { loadConfig, type JevConfig } from "../src/core/config.ts";
 import { jevJudge, jevRung, jevState, type JevResult } from "../src/routing/jev.ts";
 
 const { values: args } = parseArgs({
@@ -166,7 +166,7 @@ async function runSet(): Promise<void> {
   if (!versions.length) fail("--version jev:vN or ladder:vN is required");
   for (const v of versions) {
     const [kind, id] = v.split(":");
-    if (!((kind === "jev" && id! in JEV_VERSIONS) || (kind === "ladder" && id! in LADDER_VERSIONS))) fail(`unknown version ${v}: use jev:<id> or ladder:<id> from src/route-prompts.ts`);
+    if (!((kind === "jev" && id! in JEV_VERSIONS) || (kind === "ladder" && id! in LADDER_VERSIONS))) fail(`unknown version ${v}: use jev:<id> or ladder:<id> from src/core/route-prompts.ts`);
   }
   if (args.split && args.split !== "tune" && args.split !== "hold") fail("--split must be tune or hold");
   for (const p of ["items.jsonl", "labels.csv"]) if (!existsSync(join(setDir, p))) fail(`${join(setDir, p)} not found: build and label the set first (scripts/route-set.ts)`);

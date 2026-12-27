@@ -1,6 +1,6 @@
 import { routeText } from "./classify.ts";
-import type { Family, JevConfig, Rung } from "../config.ts";
-import { jevHash, JEV_VERSIONS } from "../route-prompts.ts";
+import type { Family, JevConfig, Rung } from "../core/config.ts";
+import { jevHash, JEV_VERSIONS } from "../core/route-prompts.ts";
 import { personText } from "../store/turns.ts";
 
 /** Jev router §7: what Jev reads. Named fields only; no tool calls or tool results. */
@@ -24,7 +24,7 @@ export type JevResult = ({ ok: true; answer: JevAnswer } | { ok: false; error: "
 
 const FAMILIES: Family[] = ["chat", "code", "deep"]; // order matters: Jev leans to the first option, so any bias goes to the cheapest family (§7)
 
-/** Spec §7 table, version v1 (src/route-prompts.ts; frozen, a change is a new version). */
+/** Spec §7 table, version v1 (src/core/route-prompts.ts; frozen, a change is a new version). */
 export const jevQuestions = JEV_VERSIONS.v1!;
 
 /** First 8 hex of sha256 over both question sets: stored on every judgment and decision; a test pins the literal. */

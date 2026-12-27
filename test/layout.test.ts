@@ -7,7 +7,6 @@ import { expect, it } from "vitest";
 const ORDER = ["core", "translate", "safety", "store", "models", "guardrails", "routing", "memory", "gateway", "tools", "measure", "app", "dashboard", "cli"];
 /** Files that do not sit in a folder named after their part. */
 const LOOSE: Record<string, string> = {
-  core: "config time tool-name tool-trim errors route-prompts", // route-prompts: config checks its version names, and it imports nothing
   cli: "cli",
 };
 

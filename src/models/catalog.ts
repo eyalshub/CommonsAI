@@ -1,4 +1,4 @@
-import type { Config, Family, ModelEntry, Price, Provider, Rung, Tier } from "../config.ts";
+import type { Config, Family, ModelEntry, Price, Provider, Rung, Tier } from "../core/config.ts";
 import type { Discovery } from "./discovery.ts";
 import { readFileSync } from "node:fs";
 

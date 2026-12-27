@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { type Baseline, BASELINE_METRICS, buildBaseline, DIRECTION, diffBaselines, VOLUME_METRICS, writeBaseline } from "../src/measure/baseline.ts";
 import { openDb } from "../src/store/db.ts";
 import type { Range } from "../src/measure/metrics.ts";
-import { todayIn } from "../src/time.ts";
+import { todayIn } from "../src/core/time.ts";
 import { seed } from "./helpers/seed.ts";
 
 const SMALL = { requests: 600, bigBodies: 3, conversations: 40, memories: 60, audits: 120, contextItems: 300, events: 200 };

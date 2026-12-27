@@ -5,7 +5,7 @@ import { escapeXml } from "./prompts.ts";
 import { searchMemories, type EmbedOf, type MemoryHit } from "./search.ts";
 import type { MemoryStore } from "./store.ts";
 import type { TypedError } from "../store/record.ts";
-import { weekdayOf } from "../time.ts";
+import { weekdayOf } from "../core/time.ts";
 import { personText, turnKey, type Delta } from "../store/turns.ts";
 
 export { turnKey };

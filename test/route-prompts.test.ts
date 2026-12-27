@@ -1,5 +1,5 @@
 import { test, expect } from "vitest";
-import { jevHash, jevVersionOfHash, ladderHash } from "../src/route-prompts.ts";
+import { jevHash, jevVersionOfHash, ladderHash } from "../src/core/route-prompts.ts";
 
 test("v1 is today's text: hashes 9e7c4668 and 465cab59", () => {
   expect(ladderHash("v1")).toBe("9e7c4668");

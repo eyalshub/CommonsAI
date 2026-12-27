@@ -6,7 +6,7 @@ import { checkDocs, filesBodyLimit, uploadFile, type FilesDeps } from "../src/ap
 import { ChatStore } from "../src/app/chats.ts";
 import { openDb } from "../src/store/db.ts";
 import { redactCount } from "../src/safety/redact.ts";
-import type { Config } from "../src/config.ts";
+import type { Config } from "../src/core/config.ts";
 import { makeDocx } from "./helpers/zip.ts";
 
 const DOCS = { enabled: true, file_max_bytes: 10_000_000, files_max: 3, full_text_chars: 50_000, pdf_pages_max: 300, unpacked_max_bytes: 20_000_000 };

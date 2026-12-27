@@ -3,7 +3,7 @@ import { startCommons } from "./helpers/mock-upstream.ts";
 import type { FixtureLine } from "./helpers/replay.ts";
 import { sensePassive } from "../src/guardrails/passive.ts";
 import type { EventInput } from "../src/store/events.ts";
-import type { Config } from "../src/config.ts";
+import type { Config } from "../src/core/config.ts";
 import type { RequestRecord } from "../src/store/record.ts";
 
 type Obj = Record<string, any>;

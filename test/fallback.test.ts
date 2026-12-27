@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test, expect } from "vitest";
 import { Catalog, type Resolved } from "../src/models/catalog.ts";
-import { ConfigError, loadConfig, type Config } from "../src/config.ts";
+import { ConfigError, loadConfig, type Config } from "../src/core/config.ts";
 import { COOLDOWN_DEFAULT_S, COOLDOWN_MAX_S, Cooldowns, pickFallback, reasonOf } from "../src/gateway/fallback.ts";
 
 const config: Config = {

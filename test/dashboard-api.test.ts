@@ -19,7 +19,7 @@ import { createSpace, spacesRoot } from "../src/app/spaces.ts";
 import { newSpaceProposals, proposals } from "../src/app/proposals.ts";
 import { recordJudgment } from "../src/routing/router.ts";
 import { JEV_PROMPT_VERSION } from "../src/routing/jev.ts";
-import { jevHash, JEV_VERSIONS } from "../src/route-prompts.ts";
+import { jevHash, JEV_VERSIONS } from "../src/core/route-prompts.ts";
 import { buildBaseline, writeBaseline } from "../src/measure/baseline.ts";
 import type { DatabaseSync } from "node:sqlite";
 

@@ -2,12 +2,12 @@ import { expect, test } from "vitest";
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { loadConfig } from "../src/config.ts";
+import { loadConfig } from "../src/core/config.ts";
 import { openDb } from "../src/store/db.ts";
 import { eventSink } from "../src/store/events.ts";
 import { startRun } from "../src/store/runs.ts";
 import { allowSpend, spendLimit, spentTodayAll } from "../src/models/spend.ts";
-import type { Config } from "../src/config.ts";
+import type { Config } from "../src/core/config.ts";
 import { Catalog } from "../src/models/catalog.ts";
 
 const TZ = "Asia/Jerusalem";

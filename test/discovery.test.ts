@@ -3,7 +3,7 @@ import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { cachePath, Discovery, FETCH_TIMEOUT_MS, parseOpenRouter, readCache } from "../src/models/discovery.ts";
-import type { Config } from "../src/config.ts";
+import type { Config } from "../src/core/config.ts";
 import type { EventInput } from "../src/store/events.ts";
 
 // one switch so a test can make the cache rename fail, as if the process died between write and rename

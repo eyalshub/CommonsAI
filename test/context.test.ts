@@ -4,7 +4,7 @@ import { applyContext, contextQuery, itemBytes, previewSearch, renderBlock, REQU
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { Catalog } from "../src/models/catalog.ts";
-import type { Config } from "../src/config.ts";
+import type { Config } from "../src/core/config.ts";
 import { COMMONS_CONVERSATION } from "../src/models/llm.ts";
 import { RecordStore } from "../src/store/record.ts";
 import { mkdtempSync } from "node:fs";

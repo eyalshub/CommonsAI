@@ -1,7 +1,7 @@
 import { test, expect, afterEach } from "vitest";
 import { readFileSync } from "node:fs";
 import { Catalog } from "../src/models/catalog.ts";
-import type { ModelEntry } from "../src/config.ts";
+import type { ModelEntry } from "../src/core/config.ts";
 import { rebuildClientBody, rebuildForwarded } from "../src/measure/rebuild.ts";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";

@@ -2,10 +2,10 @@ import {
   CLASSIFIER_DEFAULTS,
   type Family,
   type RoutingConfig,
-} from "../config.ts";
+} from "../core/config.ts";
 import { complete, type OwnCallDeps } from "../models/llm.ts";
 import type { RouteTier } from "./route-rules.ts";
-import { ladderHash, LADDER_VERSIONS } from "../route-prompts.ts";
+import { ladderHash, LADDER_VERSIONS } from "../core/route-prompts.ts";
 import { personText } from "../store/turns.ts";
 
 /** M11 §5.2: the classifier's instructions. Asks for one JSON object; Amendment A §10.1 adds `confidence`. */
@@ -18,7 +18,7 @@ export const CLASSIFIER_SYSTEM = `You size a chat request so a gateway can pick 
 confidence is how sure you are of the tier. When unsure between two tiers, pick the stronger one. The message may be in Hebrew or English.
 Output ONLY the raw JSON object. Do not include markdown fences, explanations, or <think> tags.`;
 
-/** Routing ladder §5.3.1: the ladder classifier's instructions, version v1 (src/route-prompts.ts; frozen, a change is a new version). */
+/** Routing ladder §5.3.1: the ladder classifier's instructions, version v1 (src/core/route-prompts.ts; frozen, a change is a new version). */
 export const LADDER_SYSTEM = LADDER_VERSIONS.v1!;
 
 /** The first 8 hex chars of sha256(LADDER_SYSTEM): stored on each ladder decision so the dashboard tells prompt versions apart. */

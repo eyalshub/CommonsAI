@@ -140,9 +140,9 @@ export type RoutingConfig = {
   fallback_hops?: number; // Wave 3: 1 or 2 fallback models after the first; schema default 2, absent = 1 (M7)
   non_stream_timeout_ms?: number; // Wave 3: a non-stream upstream call with no complete answer by then is unreachable (fallback-class); default 120 s
   tool_result_max_chars?: number; // trims new tool outputs in the current turn to prevent context explosion; default 4000
-  tool_trim?: ToolTrim | false; // old tool results of a long OpenAI-format conversation shrink (src/tool-trim.ts); schema default on, false or absent = off
+  tool_trim?: ToolTrim | false; // old tool results of a long OpenAI-format conversation shrink (src/core/tool-trim.ts); schema default on, false or absent = off
   cache_cold_ms?: number; // Wave 1: a Jev ladder chat idle longer than this (previous request's end to now) is re-judged from scratch, down too; default 30 min
-  ladder_prompt?: string; // prompt versions spec §4.4: the LADDER prompt version (src/route-prompts.ts); default v1
+  ladder_prompt?: string; // prompt versions spec §4.4: the LADDER prompt version (src/core/route-prompts.ts); default v1
   prompt_ab?: { jev: string[] }; // prompt versions spec §4.4: Jev versions drawn per new chat; absent = v1 only
 };
 
@@ -430,11 +430,11 @@ const schema = z
             turn_checks: z.boolean().default(true),
           })
           .optional(),
-        ladder_prompt: z.string().refine((v) => v in LADDER_VERSIONS, { error: (i) => `unknown LADDER prompt version ${String(i.input)} (src/route-prompts.ts)` }).default("v1"),
+        ladder_prompt: z.string().refine((v) => v in LADDER_VERSIONS, { error: (i) => `unknown LADDER prompt version ${String(i.input)} (src/core/route-prompts.ts)` }).default("v1"),
         prompt_ab: z
           .object({
             jev: z
-              .array(z.string().refine((v) => v in JEV_VERSIONS, { error: (i) => `unknown Jev prompt version ${String(i.input)} (src/route-prompts.ts)` }))
+              .array(z.string().refine((v) => v in JEV_VERSIONS, { error: (i) => `unknown Jev prompt version ${String(i.input)} (src/core/route-prompts.ts)` }))
               .min(2)
               .max(4)
               .refine((a) => new Set(a).size === a.length, { message: "versions must be distinct" }),
@@ -854,7 +854,7 @@ routing:
   #   strong_p: 0.5         # rung 3 only when P(level 5) >= this and cheap_fails >= 0.6 (else rung 2); small is checked first
   #   opener_p: 0.7         # first message: opener >= this binds a provisional chat/1
   #   turn_checks: true     # judge every new person turn of a bound chat
-  # ladder_prompt: v1       # the LADDER prompt version (src/route-prompts.ts, docs/routing-prompts/)
+  # ladder_prompt: v1       # the LADDER prompt version (src/core/route-prompts.ts, docs/routing-prompts/)
   # prompt_ab:              # a live A/B of Jev prompt versions: each new chat draws one and keeps it; absent = v1 only
   #   jev: [v1, v2]
 

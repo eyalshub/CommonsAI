@@ -1,4 +1,4 @@
-import type { Format } from "./models/catalog.ts";
+import type { Format } from "../models/catalog.ts";
 
 /** `routing.tool_trim`: above `over_chars` of messages, tool results older than the last `keep_rounds` assistant turns shrink to `keep_chars` (head and tail). */
 export type ToolTrim = { over_chars: number; keep_rounds: number; keep_chars: number };

@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { trimOldToolResults } from "../src/tool-trim.ts";
+import { trimOldToolResults } from "../src/core/tool-trim.ts";
 
 const T = { over_chars: 5000, keep_rounds: 2, keep_chars: 100 };
 const big = "x".repeat(3000);

@@ -1,12 +1,12 @@
 import type { DatabaseSync } from "node:sqlite";
 import type { Catalog } from "../models/catalog.ts";
-import type { Config, Family, Rung } from "../config.ts";
+import type { Config, Family, Rung } from "../core/config.ts";
 import { priceRequests, type PricedRow } from "../models/cost.ts";
-import { jevVersionOfHash } from "../route-prompts.ts";
+import { jevVersionOfHash } from "../core/route-prompts.ts";
 import type { RouteTier } from "../routing/route-rules.ts";
 import { AUTO_ALIAS } from "../routing/router.ts";
 import { addRunPrice } from "../store/runs.ts";
-import { todayIn } from "../time.ts";
+import { todayIn } from "../core/time.ts";
 import { percentile } from "./queries.ts";
 import { PRICED_COLUMNS, PRICED_JOINS, SNAPSHOT_ONLY } from "../models/spend.ts";
 
@@ -205,7 +205,7 @@ export type PromptArm = {
 /**
  * Prompt versions spec §4.4: the live Jev A/B, one arm per Jev prompt hash among the first ladder decisions Jev made in the window
  * (classifier_model jev-*). Null with fewer than two arms. success and label_ok are null under REGRET_MIN graded chats ("n too small").
- * version: the registry id of the hash (src/route-prompts.ts), "unknown" for a hash no current version has.
+ * version: the registry id of the hash (src/core/route-prompts.ts), "unknown" for a hash no current version has.
  */
 export function promptAb(db: DatabaseSync, w: Win): { arms: PromptArm[] } | null {
   const reflection = latestOutcome(db, "reflection");

@@ -1,7 +1,7 @@
 import { test, expect } from "vitest";
 import { readFileSync } from "node:fs";
 import { Catalog } from "../src/models/catalog.ts";
-import type { Config } from "../src/config.ts";
+import type { Config } from "../src/core/config.ts";
 import type { RequestRow } from "../src/store/record.ts";
 import { priceRequests, renderCostTable, type PricedRow } from "../src/models/cost.ts";
 import { openDb } from "../src/store/db.ts";

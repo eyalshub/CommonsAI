@@ -1,5 +1,5 @@
 import type { Catalog } from "./catalog.ts";
-import type { Price } from "../config.ts";
+import type { Price } from "../core/config.ts";
 import type { RequestRow, Usage } from "../store/record.ts";
 
 export type PriceOverride = Partial<Record<"in" | "out" | "cache_read" | "cache_write", number>>;

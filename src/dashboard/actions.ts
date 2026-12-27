@@ -5,7 +5,7 @@ import { z } from "zod";
 import { candidates, REVIEW_SYSTEM, reviewCandidates } from "../measure/benchmark.ts";
 import type { Format } from "../models/catalog.ts";
 import { CompareError, runCompare } from "../measure/compare.ts";
-import { defaultConfigText, SETUP_KEYS, setupNeeded, writeEnvKey } from "../config.ts";
+import { defaultConfigText, SETUP_KEYS, setupNeeded, writeEnvKey } from "../core/config.ts";
 import { COMPARE_LABELS, dryRun, recordVerdict, requestOf, runEval, type EvalDeps } from "../measure/eval.ts";
 import { correctMemory, saveMemory, writeDecision, type SaveDeps } from "../memory/save.ts";
 import { MEMORY_KINDS, MemoryConflictError, UNASSIGNED, type MemoryRow } from "../memory/store.ts";

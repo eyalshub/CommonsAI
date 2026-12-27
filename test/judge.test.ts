@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import { Catalog } from "../src/models/catalog.ts";
-import type { Config, ModelEntry } from "../src/config.ts";
+import type { Config, ModelEntry } from "../src/core/config.ts";
 import { openDb } from "../src/store/db.ts";
 import { JUDGE_SYSTEM, runJudge, trimTranscript } from "../src/measure/judge.ts";
 import type { OwnCallDeps, Sent } from "../src/models/llm.ts";

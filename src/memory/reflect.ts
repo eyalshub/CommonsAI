@@ -3,7 +3,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { z } from "zod";
-import type { Config } from "../config.ts";
+import type { Config } from "../core/config.ts";
 import type { EventInput } from "../store/events.ts";
 import { complete, type Completion, type OwnCallDeps } from "../models/llm.ts";
 import type { TypedError } from "../store/record.ts";
@@ -12,7 +12,7 @@ import { JSON_ONLY_NUDGE, reflectionPrompt } from "./prompts.ts";
 import { admission, decodeQuote } from "./admit.ts";
 import { idempotencyKey, rejectMemory, saveMemory, type SaveDecision, type SaveDeps } from "./save.ts";
 import { UNASSIGNED, type MemoryInput, type MemoryKind } from "./store.ts";
-import { namedIn } from "../tool-name.ts";
+import { namedIn } from "../core/tool-name.ts";
 
 /** `userText`: the chunk's masked USER texts joined by "\n" (what a quote must be found in); never the assistant context line. */
 export type Transcript = { text: string; userText: string; fromTurn: number; toTurn: number; turns: number; withheld: { count: number; names: string[] } };

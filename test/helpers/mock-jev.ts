@@ -1,6 +1,6 @@
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
-import type { Family } from "../../src/config.ts";
+import type { Family } from "../../src/core/config.ts";
 
 /** A fake Jev on 127.0.0.1, port 0: records each parsed body and answers with `answer(body)` (default status 200), after `delayMs` if given. */
 export async function startJev(answer: (body: any) => { status?: number; json?: unknown; delayMs?: number }): Promise<{ url: string; calls: any[]; close(): Promise<void> }> {

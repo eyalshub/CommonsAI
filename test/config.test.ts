@@ -2,7 +2,7 @@ import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test, expect } from "vitest";
-import { loadConfig, defaultConfigText, ConfigError, loadDotEnv, setupNeeded, writeEnvKey } from "../src/config.ts";
+import { loadConfig, defaultConfigText, ConfigError, loadDotEnv, setupNeeded, writeEnvKey } from "../src/core/config.ts";
 import { ownSecrets } from "../src/gateway/profiles.ts";
 
 const dir = mkdtempSync(join(tmpdir(), "cm-config-"));

@@ -7,7 +7,7 @@ import { NewSpaceStore, ProposalStore } from "../src/app/proposals.ts";
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { Config } from "../src/config.ts";
+import type { Config } from "../src/core/config.ts";
 import { openapiDocument, type Tools } from "../src/tools/server.ts";
 import { checkUrl } from "../src/tools/web/web.ts";
 

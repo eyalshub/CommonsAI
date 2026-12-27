@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import { chatTools, type ToolCtx } from "../src/app/chat-tools.ts";
-import type { Config } from "../src/config.ts";
+import type { Config } from "../src/core/config.ts";
 import { getProfile, searchJobs, searchProfiles, splitTitle } from "../src/tools/web/linkedin.ts";
 import { wikiLookup, wikiSearch } from "../src/tools/web/wikipedia.ts";
 

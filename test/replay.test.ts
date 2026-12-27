@@ -1,7 +1,7 @@
 import { test, expect } from "vitest";
 import { readFileSync } from "node:fs";
 import { startCommons } from "./helpers/mock-upstream.ts";
-import type { Config, ModelEntry } from "../src/config.ts";
+import type { Config, ModelEntry } from "../src/core/config.ts";
 import { pickConversation } from "../src/memory/worker.ts";
 import type { MemoryInput } from "../src/memory/store.ts";
 import { rebuildRequests, simulateCache, type FixtureLine } from "./helpers/replay.ts";

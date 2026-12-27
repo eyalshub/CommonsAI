@@ -1,4 +1,4 @@
-import type { McpUpstreamConfig } from "../../config.ts";
+import type { McpUpstreamConfig } from "../../core/config.ts";
 import { createUpstream, type Upstream, type UpstreamResult, type UpstreamTool } from "./client.ts";
 
 /**

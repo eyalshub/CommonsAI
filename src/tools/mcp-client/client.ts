@@ -1,4 +1,4 @@
-import type { McpUpstreamServer } from "../../config.ts";
+import type { McpUpstreamServer } from "../../core/config.ts";
 
 /**
  * A minimal MCP client over Streamable HTTP, one per outside server: initialize, tools/list, tools/call. JSON or one-shot SSE replies, no stdio,

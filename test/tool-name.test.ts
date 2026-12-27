@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { namedIn } from "../src/tool-name.ts";
+import { namedIn } from "../src/core/tool-name.ts";
 
 test("namedIn: a bare name, or an MCP-prefixed one whose last part is listed", () => {
   expect(namedIn(["reach_read"], "reach_read")).toBe(true);

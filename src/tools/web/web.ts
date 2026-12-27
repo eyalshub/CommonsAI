@@ -1,4 +1,4 @@
-import type { Config } from "../../config.ts";
+import type { Config } from "../../core/config.ts";
 import { assertPublicUrl, type Lookup } from "../scrape/scrape.ts";
 
 /** The app chat's two web tools (G4): search on the local SearXNG, page text from the extract service. Config: `tools.web`. */

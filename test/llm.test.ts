@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, expect, test, vi } from "vitest";
 import { Catalog } from "../src/models/catalog.ts";
-import type { Config } from "../src/config.ts";
+import type { Config } from "../src/core/config.ts";
 import { openDb } from "../src/store/db.ts";
 import { classifyLadder } from "../src/routing/classify.ts";
 import { COMMONS_CONVERSATION, complete, embed, type OwnCallDeps, send } from "../src/models/llm.ts";

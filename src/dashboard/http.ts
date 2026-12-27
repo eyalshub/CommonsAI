@@ -4,7 +4,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { extname, join, resolve, sep } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import type { Catalog } from "../models/catalog.ts";
-import type { Config } from "../config.ts";
+import type { Config } from "../core/config.ts";
 import type { EventInput } from "../store/events.ts";
 import { digest } from "../gateway/profiles.ts";
 import type { MemoryStore } from "../memory/store.ts";

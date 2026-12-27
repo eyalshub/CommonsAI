@@ -1,7 +1,7 @@
 import { test, expect } from "vitest";
 import { readFileSync } from "node:fs";
 import { Catalog, CatalogError, type DiscoveredSource, type Format, type Resolved } from "../src/models/catalog.ts";
-import type { Config, ModelEntry } from "../src/config.ts";
+import type { Config, ModelEntry } from "../src/core/config.ts";
 import { parseOpenRouter, type DiscoveredModel } from "../src/models/discovery.ts";
 
 const config: Config = {

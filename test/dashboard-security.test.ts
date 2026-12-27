@@ -9,7 +9,7 @@ import { ApiError } from "../src/core/http.ts";
 import { readRoutes } from "../src/dashboard/api.ts";
 import { createSpace, spacesRoot } from "../src/app/spaces.ts";
 import { writeRoutes } from "../src/dashboard/actions.ts";
-import { defaultConfigText, loadConfig } from "../src/config.ts";
+import { defaultConfigText, loadConfig } from "../src/core/config.ts";
 import type { DashboardDeps } from "../src/dashboard/http.ts";
 import { ChatStore } from "../src/app/chats.ts";
 import { createDashboard } from "../src/dashboard/http.ts";

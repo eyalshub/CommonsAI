@@ -2,7 +2,7 @@
  * M11 §5.4: the free tier rules, and the tier order used by the one upgrade. Pure functions, pinned by fixtures/route-cases.json
  * and fixtures/route-signals.json. Hebrew and English (the user writes both).
  */
-import type { Family, Rung } from "../config.ts";
+import type { Family, Rung } from "../core/config.ts";
 
 export type RouteTier = "fast" | "balanced" | "code" | "deep";
 

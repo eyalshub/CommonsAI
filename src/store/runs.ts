@@ -1,7 +1,7 @@
 import { createHash, randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 import type { DatabaseSync } from "node:sqlite";
-import type { Config, Price } from "../config.ts";
+import type { Config, Price } from "../core/config.ts";
 
 /** The engine run that owns every row written before M6 (created by migration 1). */
 export const LEGACY_RUN = "run_legacy";

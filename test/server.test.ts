@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { connect } from "node:net";
 import { join } from "node:path";
 import { PROVIDER_KEYS, startCommons, type MockOptions } from "./helpers/mock-upstream.ts";
-import type { Config, ModelEntry } from "../src/config.ts";
+import type { Config, ModelEntry } from "../src/core/config.ts";
 import type { FixtureLine } from "./helpers/replay.ts";
 import { createServer as createHttpServer, request as httpRequest } from "node:http";
 import type { AddressInfo } from "node:net";

@@ -2,7 +2,7 @@ import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test } from "vitest";
-import { ConfigError, loadConfig } from "../src/config.ts";
+import { ConfigError, loadConfig } from "../src/core/config.ts";
 
 const dir = mkdtempSync(join(tmpdir(), "cm-mcpup-"));
 let n = 0;
@@ -31,7 +31,7 @@ test("mcp_upstream: a bad server name, a non-http url and a token_env that is a 
 import { createServer, type IncomingMessage, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { afterAll } from "vitest";
-import type { McpUpstreamServer } from "../src/config.ts";
+import type { McpUpstreamServer } from "../src/core/config.ts";
 import { createUpstream } from "../src/tools/mcp-client/client.ts";
 
 const servers: Server[] = [];

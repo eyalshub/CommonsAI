@@ -1,6 +1,6 @@
 import { z } from "zod";
 import type { ChatStore } from "./chats.ts";
-import type { Config } from "../config.ts";
+import type { Config } from "../core/config.ts";
 import { ApiError, parse } from "../core/http.ts";
 import type { NewSpaceStore, ProposalStore } from "./proposals.ts";
 import { existsSync } from "node:fs";

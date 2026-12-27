@@ -10,7 +10,7 @@ import { DatabaseSync } from "node:sqlite";
 import { parseArgs } from "node:util";
 import { Catalog } from "../src/models/catalog.ts";
 import { routeText } from "../src/routing/classify.ts";
-import { loadConfig } from "../src/config.ts";
+import { loadConfig } from "../src/core/config.ts";
 import { openDb } from "../src/store/db.ts";
 import { complete, COMMONS_CONVERSATION, type OwnCallDeps } from "../src/models/llm.ts";
 import { ownSecrets } from "../src/gateway/profiles.ts";

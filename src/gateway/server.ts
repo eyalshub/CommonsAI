@@ -16,7 +16,7 @@ import {
 } from "../models/catalog.ts";
 import { priceRequests, type PricedRow } from "../models/cost.ts";
 import { hasImage } from "../routing/classify.ts";
-import type { Config, Family, Rung } from "../config.ts";
+import type { Config, Family, Rung } from "../core/config.ts";
 import {
   applyContext,
   type ContextDeps,
@@ -28,10 +28,10 @@ import {
   spentTodayAll,
   type SpendLimit,
 } from "../models/spend.ts";
-import { errorBody } from "../errors.ts";
+import { errorBody } from "../core/errors.ts";
 import type { EventInput } from "../store/events.ts";
 import { Cooldowns, pickFallbacks, type Attempt } from "./fallback.ts";
-import { trimOldToolResults, type ToolTrim } from "../tool-trim.ts";
+import { trimOldToolResults, type ToolTrim } from "../core/tool-trim.ts";
 import { forward, MAX_HOPS, type Captured, type Sink } from "./forward.ts";
 import type { SecretKind } from "../safety/redact.ts";
 import { sensePassive } from "../guardrails/passive.ts";
@@ -489,7 +489,7 @@ export function guardToolContext(
   };
 
   let changed = false;
-  if (trim && trimOldToolResults(msgs, format, trim)) changed = true; // old results of a long OpenAI-format chat shrink (src/tool-trim.ts)
+  if (trim && trimOldToolResults(msgs, format, trim)) changed = true; // old results of a long OpenAI-format chat shrink (src/core/tool-trim.ts)
   for (let i = lastUserIdx + 1; i < msgs.length; i++) {
     const m = msgs[i]!;
     if (

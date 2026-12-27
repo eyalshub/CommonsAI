@@ -6,7 +6,7 @@ import { createServer as createHttpServer } from "node:http";
 import { createServer as createNetServer, type AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { defaultConfigText } from "../src/config.ts";
+import { defaultConfigText } from "../src/core/config.ts";
 import { openDb } from "../src/store/db.ts";
 import type { Identity } from "../src/gateway/identity.ts";
 import { MemoryStore, UNASSIGNED } from "../src/memory/store.ts";

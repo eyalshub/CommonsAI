@@ -1,4 +1,4 @@
-import type { Family, Rung } from "../config.ts";
+import type { Family, Rung } from "../core/config.ts";
 import { REJECT_REASONS, type MemoryInput, type MemoryKind, type MemoryRow, type RejectReason } from "./store.ts";
 
 /** What save_decisions keep: the judge's `duplicate` is stored as same and `update` as conflict, so older decisions stay comparable. */

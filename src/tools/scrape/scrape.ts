@@ -1,7 +1,7 @@
 import { lookup as dnsLookup } from "node:dns/promises";
 import { BlockList, isIP } from "node:net";
 import { z } from "zod";
-import type { Config } from "../../config.ts";
+import type { Config } from "../../core/config.ts";
 import { op } from "../openapi.ts";
 import { TIMEOUT, within } from "../reach/reach.ts";
 

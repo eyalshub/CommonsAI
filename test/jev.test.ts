@@ -1,7 +1,7 @@
 import { expect, it, test } from "vitest";
-import type { JevConfig } from "../src/config.ts";
+import type { JevConfig } from "../src/core/config.ts";
 import { JEV_PROMPT_VERSION, jevJudge, jevQuestions, jevRung, jevState, parseJev, type JevAnswer } from "../src/routing/jev.ts";
-import { jevHash, JEV_VERSIONS } from "../src/route-prompts.ts";
+import { jevHash, JEV_VERSIONS } from "../src/core/route-prompts.ts";
 
 const KEY = "k-test-jev-0001";
 const cfg: JevConfig = {

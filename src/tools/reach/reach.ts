@@ -1,6 +1,6 @@
 import { execFile, type ExecFileException } from "node:child_process";
 import { z } from "zod";
-import type { Config } from "../../config.ts";
+import type { Config } from "../../core/config.ts";
 import { op } from "../openapi.ts";
 
 /**

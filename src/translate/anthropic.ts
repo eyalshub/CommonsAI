@@ -1,4 +1,4 @@
-import { errorBody } from "../errors.ts";
+import { errorBody } from "../core/errors.ts";
 
 /** An OpenAI `finish_reason` as an Anthropic `stop_reason`. Some compatible servers answer "stop" (or nothing) beside tool calls: the calls win, or the client would treat the turn as finished. */
 export function stopReason(finish: unknown, hasToolCalls = false): string {

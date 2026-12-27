@@ -1,5 +1,5 @@
 import { expect, test, vi } from "vitest";
-import { jevHash, JEV_VERSIONS } from "../src/route-prompts.ts";
+import { jevHash, JEV_VERSIONS } from "../src/core/route-prompts.ts";
 import { Catalog } from "../src/models/catalog.ts";
 import {
   CLASSIFIER_SYSTEM,
@@ -10,7 +10,7 @@ import {
   parseTier,
   routeText,
 } from "../src/routing/classify.ts";
-import type { Config, ModelEntry } from "../src/config.ts";
+import type { Config, ModelEntry } from "../src/core/config.ts";
 import { openDb } from "../src/store/db.ts";
 import { JEV_PROMPT_VERSION } from "../src/routing/jev.ts";
 import type { OwnCallDeps } from "../src/models/llm.ts";

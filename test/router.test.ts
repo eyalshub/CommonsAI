@@ -1,6 +1,6 @@
 import { test, expect } from "vitest";
 import { Catalog } from "../src/models/catalog.ts";
-import type { Config, ModelEntry } from "../src/config.ts";
+import type { Config, ModelEntry } from "../src/core/config.ts";
 import { openDb } from "../src/store/db.ts";
 import { AUTO_ALIAS, BINDING_TTL_MS, bind, latestDecision, readAgentAsked, recordDecision, recordJudgment, route, setJudgmentActed, unbindFailed } from "../src/routing/router.ts";
 import { JEV_PROMPT_VERSION } from "../src/routing/jev.ts";
