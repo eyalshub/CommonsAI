@@ -4,6 +4,7 @@ import { BASELINE_NAME, listBaselines, readBaseline } from "../baseline.ts";
 import { candidates } from "../benchmark.ts";
 import { MEMORY_KINDS, MEMORY_STATES } from "../memory/store.ts";
 import { previewSearch } from "../context.ts";
+import { ApiError, parse } from "../core/http.ts";
 import { exportAnnotations } from "../eval.ts";
 import type { DashboardDeps } from "./http.ts";
 import { integrations } from "./integrations.ts";
@@ -24,15 +25,6 @@ import { effectiveTools, listSpaces, listSkills, listTemplates, loadSpace, readS
 import { readdirSync } from "node:fs";
 
 export type Route = { method: "GET" | "POST"; path: string /* "/conversations/:id" */; handle(params: Record<string, string>, query: URLSearchParams, body: unknown): unknown };
-
-/** A refusal with its HTTP status; the message names the field or the missing row. */
-export class ApiError extends Error {
-  readonly status: number;
-  constructor(status: number, message: string) {
-    super(message);
-    this.status = status;
-  }
-}
 
 /** A non-JSON answer (a full body, the JSONL export): sent as is, as an attachment when `filename` is set. */
 export class Download {
@@ -74,16 +66,6 @@ export const PREVIEW = z.object({ q: z.string().min(1).max(20_000), project: tex
 /** The preview's one embedding: the request path's query, head and tail 1,000 characters (2,001 with the joint). */
 export const previewParts = (deps: DashboardDeps, q: string) => embedParts(deps, Math.min(q.length, 2001));
 
-/** zod over the query string or a JSON body (actions.ts); a failure is a 400 naming the field. */
-export function parse<T extends z.ZodTypeAny>(schema: T, input: URLSearchParams | unknown): z.output<T> {
-  const query = input instanceof URLSearchParams;
-  const r = schema.safeParse(query ? Object.fromEntries(input) : (input ?? {}));
-  if (!r.success) {
-    const issue = r.error.issues[0]!;
-    throw new ApiError(400, `${issue.path.join(".") || (query ? "query" : "body")}: ${issue.message}`);
-  }
-  return r.data;
-}
 /** A SpaceError is an ApiError with the same status; its message is the code or the reason. */
 export function spaceCall<T>(fn: () => T): T {
   try {

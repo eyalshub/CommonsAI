@@ -1,7 +1,7 @@
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { afterEach, expect, test } from "vitest";
-import { ApiError } from "../src/dashboard/api.ts";
+import { ApiError } from "../src/core/http.ts";
 import { checkDocs, filesBodyLimit, uploadFile, type FilesDeps } from "../src/dashboard/files.ts";
 import { ChatStore } from "../src/chats.ts";
 import { openDb } from "../src/db.ts";

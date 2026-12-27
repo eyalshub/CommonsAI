@@ -1,7 +1,6 @@
 import { readFileSync } from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { ApiError } from "../dashboard/api.ts";
-import { readJson } from "../dashboard/http.ts";
+import { ApiError, readJson } from "../core/http.ts";
 import type { EventInput } from "../events.ts";
 import { COOKBOOK_DESCRIPTION, cookbookPaths } from "./cookbook/schema.ts";
 import { REACH_DESCRIPTION, reachPaths } from "./reach/reach.ts";

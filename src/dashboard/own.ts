@@ -2,20 +2,14 @@ import { REQUEST_EMBED_MS, type ContextDeps } from "../context.ts";
 import { embed, type OwnCallDeps } from "../llm.ts";
 import { makeJudge, type Judge } from "../memory/save.ts";
 import type { EmbedOf } from "../memory/search.ts";
-import type { TypedError } from "../record.ts";
+import { logOf } from "../events.ts";
 import { todayIn } from "../time.ts";
 import { outboundOf } from "../profiles.ts";
 import type { DashboardDeps } from "./http.ts";
-import { checkSpend, DASHBOARD_CONVERSATION, DASHBOARD_PURPOSE, embedUsd } from "./spend.ts";
+import { checkSpend, DASHBOARD_CONVERSATION, DASHBOARD_PURPOSE, embedUsd, tokens } from "./spend.ts";
 
 /** One call a spending action may make, estimated before it (D5, §10.7): what the estimate route shows and spendRefusal sums. */
 export type Part = { call: "embedding" | "judge" | "reflection" | "completion"; model: string; input_tokens: number; output_tokens: number; usd: number | null };
-/** Input tokens as the estimates count them: 3 characters a token, rounded up. */
-export const tokens = (chars: number) => Math.ceil(chars / 3);
-
-/** A model call's TypedError as an `error` event of this serve run (the dashboard has no stderr of its own). */
-export const logOf = (deps: DashboardDeps) => (e: TypedError) =>
-  deps.event({ kind: "error", code: e.code, owner: e.owner, retry: e.retry, ...(e.message ? { message: e.message } : {}) });
 
 export const todayOf = (deps: DashboardDeps) => () => todayIn(deps.config.timezone);
 

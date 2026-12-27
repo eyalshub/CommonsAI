@@ -12,7 +12,8 @@ import type { WorkerDeps } from "../memory/worker.ts";
 import type { RecordStore } from "../record.ts";
 import type { AppChat } from "../server.ts";
 import { writeRoutes } from "./actions.ts";
-import { ApiError, Download, readRoutes, type Route } from "./api.ts";
+import { ApiError, readJson, SECURITY } from "../core/http.ts";
+import { Download, readRoutes, type Route } from "./api.ts";
 import { CHAT_BODY_LIMIT, chatRoute } from "./chat.ts";
 import { filesBodyLimit, uploadFile } from "./files.ts";
 import type { Reader } from "./reader.ts";
@@ -32,15 +33,8 @@ const PREFIX = "/_commons";
 const API = `${PREFIX}/api/v1`;
 const COOKIE = "commons_session";
 const SESSION_MS = 30 * 24 * 3600 * 1000;
-const BODY_LIMIT = 1024 * 1024;
 const BUDGET_MS = 150;
 const OVERVIEW_BUDGET_MS = 300;
-// §10.5, on every response under /_commons/
-export const SECURITY = {
-  "content-security-policy": "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
-  "x-content-type-options": "nosniff",
-  "referrer-policy": "no-referrer",
-};
 const TYPES: Record<string, string> = {
   ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".json": "application/json",
   ".svg": "image/svg+xml", ".png": "image/png", ".ico": "image/x-icon", ".woff2": "font/woff2",
@@ -58,28 +52,6 @@ export function compile(routes: Route[]) {
       return { route: r, re, names };
     })
     .sort((a, b) => a.names.length - b.names.length);
-}
-
-/** The JSON body, at most `limit` bytes; 413 over it, 400 when it does not parse; undefined for an empty body. */
-export function readJson(req: IncomingMessage, limit = BODY_LIMIT): Promise<unknown> {
-  return new Promise((ok, fail) => {
-    const chunks: Buffer[] = [];
-    let size = 0;
-    req.on("data", (c: Buffer) => {
-      size += c.length;
-      if (size <= limit) chunks.push(c);
-    });
-    req.on("end", () => {
-      if (size > limit) return fail(new ApiError(413, `body is over ${limit} bytes`));
-      const text = Buffer.concat(chunks).toString();
-      try {
-        ok(text ? JSON.parse(text) : undefined);
-      } catch {
-        fail(new ApiError(400, "body is not valid JSON"));
-      }
-    });
-    req.on("error", fail);
-  });
 }
 
 /**

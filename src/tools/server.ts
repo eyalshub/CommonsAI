@@ -1,7 +1,6 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { Config } from "../config.ts";
-import { ApiError, parse } from "../dashboard/api.ts";
-import { readJson } from "../dashboard/http.ts";
+import { ApiError, parse, readJson, TOOLS_PREFIX } from "../core/http.ts";
 import type { EventInput } from "../events.ts";
 import { matchProfile } from "../profiles.ts";
 import type { Cookbook } from "./cookbook/cookbook.ts";
@@ -15,7 +14,6 @@ import { createReach, execFileRunner, serviceRunner, REACH_DESCRIPTION, REACH_SC
  * The tool server (M7.5): HTTP tools under /tools, described by an OpenAPI document the chat UIs register by URL. A client profile token
  * is always required. Each tool family lives in its own folder (reach/, cookbook/); this file routes, authenticates and records events.
  */
-export const TOOLS_PREFIX = "/tools";
 /** `cookbook`: the opened corpus, or the Error from opening it (enabled but missing: 503 per call, NOT found on the probe). */
 /** `scrape`: the test seams of the scrape family (a fake fetch to the sidecar, a fake DNS lookup). */
 export type ToolsDeps = { config: Config; event?: (e: EventInput) => void; run?: Runner; cookbook?: Cookbook | Error; scrape?: { fetch?: typeof fetch; lookup?: Lookup }; upstream?: { env?: NodeJS.ProcessEnv; fetch?: typeof fetch } };

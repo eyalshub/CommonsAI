@@ -1,7 +1,7 @@
 import { z } from "zod";
 import type { ChatStore } from "./chats.ts";
 import type { Config } from "./config.ts";
-import { ApiError, parse } from "./dashboard/api.ts";
+import { ApiError, parse } from "./core/http.ts";
 import type { NewSpaceStore, ProposalStore } from "./dashboard/proposals.ts";
 import { existsSync } from "node:fs";
 import { join } from "node:path";

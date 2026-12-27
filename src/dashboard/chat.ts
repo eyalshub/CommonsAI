@@ -9,13 +9,13 @@ import { complete, type OwnCallDeps } from "../llm.ts";
 import { APP_SESSION_HEADER, appProfile } from "../profiles.ts";
 import type { AppCall, DoneFact } from "../server.ts";
 import { AUTO_ALIAS, readAgentAsked } from "../router.ts";
-import { ApiError, parse } from "./api.ts";
+import { ApiError, parse, SECURITY } from "../core/http.ts";
+import { logOf } from "../events.ts";
 import { asks, ASK_TIMEOUT_MS, withPing } from "./ask.ts";
 import { ARCHITECT_ID, effectiveTools, formatSpaceManifest, listSkills, loadSpace, readSkill, SPACE_ID, SpaceGrants, spacesRoot, spaceProject, type AgentFile, type Space, type SpaceDef } from "../spaces.ts";
 import { checkDocs } from "./files.ts";
 import { chatSystem, runRounds, ToolFrameFilter, type Refusal, type RoundResult } from "./chat-loop.ts";
-import { SECURITY, type DashboardDeps } from "./http.ts";
-import { logOf } from "./own.ts";
+import type { DashboardDeps } from "./http.ts";
 
 const IMAGES_MAX = 4;
 const TEXT_MAX = 200_000;

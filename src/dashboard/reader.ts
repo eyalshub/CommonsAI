@@ -3,7 +3,8 @@ import { isMainThread, parentPort, Worker, workerData } from "node:worker_thread
 import { Catalog } from "../catalog.ts";
 import { Discovery } from "../discovery.ts";
 import type { Config } from "../config.ts";
-import { ApiError, Download, readRoutes } from "./api.ts";
+import { ApiError } from "../core/http.ts";
+import { Download, readRoutes } from "./api.ts";
 import type { DashboardDeps } from "./http.ts";
 import { keepHours } from "./queries.ts";
 

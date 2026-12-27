@@ -19,19 +19,8 @@ const LOOSE: Record<string, string> = {
 };
 /** Wrong-way imports still to remove; Stage 1 ends with []. Never add one. */
 const KNOWN = [
-  "chat-tools -> dashboard/api: ApiError, parse",
-  "dashboard/chat -> dashboard/api: ApiError, parse",
-  "dashboard/chat -> dashboard/http: SECURITY",
-  "dashboard/chat -> dashboard/own: logOf",
-  "dashboard/files -> dashboard/api: ApiError, parse",
-  "dashboard/files -> dashboard/own: tokens",
   "db -> memory/store: REJECT_REASONS",
   "memory/store -> spaces: isSpaceProject",
-  "server -> tools/server: TOOLS_PREFIX",
-  "tools/mcp -> dashboard/api: ApiError",
-  "tools/mcp -> dashboard/http: readJson",
-  "tools/server -> dashboard/api: ApiError, parse",
-  "tools/server -> dashboard/http: readJson",
   "turns -> profiles: UI_TASK_PATTERNS",
 ];
 

@@ -75,3 +75,7 @@ export function eventSink(
     },
   };
 }
+
+/** A model call's TypedError as an `error` event of this serve run (the dashboard has no stderr of its own). */
+export const logOf = (deps: { event: (e: EventInput) => void }) => (e: TypedError) =>
+  deps.event({ kind: "error", code: e.code, owner: e.owner, retry: e.retry, ...(e.message ? { message: e.message } : {}) });

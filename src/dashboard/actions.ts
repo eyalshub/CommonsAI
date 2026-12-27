@@ -12,17 +12,19 @@ import { MEMORY_KINDS, MemoryConflictError, UNASSIGNED, type MemoryRow } from ".
 import { maintain, reflectNow } from "../memory/worker.ts";
 import { ChatStore } from "../chats.ts";
 import { asks } from "./ask.ts";
-import { ApiError, parse, PREVIEW, previewParts, spaceCall, spaceView, type Route } from "./api.ts";
+import { ApiError, parse } from "../core/http.ts";
+import { logOf } from "../events.ts";
+import { PREVIEW, previewParts, spaceCall, spaceView, type Route } from "./api.ts";
 import { toolsState } from "../chat-tools.ts";
 import { complete } from "../llm.ts";
 import { AGENTS_MAX, ARCHITECT_ID, createSpace, createSpaceFromFiles, deleteSkill, listTemplates, loadSpace, SPACE_ID, SpaceGrants, spacesRoot, writeSpaceFile } from "../spaces.ts";
 import { architectPrompt, proposeSpace, WizardError, type Ask } from "../space-wizard.ts";
 import type { DashboardDeps } from "./http.ts";
-import { contextDeps, embedder, embedParts, judgeOf, logOf, ownCalls, spendRefusal, todayOf, tokens, type Part } from "./own.ts";
+import { contextDeps, embedder, embedParts, judgeOf, ownCalls, spendRefusal, todayOf, type Part } from "./own.ts";
 import { outboundOf } from "../profiles.ts";
 import * as q from "./queries.ts";
 import { rebuildClientBody } from "./rebuild.ts";
-import { allowSpend, DASHBOARD_PURPOSE, estimateUsd, spendLimit, spentToday } from "./spend.ts";
+import { allowSpend, DASHBOARD_PURPOSE, estimateUsd, spendLimit, spentToday, tokens } from "./spend.ts";
 
 type Obj = Record<string, any>;
 

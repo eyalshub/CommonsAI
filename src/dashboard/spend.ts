@@ -45,6 +45,9 @@ export function dayStart(date: string, timeZone: string): string {
  */
 export const EMBED_BOUND_USD = 0.001;
 
+/** Input tokens as the estimates count them: 3 characters a token, rounded up. */
+export const tokens = (chars: number) => Math.ceil(chars / 3);
+
 /** A completion's estimate before the call: input at 3 characters per token (rounded up, so high for prose and code) plus `outputTokens`; null without an in and out price. */
 export function estimateUsd(catalog: Catalog, model: string, format: Format, inputChars: number, outputTokens: number): number | null {
   let price;

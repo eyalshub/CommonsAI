@@ -54,7 +54,8 @@ import {
   smartRoute,
   type SmartState,
 } from "./smart-route.ts";
-import { TOOLS_PREFIX, type Tools } from "./tools/server.ts";
+import { TOOLS_PREFIX } from "./core/http.ts";
+import type { Tools } from "./tools/server.ts";
 import { deltaOf, type TurnTracker } from "./turns.ts";
 type Log = (
   e: TypedError,
