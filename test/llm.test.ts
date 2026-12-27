@@ -410,7 +410,7 @@ test("outbound: an embedding input is masked", async () => {
 
 test("outbound: Commons's own prompt templates contain nothing the masker would rewrite", () => {
   for (const t of [CLASSIFIER_SYSTEM, LADDER_SYSTEM, JUDGE_SYSTEM]) {
-    const out = maskOutbound({ system: t, messages: [{ role: "system", content: t }] }, [], "own");
+    const out = maskOutbound({ system: t, messages: [{ role: "system", content: t }] });
     expect(out.count).toBe(0);
     expect(out.body.system).toBe(t);
   }

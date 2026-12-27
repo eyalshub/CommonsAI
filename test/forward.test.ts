@@ -835,7 +835,7 @@ test("402: falls back at once (no same-model retry), the attempt keeps the provi
 // --- Outbound hardening Stage A: what the provider receives ------------------------
 
 const SK = "sk-ant-abcdefghijklmnopqrstu"; // masked as sk-ant…rstu
-const MASKED = "sk-ant…rstu";
+const MASKED = expect.stringMatching(/^(key|file) SECRET_[0-9A-F]{12}$/);
 const OUT = { maskSecrets: true, piiDetect: true, piiMaxChars: 100_000, ownSecrets: [] as string[] };
 const anthropicOk = JSON.stringify({ id: "m", type: "message", role: "assistant", model: "served-model", content: [{ type: "text", text: "ok" }], stop_reason: "end_turn", usage: { input_tokens: 1, output_tokens: 1 } });
 const openaiOk = JSON.stringify({ id: "c", object: "chat.completion", model: "served-model", choices: [{ index: 0, message: { role: "assistant", content: "ok" }, finish_reason: "stop" }], usage: { prompt_tokens: 1, completion_tokens: 1 } });
@@ -853,14 +853,14 @@ const deepFreeze = <T>(v: T): T => {
   return Object.freeze(v);
 };
 
-test("outbound: the provider gets masked user text and untouched tool results; the count and the PII scan ride on Captured; the input is not mutated", async () => {
+test("outbound: the provider gets markers in user text and tool results; the count and the PII scan ride on Captured; the input is not mutated", async () => {
   script = { body: anthropicOk };
   const body = deepFreeze(loopBody());
   const cap = await forward(req({ body, outbound: OUT }), sink());
   const got = received!.body as any;
-  expect(got.messages[0].content).toBe(`key ${MASKED}`);
-  expect(got.messages[2].content[0].content).toBe(`file ${SK}`); // a tool result is never masked
-  expect(cap.outboundMasked).toBe(1);
+  expect(got.messages[0].content).toEqual(MASKED);
+  expect(got.messages[2].content[0].content).toEqual(MASKED);
+  expect(cap.outboundMasked).toBe(2);
   const scan = await cap.piiScan;
   expect(scan).toEqual({ pii: { il_id: 1, email: 1 }, toolResultSecrets: 1, skipped: false }); // new content only: the first message is not scanned again
   for (const leak of ["123456782", "dana", SK]) expect(JSON.stringify(scan)).not.toContain(leak);
@@ -876,12 +876,12 @@ test("outbound off, or absent: the body goes as typed and Captured carries nothi
   }
 });
 
-test("outbound: a translated body (anthropic client, openai provider) is masked in the shape sent, tool messages untouched", async () => {
+test("outbound: a translated body (anthropic client, openai provider) is masked in the shape sent, tool messages too", async () => {
   script = { body: openaiOk };
   await forward(req({ kind: "openai", format: "anthropic", body: loopBody(), outbound: OUT }), sink());
   const msgs = (received!.body as any).messages as any[];
-  expect(msgs.find((m) => m.role === "user").content).toBe(`key ${MASKED}`);
-  expect(msgs.find((m) => m.role === "tool").content).toBe(`file ${SK}`);
+  expect(msgs.find((m) => m.role === "user").content).toEqual(MASKED);
+  expect(msgs.find((m) => m.role === "tool").content).toEqual(MASKED);
 });
 
 test("outbound: a fallback hop is masked too, and the count is the answering hop's", async () => {
@@ -889,8 +889,8 @@ test("outbound: a fallback hop is masked too, and the count is the answering hop
   try {
     const cap = await forward(req({ body: loopBody(), outbound: OUT, fallback: [{ ...resolved("anthropic"), model: "fb-model" }] }), sink());
     expect(models.slice(-2)).toEqual(["served-model", "fb-model"]);
-    expect((received!.body as any).messages[0].content).toBe(`key ${MASKED}`);
-    expect(cap.outboundMasked).toBe(1);
+    expect((received!.body as any).messages[0].content).toEqual(MASKED);
+    expect(cap.outboundMasked).toBe(2);
   } finally {
     byModel = null;
   }
@@ -899,9 +899,105 @@ test("outbound: a fallback hop is masked too, and the count is the answering hop
 test("outbound: prepareBody reports the count through its third argument (0 for a clean body)", () => {
   const sent = { masked: 0 };
   prepareBody(req({ body: loopBody(), outbound: OUT }), undefined, sent);
-  expect(sent.masked).toBe(1);
+  expect(sent.masked).toBe(2);
   const clean = req({ outbound: OUT });
   const out = prepareBody(clean, undefined, sent);
   expect(sent.masked).toBe(0);
   expect((out.messages as any[])[0].content).toBe("hi");
+});
+
+// --- Layer 2: the value comes back on the way to the client -------------------------
+
+/** the marker a provider would see for SK, learned from a first call */
+async function marker(): Promise<string> {
+  script = { body: anthropicOk };
+  await forward(req({ body: loopBody(), outbound: OUT }), sink());
+  return (received!.body as any).messages[0].content.slice(4);
+}
+const pieces = (s: string, n: number) => s.match(new RegExp(`[^]{1,${n}}`, "g"))!;
+const events = (text: string) => text.split("\n\n").flatMap((e) => { const d = e.split("\n").find((l) => l.startsWith("data: "))?.slice(6); return d && d !== "[DONE]" ? [JSON.parse(d)] : []; });
+const anthropicFrames = (text: string, args: string, n: number) => [
+  anthropicScript[0]!,
+  anthropicScript[1]!,
+  ...pieces(text, n).map((t) => sse("content_block_delta", { type: "content_block_delta", index: 0, delta: { type: "text_delta", text: t } })),
+  anthropicScript[4]!,
+  anthropicScript[5]!,
+  ...pieces(args, n).map((t) => sse("content_block_delta", { type: "content_block_delta", index: 1, delta: { type: "input_json_delta", partial_json: t } })),
+  ...anthropicScript.slice(8),
+];
+const openaiFrames = (text: string, args: string, n: number) => [
+  ...pieces(text, n).map((t) => chunk({ id: "c1", choices: [{ index: 0, delta: { content: t }, finish_reason: null }] })),
+  chunk({ id: "c1", choices: [{ index: 0, delta: { tool_calls: [{ index: 0, id: "call_1", type: "function", function: { name: "w", arguments: "" } }] }, finish_reason: null }] }),
+  ...pieces(args, n).map((t) => chunk({ id: "c1", choices: [{ index: 0, delta: { tool_calls: [{ index: 0, function: { arguments: t } }] }, finish_reason: null }] })),
+  chunk({ id: "c1", choices: [{ index: 0, delta: {}, finish_reason: "tool_calls" }] }),
+  chunk({ id: "c1", choices: [], usage: { prompt_tokens: 3, completion_tokens: 4 } }),
+  chunk("[DONE]"),
+];
+const anthropicOut = (text: string) => {
+  const d = events(text).filter((e) => e.type === "content_block_delta");
+  return { text: d.map((e) => e.delta.text ?? "").join(""), args: d.map((e) => e.delta.partial_json ?? "").join("") };
+};
+const openaiOut = (text: string) => {
+  const d = events(text).map((e) => e.choices?.[0]?.delta ?? {});
+  return { text: d.map((x) => x.content ?? "").join(""), args: d.map((x) => x.tool_calls?.[0]?.function.arguments ?? "").join("") };
+};
+
+test.each(["anthropic", "openai", "translated"] as const)("reveal: a %s stream split anywhere gives the client the value; what Commons keeps has the marker", async (mode) => {
+  const m = await marker();
+  const kind = mode === "anthropic" ? "anthropic" : "openai";
+  for (const n of [1, 5, 500]) {
+    script = { contentType: "text/event-stream", frames: (kind === "anthropic" ? anthropicFrames : openaiFrames)(`key is ${m}`, `{"content":"K=${m}"}`, n) };
+    const s = sink();
+    const cap = await forward(req({ kind, format: mode === "openai" ? "openai" : "anthropic", body: { ...loopBody(), stream: true }, outbound: OUT }), s);
+    expect((mode === "openai" ? openaiOut : anthropicOut)(s.text())).toEqual({ text: `key is ${SK}`, args: `{"content":"K=${SK}"}` });
+    expect(cap.error).toBeNull();
+    expect(cap.summary.toolCalls[0]!.arguments).toEqual({ content: `K=${m}` });
+    expect(JSON.stringify(cap.responseBody)).not.toContain(SK);
+    expect(cap.usage.output).toBe(kind === "anthropic" ? 7 : 4);
+  }
+});
+
+test.each(["anthropic", "openai", "translated"] as const)("reveal: a changed marker in a %s tool call ends in an error and the call is never complete", async (mode) => {
+  const m = await marker();
+  const kind = mode === "anthropic" ? "anthropic" : "openai";
+  for (const n of [4, 500]) {
+    script = { contentType: "text/event-stream", frames: (kind === "anthropic" ? anthropicFrames : openaiFrames)("ok", `{"content":"${m.slice(0, 14)}"}`, n) };
+    const s = sink();
+    const cap = await forward(req({ kind, format: mode === "openai" ? "openai" : "anthropic", body: { ...loopBody(), stream: true }, outbound: OUT }), s);
+    const evs = events(s.text());
+    expect(evs.at(-1).error.message).toMatch(/hidden secret/);
+    expect((mode === "openai" ? openaiOut : anthropicOut)(s.text()).args).not.toContain("}");
+    expect(evs.some((e) => e.type === "message_stop" || e.choices?.[0]?.finish_reason)).toBe(false);
+    expect(s.text()).not.toContain("[DONE]");
+    expect(cap.error).toMatchObject({ code: "outbound.marker_changed", owner: "commons" });
+    expect(cap.usage.output).toBe(kind === "anthropic" ? 7 : 4); // drained: the call was billed
+  }
+});
+
+test("reveal: non-stream answers of both formats and the translated one; a changed marker is a 502", async () => {
+  const m = await marker();
+  const a = (v: string) => JSON.stringify({ id: "m", type: "message", role: "assistant", content: [{ type: "text", text: `t ${v}` }, { type: "tool_use", id: "x", name: "w", input: { c: v } }], stop_reason: "tool_use", usage: { input_tokens: 1, output_tokens: 1 } });
+  const o = (v: string) => JSON.stringify({ id: "c", choices: [{ index: 0, message: { role: "assistant", content: `t ${v}`, tool_calls: [{ id: "x", type: "function", function: { name: "w", arguments: JSON.stringify({ c: v }) } }] }, finish_reason: "tool_calls" }], usage: { prompt_tokens: 1, completion_tokens: 1 } });
+  for (const [kind, format, make] of [["anthropic", "anthropic", a], ["openai", "openai", o], ["openai", "anthropic", o]] as const) {
+    script = { body: make(m) };
+    const s = sink();
+    const cap = await forward(req({ kind, format, body: loopBody(), outbound: OUT }), s);
+    expect(s.status).toBe(200);
+    expect(s.text().split(SK)).toHaveLength(3);
+    expect(s.text()).not.toContain(m);
+    expect(JSON.stringify(cap.responseBody)).not.toContain(SK);
+    script = { body: make(m.toLowerCase()) };
+    const bad = sink();
+    const failed = await forward(req({ kind, format, body: loopBody(), outbound: OUT }), bad);
+    expect(bad.status).toBe(502);
+    expect(JSON.parse(bad.text()).error.message).toMatch(/hidden secret/);
+    expect(failed.error?.code).toBe("outbound.marker_changed");
+  }
+});
+
+test("reveal: with no secret in the request the stream passes byte for byte", async () => {
+  script = { contentType: "text/event-stream", frames: [": ping\n\n", ...anthropicScript] };
+  const s = sink();
+  await forward(req({ body: { model: "x", stream: true, messages: [{ role: "user", content: "hi" }] }, outbound: OUT }), s);
+  expect(s.text()).toBe([": ping\n\n", ...anthropicScript].join(""));
 });

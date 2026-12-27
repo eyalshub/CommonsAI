@@ -143,3 +143,14 @@ test("reflection_empty names the rejected candidates when every one was refused"
   }
   expect(sensorAlerts(db, NOW).map((a) => a.message)).toEqual(["Reflection saved nothing: 3 runs on 3 conversations in the last 3 days, 0 memories saved, 6 candidates rejected (Memories, state rejected, shows why)."]);
 });
+
+test("secret_hidden sums the secrets hidden in the last 24 h by kind; nothing hidden raises nothing", () => {
+  const { db } = fresh();
+  const hidden = (id: string, at: string, kinds: object) =>
+    db.prepare("insert into events(id, at, run_id, kind, code, owner, json) values (?, ?, 'run', 'sensor', 'outbound.secret_hidden', 'commons', ?)").run(id, at, JSON.stringify({ kinds }));
+  hidden("a", "2026-11-25T11:00:00Z", { password: 9 }); // older than 24 h
+  expect(sensorAlerts(db, NOW)).toEqual([]);
+  hidden("b", IN, { password: 1, api_key: 2 });
+  hidden("c", IN, { password: 1 });
+  expect(sensorAlerts(db, NOW)).toEqual([{ code: "sensor.secret_hidden", message: "4 secrets were hidden from providers in the last 24 h: 2 passwords, 2 API keys or tokens." }]);
+});

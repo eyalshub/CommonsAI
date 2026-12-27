@@ -1,9 +1,10 @@
 import type { DatabaseSync } from "node:sqlite";
+import type { SecretKind } from "../redact.ts";
 import { addDays, dayStart } from "./spend.ts";
 
 /** Memory Stage 1 §5: the memory pipeline's five counters for one local day. */
 export type SensorCounters = { turns_detected: number; reflections_run: number; candidates_extracted: number; candidates_admitted: number; embed_success_rate: number | null };
-export type SensorAlert = { code: "sensor.no_turns" | "sensor.embed_failing" | "sensor.reflection_empty"; message: string };
+export type SensorAlert = { code: "sensor.no_turns" | "sensor.embed_failing" | "sensor.reflection_empty" | "sensor.secret_hidden"; message: string };
 
 /** Everything the counters and the alerts are made of, for one window [fromIso, toIso). The five metrics read it too (metrics.ts). */
 export type SensorCounts = {
@@ -20,6 +21,10 @@ export const EMBED_MIN_SUCCESS = 0.9;
 export const REFLECTION_EMPTY_MIN_CONVERSATIONS = 3;
 export const REFLECTION_EMPTY_DAYS = 3;
 const DAY_MS = 86_400_000;
+const SECRET_NAMES: Record<SecretKind, [string, string]> = {
+  password: ["password", "passwords"], api_key: ["API key or token", "API keys or tokens"], private_key: ["private key", "private keys"],
+  cookie: ["cookie", "cookies"], own_key: ["key of Commons itself", "keys of Commons itself"],
+};
 
 /** Every read goes through a covering index on `requests` (requests_window) and never a body column (dashboard rule 1). */
 export function sensorCounts(db: DatabaseSync, fromIso: string, toIso: string): SensorCounts {
@@ -71,5 +76,16 @@ export function sensorAlerts(db: DatabaseSync, now: Date): SensorAlert[] {
     .get(new Date(now.getTime() - REFLECTION_EMPTY_DAYS * DAY_MS).toISOString(), toIso) as { n: number; convs: number; saved: number; rejected: number };
   if (runs.convs >= REFLECTION_EMPTY_MIN_CONVERSATIONS && runs.saved === 0)
     alerts.push({ code: "sensor.reflection_empty", message: `Reflection saved nothing: ${runs.n} runs on ${runs.convs} conversations in the last ${REFLECTION_EMPTY_DAYS} days, 0 memories saved${runs.rejected ? `, ${runs.rejected} candidates rejected (Memories, state rejected, shows why)` : ""}.` });
+  // outbound hardening layer 4: what server.ts alertSecrets wrote, summed by kind; never a value
+  const hidden = db.prepare(`select k.key as kind, sum(k.value) as n from events e, json_each(e.json, '$.kinds') k
+      where e.code = 'outbound.secret_hidden' and e.at >= ? and e.at < ? group by k.key`).all(fromIso, toIso) as { kind: string; n: number }[];
+  const total = hidden.reduce((s, h) => s + h.n, 0);
+  if (total) {
+    const parts = Object.entries(SECRET_NAMES).flatMap(([kind, [one, many]]) => {
+      const n = hidden.find((h) => h.kind === kind)?.n;
+      return n ? [`${n} ${n === 1 ? one : many}`] : [];
+    });
+    alerts.push({ code: "sensor.secret_hidden", message: `${total} ${total === 1 ? "secret was" : "secrets were"} hidden from providers in the last 24 h: ${parts.join(", ")}.` });
+  }
   return alerts;
 }

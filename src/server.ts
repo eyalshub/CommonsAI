@@ -33,6 +33,7 @@ import type { EventInput } from "./events.ts";
 import { Cooldowns, pickFallbacks, type Attempt } from "./fallback.ts";
 import { trimOldToolResults, type ToolTrim } from "./tool-trim.ts";
 import { forward, MAX_HOPS, type Captured, type Sink } from "./forward.ts";
+import type { SecretKind } from "./redact.ts";
 import { sensePassive } from "./guardrails/passive.ts";
 import {
   conversationIdOf,
@@ -76,6 +77,7 @@ export type ServerDeps = {
   smart?: SmartState; // M11: per-process smart-routing state (regenerate detection, cap event day)
   clientWindow?: RateWindow; // row 11: each client's requests of the last minute, made on first use
   spendWarned?: string; // M10.5 §2.3: the local day spend.warn was written for, so it is written once a day per process
+  secretsSeen?: Map<string, number>; // hidden secrets already alerted: marker → when (ms); a marker is a keyed hash, never the value
   convWarned?: Set<string>; // conversations spend.conversation_warn was written for, once each per process
 };
 
@@ -90,6 +92,20 @@ function warnConversation(deps: ServerDeps, conversationId: string): void {
     seen.add(conversationId);
     deps.event?.({ kind: "refusal", code: "spend.conversation_warn", owner: "commons", message: `$${spent.toFixed(4)} reported in this conversation, over spend.conversation_warn_usd $${limit.toFixed(2)}`, conversationId, json: { spent, limit_usd: limit } });
   } catch { /* a busy database must not cost the client its answer */ }
+}
+const DAY_MS = 86_400_000;
+/** One `outbound.secret_hidden` event for the secrets of a request not alerted in the last 24 h: kinds and counts only. The history is resent every turn, so without this each turn would alert. */
+function alertSecrets(deps: ServerDeps, secrets: Captured["secrets"], ids: { conversationId: string; requestId?: string }): void {
+  const seen = (deps.secretsSeen ??= new Map());
+  const now = Date.now();
+  for (const [id, at] of seen) if (now - at >= DAY_MS) seen.delete(id);
+  const kinds: Partial<Record<SecretKind, number>> = {};
+  for (const [id, kind] of secrets ?? []) {
+    if (seen.has(id)) continue;
+    seen.set(id, now);
+    kinds[kind] = (kinds[kind] ?? 0) + 1;
+  }
+  if (Object.keys(kinds).length) deps.event?.({ kind: "sensor", code: "outbound.secret_hidden", owner: "commons", message: "secrets were hidden from the provider", ...ids, json: { kinds } });
 }
 const HOOK_ROUTE = "/v1/hooks/claude-code";
 
@@ -1104,6 +1120,7 @@ async function handle(
     } catch (e) {
       log(typed(e, "record.turn_failed"), ids);
     }
+    alertSecrets(deps, captured.secrets, ids);
     sensePassive({ config: deps.config, event: deps.event, log }, rec, captured.summary.text, format, ids); // guardrails, off the response path
     // a used discovered price joins this run's snapshot (C3), also for a catalog entry with no yaml price; an existing key never changes
     const price = deps.runId

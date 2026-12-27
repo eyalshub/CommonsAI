@@ -326,7 +326,7 @@ export const HE = {
   "app.skip": "דילוג לתוכן",
   "app.notFound": "לא נמצא",
   "app.notFoundBody": "אין עמוד \"{page}\". בחרו אחד בצד.",
-  "alert.title": "צינור הזיכרון",
+  "alert.title": "התראות",
   "alert.see": "מעבר לסקירה",
   "nav.label": "עמודים",
   "nav.newChat": "צ׳אט חדש",

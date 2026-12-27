@@ -17,6 +17,7 @@ import {
   jevState,
   type JevAnswer,
 } from "./jev.ts";
+import { maskOutbound } from "./redact.ts";
 import type { OwnCallDeps } from "./llm.ts";
 import type { SwitchReason, TypedError } from "./record.ts";
 import {
@@ -504,7 +505,9 @@ async function decideLadder(
     boundRung: Rung | null,
   ): Promise<Judged> => {
     const first = kind === "first";
-    const result = await jevJudge(jev!, jevState(req.body, jev!, first), first);
+    const o = deps.own.outbound; // Jev is an outside service too: masked before the cut, so no half of a secret is left
+    const body = o?.maskSecrets ? maskOutbound(req.body, o.ownSecrets).body : req.body;
+    const result = await jevJudge(jev!, jevState(body, jev!, first), first);
     const policy = result.ok ? jevRung(result.answer, jev!) : undefined;
     const acted: Acted = result.ok ? "none" : "failed";
     const id = recordJudgment(db, {

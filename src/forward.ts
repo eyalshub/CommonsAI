@@ -1,7 +1,8 @@
 import type { Format, Resolved } from "./catalog.ts";
 import { reasonOf, type Attempt } from "./fallback.ts";
 import { scanRequest, type Scan } from "./pii.ts";
-import { maskOutbound, redactCount } from "./redact.ts";
+import { redactCount, type SecretKind } from "./redact.ts";
+import { hideSecrets, MarkerChanged, revealAnswer } from "./secret-markers.ts";
 import type { TypedError, Usage } from "./record.ts";
 import { sseEvents } from "./sse.ts";
 import { toAnthropicError, toAnthropicMessage } from "./translate/anthropic.ts";
@@ -51,7 +52,8 @@ export type Captured = {
   parseFault: TypedError | null; // a frame Commons could not assemble; the caller logs it, the row is not an error
   translated: boolean; // an Anthropic client on an OpenAI-kind provider
   droppedFields: string[]; // what translation dropped, both directions (toOpenAIRequest, toAnthropicMessage, anthropicStream)
-  outboundMasked?: number | null; // occurrences maskOutbound masked in the body the answering attempt sent; null/absent = masking off
+  outboundMasked?: number | null; // occurrences hidden in the body the answering attempt sent; null/absent = masking off
+  secrets?: ReadonlyMap<string, SecretKind>; // the distinct secrets hidden, by marker (never a value); absent = masking off
   piiScan?: Promise<Scan | null>; // the detect-only sensor on the client body (never rejects; null = it failed); absent = off
 };
 
@@ -64,8 +66,11 @@ const parseArgs = (s: string): unknown => { try { return JSON.parse(s); } catch 
 /** An Anthropic client on an OpenAI-kind provider (D1 = A: the only direction translated). */
 const translating = (req: UpstreamRequest): boolean => req.format === "anthropic" && req.resolved.provider.kind === "openai";
 
+/** What prepareBody hid: occurrences, marker → value for the way back, and the distinct secrets by kind. */
+type Sent = { masked: number; markers?: ReadonlyMap<string, string>; found?: ReadonlyMap<string, SecretKind> };
+
 /** The body as sent upstream: translated when the formats differ (what was dropped goes to `dropped`), then the plan's allowed edits only; the input is not touched. */
-export function prepareBody(req: UpstreamRequest, dropped?: string[], sent?: { masked: number }): Record<string, unknown> {
+export function prepareBody(req: UpstreamRequest, dropped?: string[], sent?: Sent): Record<string, unknown> {
   const out: Record<string, unknown> = { ...(translating(req) ? toOpenAIRequest(req.body, dropped) : req.body), model: req.resolved.model };
   const { kind, url } = req.resolved.provider;
   if (kind === "openai" && out.stream === true) out.stream_options = { ...(out.stream_options as Obj), include_usage: true };
@@ -81,9 +86,9 @@ export function prepareBody(req: UpstreamRequest, dropped?: string[], sent?: { m
     if (out.temperature !== undefined && out.temperature !== 1) { delete out.temperature; dropped?.push("temperature"); }
   }
   if (!req.outbound?.maskSecrets) return out;
-  const m = maskOutbound(out, req.outbound.ownSecrets); // user text only, never tool results; the body shape is the one just built (translated or not)
-  if (sent) sent.masked = m.count;
-  return m.body;
+  const h = hideSecrets(out, req.outbound.ownSecrets); // tool results too: `attempt` puts the values back in the answer; the body shape is the one just built
+  if (sent) Object.assign(sent, { masked: h.count, markers: h.markers, found: h.found });
+  return h.body;
 }
 
 /** The sensor on the client's own body (by reference: prepareBody copies, nothing mutates it), off the response path; never rejects. */
@@ -304,9 +309,16 @@ async function attempt(req: UpstreamRequest, sink: Sink, t0: number, mayFallBack
   const limitMs = stream ? (req.headersTimeoutMs ?? HEADERS_TIMEOUT_MS) : (req.nonStreamTimeoutMs ?? NON_STREAM_TIMEOUT_MS);
   const timer = setTimeout(() => hung.abort(), limitMs);
   try {
-    const sent = { masked: 0 };
+    const sent: Sent = { masked: 0 };
     const payload = JSON.stringify(prepareBody(req, cap.droppedFields, sent));
-    if (req.outbound?.maskSecrets) cap.outboundMasked = sent.masked;
+    if (req.outbound?.maskSecrets) {
+      cap.outboundMasked = sent.masked;
+      cap.secrets = sent.found;
+    }
+    // set only when something was hidden: every other answer passes byte for byte. `cap` keeps the markers, so no value is recorded from the answer
+    const reveal = sent.markers?.size && req.endpoint !== "count_tokens" ? revealAnswer(sent.markers, kind) : null;
+    const stopped = (e: MarkerChanged): TypedError => ({ code: "outbound.marker_changed", owner: "commons", retry: "never", message: e.message });
+    const errorJson = (e: TypedError) => (req.format === "anthropic" ? { type: "error", error: { type: "api_error", message: e.message } } : { error: { type: e.code, code: e.code, message: e.message } });
     const res = await fetch(upstreamUrl(req), { method: "POST", headers: upstreamHeaders(req), body: payload, signal: AbortSignal.any([req.signal, hung.signal]) })
       .finally(() => { if (stream) clearTimeout(timer); });
     cap.status = res.status;
@@ -321,10 +333,11 @@ async function attempt(req: UpstreamRequest, sink: Sink, t0: number, mayFallBack
     for (const name of ["content-type", "retry-after", "request-id", "x-request-id"]) { const v = res.headers.get(name); if (v) outHeaders[name] = v; }
     const isSse = stream && res.ok && (res.headers.get("content-type") ?? "").includes("text/event-stream");
     cap.stream = isSse; // "received as a stream"
-    if (!translated || isSse) head(res.status, outHeaders); // a translated JSON answer is headed once its body is known
-    // passthrough: every byte goes to the sink first, the same bytes are then parsed; translated: the client gets translated bytes below
+    const rewritten = translated || (reveal !== null && res.ok); // the client gets our bytes, not the provider's
+    if (!rewritten || isSse) head(res.status, outHeaders); // a rewritten JSON answer is headed once its body is known
+    // passthrough: every byte goes to the sink first, the same bytes are then parsed; rewritten: the client gets its bytes below
     const tapped = (res.body ?? new ReadableStream<Uint8Array>({ start: (c) => c.close() })).pipeThrough(
-      new TransformStream<Uint8Array, Uint8Array>({ transform(chunk, ctrl) { cap.firstByteMs ??= Date.now() - t0; if (!translated) sink.write(chunk); ctrl.enqueue(chunk); } }),
+      new TransformStream<Uint8Array, Uint8Array>({ transform(chunk, ctrl) { cap.firstByteMs ??= Date.now() - t0; if (!rewritten) sink.write(chunk); ctrl.enqueue(chunk); } }),
     );
     if (isSse) {
       const a = assembler(kind);
@@ -334,14 +347,26 @@ async function attempt(req: UpstreamRequest, sink: Sink, t0: number, mayFallBack
         for await (const ev of sseEvents(tapped)) {
           // a frame the assembler cannot take is a Commons fault, never a reason to stop draining the client's bytes
           let data: Obj | "[DONE]";
-          try { data = ev.data === "[DONE]" ? "[DONE]" : JSON.parse(ev.data); } catch { fault(); continue; }
+          try { data = ev.data === "[DONE]" ? "[DONE]" : JSON.parse(ev.data); } catch { fault(); if (rewritten && !translated && !cap.error) sink.write(ev.raw); continue; }
           // separate guards: a translator throw must not cost the assembler the event (and the row its usage)
-          if (out) try { for (const f of out.feed(data)) sink.write(Buffer.from(f)); } catch { fault(); } // written before the next upstream event is read
+          if (rewritten && !cap.error) // after a stopped tool call the rest is only read, for its usage
+            try {
+              for (const d of reveal && data !== "[DONE]" ? reveal.event(data) : [data]) {
+                if (out) for (const f of out.feed(d)) sink.write(Buffer.from(f)); // written before the next upstream event is read
+                else sink.write(d === data ? ev.raw : Buffer.from(`${ev.event ? `event: ${(d as Obj).type ?? ev.event}\n` : ""}data: ${JSON.stringify(d)}\n\n`));
+              }
+            } catch (e) {
+              if (!(e instanceof MarkerChanged)) fault();
+              else {
+                cap.error = stopped(e);
+                sink.write(Buffer.from(`${req.format === "anthropic" ? "event: error\n" : ""}data: ${JSON.stringify(errorJson(cap.error))}\n\n`));
+              }
+            }
           try { a.feed(data); } catch { fault(); }
           if (data !== "[DONE]" && data.error && typeof data.error === "object") streamError ??= data.error;
         }
       } catch (e) {
-        if (!aborted()) cap.error = { code: "upstream.stream_closed", owner: "provider", retry: "unknown" };
+        if (!aborted()) cap.error ??= { code: "upstream.stream_closed", owner: "provider", retry: "unknown" };
       }
       cap.responseBody = a.body;
       cap.summary = summarize(a.body, kind);
@@ -358,10 +383,19 @@ async function attempt(req: UpstreamRequest, sink: Sink, t0: number, mayFallBack
       for await (const c of tapped) parts.push(c);
       const text = Buffer.concat(parts).toString();
       try { cap.responseBody = JSON.parse(text); } catch { cap.responseBody = text; }
-      if (translated) {
+      if (rewritten) {
         const json = cap.responseBody !== null && typeof cap.responseBody === "object" && !Array.isArray(cap.responseBody);
-        const built = !res.ok ? toAnthropicError(res.status, text) : json ? JSON.stringify(toAnthropicMessage(cap.responseBody as Obj, clientModel, cap.droppedFields)) : null;
-        head(res.status, built === null ? outHeaders : { ...outHeaders, "content-type": "application/json" });
+        let built: string | null = null; // null: the provider's text as it is
+        try {
+          const answer = json && res.ok && reveal ? reveal.body(cap.responseBody as Obj) : (cap.responseBody as Obj);
+          if (!translated) built = json ? JSON.stringify(answer) : null;
+          else built = !res.ok ? toAnthropicError(res.status, text) : json ? JSON.stringify(toAnthropicMessage(answer, clientModel, cap.droppedFields)) : null;
+        } catch (e) {
+          if (!(e instanceof MarkerChanged)) throw e;
+          cap.error = stopped(e);
+          built = JSON.stringify(errorJson(cap.error));
+        }
+        head(cap.error ? 502 : res.status, built === null ? outHeaders : { ...outHeaders, "content-type": "application/json" });
         sink.write(Buffer.from(built ?? text));
       }
       if (!res.ok) {

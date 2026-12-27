@@ -547,7 +547,7 @@ export const EN = {
   "app.skip": "Skip to content",
   "app.notFound": "Not found",
   "app.notFoundBody": "No page \"{page}\". Pick one on the left.",
-  "alert.title": "Memory pipeline",
+  "alert.title": "Alerts",
   "alert.see": "See Overview",
   "nav.label": "Pages",
   "nav.newChat": "New chat",

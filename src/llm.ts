@@ -6,6 +6,7 @@ import { priceRequests, type PricedRow } from "./cost.ts";
 import type { Outbound } from "./forward.ts";
 import { scanOwn, type Scan } from "./pii.ts";
 import { maskOutbound } from "./redact.ts";
+import { hideSecrets } from "./secret-markers.ts";
 
 export type OwnCallDeps = {
   catalog: Catalog; store: RecordStore; conversationId: string; log: (e: TypedError) => void; reflectionRunId?: string;
@@ -31,7 +32,7 @@ type Call = {
   timeoutMs: number;
   signal?: AbortSignal;
   compareGroup?: string;
-  scope?: "client" | "own"; // maskOutbound's scope: a replayed client body (send) is "client"; Commons's own prompts and embedding input are "own" (default)
+  scope?: "client" | "own"; // a replayed client body (send) is "client": hideSecrets, and the stored answer keeps the markers; Commons's own prompts and embedding input are "own" (default): maskOutbound
   check: (body: Obj) => boolean; // false: a 2xx without the expected shape, recorded as upstream.bad_response
 };
 type Outcome = { body: unknown; usage: Usage; error: TypedError | null; ms: number; costUsd: number | null; servedProvider: string; requestId?: string; stopReason?: string | null };
@@ -50,7 +51,7 @@ async function call(deps: OwnCallDeps, c: Call): Promise<Outcome> {
   const timeout = AbortSignal.timeout(c.timeoutMs);
   const signal = c.signal ? AbortSignal.any([c.signal, timeout]) : timeout;
   // forward's rule: OpenRouter reports the real cost only when asked
-  const masked = deps.outbound?.maskSecrets ? maskOutbound(c.body, deps.outbound.ownSecrets, c.scope ?? "own") : null;
+  const masked = deps.outbound?.maskSecrets ? (c.scope === "client" ? hideSecrets : maskOutbound)(c.body, deps.outbound.ownSecrets) : null;
   const outBody = (masked?.body ?? c.body) as Obj;
   // the detect-only sensor reads the body as given, off this path; the row write below waits for it (long settled by then)
   const scan: Promise<Scan | null> | undefined = deps.outbound?.piiDetect

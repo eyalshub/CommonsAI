@@ -4,6 +4,7 @@ import { makeJudge, type Judge } from "../memory/save.ts";
 import type { EmbedOf } from "../memory/search.ts";
 import type { TypedError } from "../record.ts";
 import { todayIn } from "../time.ts";
+import { outboundOf } from "../profiles.ts";
 import type { DashboardDeps } from "./http.ts";
 import { checkSpend, DASHBOARD_CONVERSATION, DASHBOARD_PURPOSE, embedUsd } from "./spend.ts";
 
@@ -23,7 +24,7 @@ export const todayOf = (deps: DashboardDeps) => () => todayIn(deps.config.timezo
  * "dashboard." (compare, eval arms, reflection); either way spentToday counts them.
  */
 export function ownCalls(deps: DashboardDeps, conversationId = DASHBOARD_CONVERSATION): OwnCallDeps {
-  return { catalog: deps.catalog, store: deps.store, conversationId, log: logOf(deps), ...(conversationId === DASHBOARD_CONVERSATION ? {} : { purposePrefix: DASHBOARD_PURPOSE }) };
+  return { catalog: deps.catalog, store: deps.store, conversationId, log: logOf(deps), outbound: outboundOf(deps.config), ...(conversationId === DASHBOARD_CONVERSATION ? {} : { purposePrefix: DASHBOARD_PURPOSE }) };
 }
 
 /** The configured embedder when its provider has a key (as the CLI decides), recorded in cv_dashboard; null means keyword search. */

@@ -127,7 +127,107 @@ test("own secrets: a short one inside a long one never leaves the long one's tai
   expect(redactSecrets(`a ${long} b`, ["sk-abc", long])).toBe("a *** b");
 });
 
-// Outbound masking (Stage A): user text only for a client body; every string for Commons's own calls.
+
+// Layer 1 of secret detection (2026-12-27): shapes that used to pass. Values are fake, joined from parts so no scanner reads one in this file.
+const A = "Zx9Kq2Lm7Pw4Rt8Yv3Nb6Hc1Jd5Gf0Se"; // 32, mixed case and digits
+const B = `${A}aB3dE5fG7h`; // 42
+const HEX = "0123456789abcdef".repeat(2);
+const LEAKS: Record<string, [string, string?]> = {
+  // names in any case, YAML, code
+  "lowercase env": [`db_password=${A}`],
+  "short lowercase password": ["db_password=abc123", "abc123"],
+  "spaces around =": [`DB_PASSWORD = "${A}"`],
+  "yaml password": [`password: ${A}`],
+  "yaml quoted api_key": [`  api_key: "${A}"`],
+  "dotted property": [`spring.datasource.password=${A}`],
+  "name with a suffix": [`API_KEY_PROD=${A}`],
+  "DB_PASS": [`DB_PASS=${A}`],
+  "MYSQL_PWD": [`MYSQL_PWD=${A}`],
+  "camelCase constant": [`const apiKey = "${A}";`],
+  "single-quoted dict": [`config = {'password': '${A}'}`],
+  "aws secret access key": [`aws_secret_access_key = ${B}`],
+  "azure AccountKey": [`AccountName=x;AccountKey=${B}${B}==;EndpointSuffix=x`],
+  "connection string": [`Server=db;User Id=sa;Password=${A};`],
+  "npmrc": [`//registry.npmjs.org/:_authToken=${A}`],
+  "x-api-key header": [`x-api-key: ${A}`],
+  "query parameter": [`https://x.com/a?api_key=${A}&b=1`],
+  "yaml inside a JSON string": [`{"content":"a: 1\\npassword: ${A}\\nb: 2"}`],
+  // other places
+  "bare Bearer": [`Bearer ${A}`],
+  "curl -u": [`curl -u admin:${A} https://x`],
+  "netrc": [`machine h login u password ${A}`],
+  "url password, no user": [`redis://:${A}@h:6379`],
+  "url token": [`https://${A}@github.com/x/y`],
+  "azure sas": [`https://x.blob.core.windows.net/c?sv=2024&sig=${A}%3D`],
+  "slack webhook": [`https://hooks.slack.com/services/T00000000/B00000000/${A.slice(0, 24)}`, A.slice(0, 24)],
+  "discord webhook": [`https://discord.com/api/webhooks/123456789012345678/${B}`],
+  "pem cut before its END": [`-----BEGIN RSA PRIVATE KEY-----\n${B}\n${B}`],
+  "prose, English": [`my password is ${A}`],
+  "prose, Hebrew": [`הסיסמה שלי היא ${A}`],
+  "label, Hebrew": [`סיסמה: ${A}`],
+  // vendor shapes
+  ...Object.fromEntries(
+    ["gho_", "ghu_", "ghs_", "ghr_", "sk_" + "test_", "rk_" + "live_", "whsec_", "xapp-1-A012-1234567890-", "GOCSPX-", "ya29.", "pypi-AgEIcHlwaS5vcmc", "gsk_", "xai-", "r8_", "tvly-", "pplx-", "lin_api_", "ntn_", "hvs.", "dp.pt.", "ATATT3"].map(
+      (p): [string, [string]] => [`vendor ${p}`, [`${p}${B}`]],
+    ),
+  ),
+  "vendor aws sts": ["ASIA" + "IOSFODNN7EXAMPL2", "SFODNN7EXA"],
+  "vendor sendgrid": [`SG.${A.slice(0, 22)}.${B}`],
+  "vendor telegram": [`123456789:AA${A}x`],
+  "vendor twilio": [`SK${HEX}`, HEX],
+  "vendor shopify": [`shpat_${HEX}`, HEX],
+  "vendor databricks": [`dapi${HEX}`, HEX],
+  "vendor digitalocean": [`dop_v1_${HEX}${HEX}`, HEX],
+  "vendor age": [`AGE-SECRET-KEY-1${"QPZRY9X8GF2TVDW0S3JN54KHCE6MUA".repeat(2)}`.slice(0, 74), "GF2TVDW0S3JN54"],
+};
+
+test.each(Object.entries(LEAKS))("masks: %s", (_name, [input, secret = A.slice(8, 24)]) => {
+  const out = redactCount(input);
+  expect(out.text).not.toContain(secret);
+  expect(out.count).toBe(1);
+  expect(redactSecrets(out.text)).toBe(out.text); // a masked value is not masked again
+});
+
+test.each([
+  "max_tokens: 4096",
+  "const token = getToken2(request);",
+  "token = response2.token",
+  "const password = process.env.DB_PASSWORD_2;",
+  "password: string",
+  "password: ${DB_PASSWORD_1}",
+  "api_key: your-api-key-1234567890",
+  "public_key: abcdefgh12345678abcd",
+  "if (password == expected1) return",
+  "PWD=/home/user1/project",
+  "bypass: route66",
+  "primary_key=user_id_1",
+  "token_type: bearer",
+  "tokenizer: cl100k_base_with_extra",
+  "the password is at least 12 characters",
+  "my password is wrong",
+  "הסיסמה שלי היא ארוכה מדי",
+  "docker run -u 1000:1000 image",
+  "curl -u $USER:$PASS https://x",
+  "Bearer authentication-is-required-here",
+  "https://github.com/eyalshub/commons/blob/main/src/redact.ts",
+  "ASIA-PACIFIC-REGION-1",
+  "xai-grok-4-fast-reasoning",
+  "commit 40c2308f0a1b2c3d4e5f60718293a4b5c6d7e8f9",
+  "550e8400-e29b-41d4-a716-446655440000",
+  "DB_PASSWORD=<SECRET_1>",
+])("ordinary text is not masked: %s", (input) => {
+  expect(redactCount(input)).toEqual({ text: input, count: 0 });
+});
+
+test("the new rules stay linear on long hostile text", () => {
+  for (const unit of ["password", "password: ", "a-", "curl -u ", "machine a login ", "-----BEGIN A PRIVATE KEY-----", "Bearer ", "x_token=", "://", "abc1"]) {
+    const input = unit.repeat(Math.ceil(100_000 / unit.length));
+    const t0 = performance.now();
+    redactSecrets(input);
+    expect(performance.now() - t0, unit).toBeLessThan(1000);
+  }
+});
+// maskOutbound: Commons's own calls. A client's body: test/secret-markers.test.ts.
 import { maskOutbound } from "../src/redact.ts";
 
 const SK = "sk-ant-abcdefghijklmnopqrstu"; // 28 characters: masked as sk-ant…rstu
@@ -136,47 +236,6 @@ const freeze = <T>(v: T): T => {
   if (v && typeof v === "object") for (const x of Object.values(v)) freeze(x);
   return Object.freeze(v);
 };
-
-test("maskOutbound masks user text in an Anthropic body and leaves tool results, system and assistant alone", () => {
-  const body = freeze({
-    model: "m",
-    system: `system ${SK}`,
-    tools: [{ name: "t", description: `d ${SK}` }],
-    messages: [
-      { role: "user", content: `key ${SK}` },
-      { role: "assistant", content: [{ type: "text", text: `said ${SK}` }] },
-      { role: "user", content: [{ type: "tool_result", tool_use_id: "a", content: `file ${SK}` }, { type: "text", text: `and ${SK} twice ${SK}` }] },
-    ],
-  });
-  const out = maskOutbound(body);
-  const m = out.body.messages as any[];
-  expect(out.count).toBe(3);
-  expect(m[0].content).toBe(`key ${MASKED}`);
-  expect(m[1]).toBe(body.messages[1]);
-  expect(m[2].content[0]).toBe(body.messages[2].content[0]); // the tool result is the very same object
-  expect(m[2].content[1].text).toBe(`and ${MASKED} twice ${MASKED}`);
-  expect(out.body.system).toBe(`system ${SK}`);
-  expect(out.body.tools).toBe(body.tools);
-});
-
-test("maskOutbound on an OpenAI body: user string and parts masked, tool and system messages alone", () => {
-  const body = freeze({
-    messages: [
-      { role: "system", content: `sys ${SK}` },
-      { role: "user", content: `a ${SK}` },
-      { role: "tool", tool_call_id: "c", content: `out ${SK}` },
-      { role: "user", content: [{ type: "image_url", image_url: { url: "x" } }, { type: "text", text: `b ${SK}` }] },
-    ],
-  });
-  const out = maskOutbound(body);
-  const m = out.body.messages as any[];
-  expect(out.count).toBe(2);
-  expect(m[0]).toBe(body.messages[0]);
-  expect(m[1].content).toBe(`a ${MASKED}`);
-  expect(m[2]).toBe(body.messages[2]);
-  expect(m[3].content[0]).toBe(body.messages[3].content[0]);
-  expect(m[3].content[1].text).toBe(`b ${MASKED}`);
-});
 
 test("maskOutbound: nothing to mask returns the same object; the same input twice gives equal output; an own secret is masked", () => {
   const clean = { messages: [{ role: "user", content: "hello" }] };
@@ -194,15 +253,13 @@ test("maskOutbound never rewrites an object key", () => {
   expect(maskOutbound(body).body).toBe(body);
 });
 
-test("maskOutbound with scope own masks system, every role, and embedding input", () => {
+test("maskOutbound masks system, every role, and embedding input", () => {
   const out = maskOutbound(
     freeze({ system: `s ${SK}`, messages: [{ role: "system", content: `a ${SK}` }, { role: "user", content: `b ${SK}` }], input: [`c ${SK}`, 7] }),
-    [],
-    "own",
   );
   expect(out.count).toBe(4);
   expect(out.body.system).toBe(`s ${MASKED}`);
   expect((out.body.messages as any[]).map((m) => m.content)).toEqual([`a ${MASKED}`, `b ${MASKED}`]);
   expect(out.body.input).toEqual([`c ${MASKED}`, 7]);
-  expect(maskOutbound({ input: `d ${SK}` }, [], "own").body.input).toBe(`d ${MASKED}`);
+  expect(maskOutbound({ input: `d ${SK}` }).body.input).toBe(`d ${MASKED}`);
 });

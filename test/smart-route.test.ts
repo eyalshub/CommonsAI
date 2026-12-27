@@ -598,6 +598,7 @@ async function ladder(
   draw: number,
   routing: Config["routing"] = LADDER,
   models: ModelEntry[] = LADDER_MODELS,
+  outbound?: Config["outbound"],
 ) {
   const spy = vi.spyOn(Math, "random").mockReturnValue(draw);
   const c = await startCommons([ANSWER], {
@@ -606,6 +607,7 @@ async function ladder(
     aliases: { "commons-auto": { pick: "balanced" } },
     routing,
     reply: ladderReply,
+    ...(outbound ? { outbound } : {}),
   });
   const chat = async (messages: Obj[]) => {
     const r = await fetch(`${c.base}/v1/chat/completions`, {
@@ -1676,4 +1678,20 @@ test("pickWeighted: an OpenRouter :free model weighs like an unpriced one (the s
   let n = 0;
   for (let i = 0; i < 1000; i++) if (pickWeighted([cheap!, dear!, free!], price, () => ((i * 0.618) % 1), 0).model === free) n++;
   expect(n).toBeLessThan(150); // ~9% of draws, never most of them
+});
+
+test("jev: a secret in the person's text or the recent turns is masked before Jev gets it", async () => {
+  const SK = "sk-ant-abcdefghijklmnopqrstu";
+  const body = { messages: [{ role: "user", content: `old ${SK}` }, { role: "assistant", content: "ok" }, { role: "user", content: `new ${SK}` }] };
+  const jev = await startJev(() => ({ json: jevReply({ family: "deep", p: MIDDLE }) }));
+  const t = await ladder(0.5, { ...LADDER, jev: { ...JEV_CFG, url: jev.url, timeout_ms: 1000 } }, JEV_MODELS, { mask_secrets: true, pii_detect: false, pii_max_scan_chars: 1000 });
+  try {
+    await t.chat(body.messages);
+    expect(jev.calls.length).toBeGreaterThan(0);
+    expect(JSON.stringify(jev.calls)).not.toContain(SK);
+    expect(JSON.stringify(jev.calls)).toContain("sk-ant…rstu");
+  } finally {
+    await t.close();
+    await jev.close();
+  }
 });
