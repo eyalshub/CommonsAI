@@ -715,6 +715,7 @@ export const EN = {
   "chat.searchDownSearx": "SearXNG",
   "chat.searchDownExtract": "the page reader",
   "chat.tool.searched": "Searched the web",
+  "chat.tool.searchFailed": "Web search failed",
   "chat.tool.pageRead": "1 page read",
   "chat.tool.pagesRead": "{n} pages read",
   "chat.tool.used": "Used {names}",

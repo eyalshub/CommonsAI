@@ -1361,6 +1361,8 @@ describe("chat view", () => {
     expect(msgs[1].canRegen).toBeUndefined();
     expect(msgs[3].canRegen).toBe("u2");
     expect(msgs[3].reply.parts[0]).toMatchObject({ type: "error" });
+    const cut: any[] = displayPath([text("u1", null, "user", "q"), text("a1", "u1", "assistant", "half", "error")] as any, "a1", "cv_9", new Map());
+    expect(cut[1].reply.parts).toEqual([{ type: "text", text: "half" }, expect.objectContaining({ type: "error" })]); // a cut reply never reads as a whole one
     expect(msgs[2].canEdit).toBe(true);
     const old: any[] = displayPath(all, "a1", "cv_9", new Map());
     expect(old[1].reply.done).toEqual({ served_model: "gpt-x", conversation_id: "cv_9" });
@@ -1655,11 +1657,20 @@ test("displayPath: a stored reply's tool parts become its tools and sources", ()
   expect(reply.parts).toEqual([{ type: "text", text: "yes [1]" }]);
 });
 
+test("a pressed .btn (the chat's Search, the Spaces tabs) looks pressed, also in high contrast", () => {
+  const css = readFileSync(join(import.meta.dirname, "..", "ui", "css", "components.css"), "utf8");
+  expect(css).toMatch(/\.btn\[aria-pressed="true"\][^{]*\{[^}]*background: var\(--c-accent-soft\)[^}]*border-color: var\(--c-accent\)/);
+  expect(css.slice(css.indexOf("forced-colors"))).toContain('.btn[aria-pressed="true"]');
+});
+
 test("toolSummary: search and fetch counts, other tools named, none empty", () => {
   const call = (name: string, status = "ok") => ({ id: name + status, name, status }) as any;
   expect(toolSummary([])).toBe("");
   expect(toolSummary([call("search_web"), call("fetch_url"), call("fetch_url"), call("fetch_url", "error")])).toBe("Searched the web · 2 pages read");
   expect(toolSummary([call("fetch_url")])).toBe("1 page read");
+  expect(toolSummary([call("search_web", "error")])).toBe("Web search failed");
+  expect(toolSummary([call("search_web", "error"), call("search_web")])).toBe("Searched the web");
+  expect(toolSummary([call("search_web", "running")])).toBe(""); // its card says Running
   expect(toolSummary([call("search_web"), call("reach_read"), call("dish_lookup"), call("reach_read")])).toBe("Searched the web · Used reach_read, dish_lookup");
 });
 

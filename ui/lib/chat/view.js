@@ -19,12 +19,13 @@ export const SEARCH_TOOLS = ["search_web", "fetch_url"];
 /** The tool names a request turns on: Search means the two web tools, `picked` the rest; each once. @param {{ search: boolean, picked: Iterable<string> }} s @returns {string[]} */
 export const toolsFor = ({ search, picked }) => [...new Set([...(search ? SEARCH_TOOLS : []), ...picked])];
 
-/** One line for the calls of a reply: "Searched the web · 3 pages read · Used reach_read, dish_lookup"; empty when none ran. @param {import("./reducer.js").ToolCall[]} tools */
+/** One line for the calls of a reply: "Searched the web · 3 pages read · Used reach_read, dish_lookup"; a search that only failed is "Web search failed"; empty when none ran. @param {import("./reducer.js").ToolCall[]} tools */
 export function toolSummary(tools) {
-  const searched = tools.some((c) => c.name === "search_web");
+  const searches = tools.filter((c) => c.name === "search_web" && c.status !== "running"); // a running one says so on its own card
+  const searched = !searches.length ? "" : searches.some((c) => c.status === "ok") ? t("chat.tool.searched") : t("chat.tool.searchFailed");
   const pages = tools.filter((c) => c.name === "fetch_url" && c.status === "ok").length;
   const others = [...new Set(tools.filter((c) => !SEARCH_TOOLS.includes(c.name)).map((c) => c.name))];
-  return [searched ? t("chat.tool.searched") : "", pages ? (pages === 1 ? t("chat.tool.pageRead") : t("chat.tool.pagesRead", { n: pages })) : "", others.length ? t("chat.tool.used", { names: others.join(", ") }) : ""].filter(Boolean).join(" · ");
+  return [searched, pages ? (pages === 1 ? t("chat.tool.pageRead") : t("chat.tool.pagesRead", { n: pages })) : "", others.length ? t("chat.tool.used", { names: others.join(", ") }) : ""].filter(Boolean).join(" · ");
 }
 
 /** A source link for the page: http(s) only. @param {string} raw @returns {string | null} */
@@ -129,7 +130,7 @@ export function displayPath(stored, leaf, conversationId, facts, names = new Map
     /** @type {Reply} */
     const reply = facts.get(m.id) ?? {
       status: m.status,
-      parts: text ? [{ type: "text", text }] : m.status === "error" ? [{ type: "error", code: "error", message: t("chat.storedError") }] : [],
+      parts: [...(text ? [{ type: /** @type {const} */ ("text"), text }] : []), ...(m.status === "error" ? [{ type: /** @type {const} */ ("error"), code: "error", message: t("chat.storedError") }] : [])],
       route: null,
       memory: null,
       ask: null,

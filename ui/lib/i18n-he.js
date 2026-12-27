@@ -493,6 +493,7 @@ export const HE = {
   "chat.searchDownSearx": "SearXNG",
   "chat.searchDownExtract": "קורא העמודים",
   "chat.tool.searched": "חיפש ברשת",
+  "chat.tool.searchFailed": "החיפוש ברשת נכשל",
   "chat.tool.pageRead": "עמוד אחד נקרא",
   "chat.tool.pagesRead": "{n} עמודים נקראו",
   "chat.tool.used": "השתמש ב-{names}",

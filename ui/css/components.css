@@ -6,6 +6,7 @@
 .btn-primary:hover { background: var(--c-accent-hover); border-color: var(--c-accent-hover); }
 .btn-ghost { background: transparent; border-color: transparent; }
 .btn-ghost:hover { background: var(--c-panel); border-color: transparent; }
+.btn[aria-pressed="true"] { background: var(--c-accent-soft); color: var(--c-accent-ink); border-color: var(--c-accent); font-weight: 600; }
 .btn-icon { padding: var(--sp-1); inline-size: 2rem; block-size: 2rem; }
 
 .input, .textarea, .select { font: inherit; color: var(--c-fg); background: var(--c-bg); border: 1px solid var(--c-line-strong); border-radius: var(--r-1); padding: var(--sp-1) var(--sp-2); inline-size: 100%; }
@@ -134,6 +135,6 @@ pre.snippet { background: var(--c-panel); border: 1px solid var(--c-line); borde
 /* Windows high contrast: keep the shapes that colour alone draws (system colours only) */
 @media (forced-colors: active) {
   .badge, .tag, .trend, .rail-badge, .alert-banner, .error:not(.toast, .badge) { border: 1px solid CanvasText; }
-  .btn-primary { border-color: Highlight; }
+  .btn-primary, .btn[aria-pressed="true"] { border-color: Highlight; }
   svg.chart .bar { stroke: CanvasText; }
 }
