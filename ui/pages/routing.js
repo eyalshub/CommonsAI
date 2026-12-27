@@ -81,6 +81,28 @@ export function jevView(r) {
     <p class="muted">Counts cover answered calls; calls, failures, latency and cost cover every call. A shadow down is a lower rung Jev suggested and the router did not take.</p>`;
 }
 
+/**
+ * Prompt versions §4.4: the live Jev A/B, one column per prompt version (arm), one row per measure; nothing with fewer than two arms.
+ * The version files are docs/routing-prompts/jev-<version>.md. @param {any} r
+ */
+export function promptAbView(r) {
+  const ab = r.prompt_ab;
+  if (!ab) return "";
+  const arms = /** @type {any[]} */ (ab.arms);
+  const counts = (/** @type {Record<string, number>} */ by) => Object.entries(by).sort().map(([k, n]) => `${k} ${n}`).join(", ") || "—";
+  const small = (/** @type {number | null} */ v) => (v === null ? "n too small" : pct(v));
+  /** @type {[string, (a: any) => any][]} */
+  const measures = [
+    ["Hash", (a) => a.hash], [t("col.chats"), (a) => cellNum(num(a.conversations))], [t("col.family"), (a) => counts(a.byFamily)], [t("col.rung"), (a) => counts(a.byRung)],
+    [t("col.labelOkJudge"), (a) => cellNum(small(a.labelOkJudge))], [t("col.labelOkReflection"), (a) => cellNum(small(a.labelOkReflection))],
+    [t("col.success"), (a) => cellNum(small(a.success))], [t("col.costChat"), (a) => cellNum(a.costPerConv === null ? "n/a" : money(a.costPerConv))],
+    [t("col.escalated"), (a) => cellNum(pct(a.escalatedPct))], ["Models", (a) => counts(a.byModel)],
+  ];
+  return html`<h2>${t("routing.promptAb")}</h2>
+    <p class="muted">Each new chat draws one Jev prompt version and keeps it. Versions and what changed: docs/routing-prompts/. "n too small" under 5 graded chats.</p>
+    ${table({ columns: [t("col.measure"), ...arms.map((a) => a.version)], rows: measures.map(([name, of]) => ({ key: name, cells: [name, ...arms.map(of)] })), empty: t("empty.noRoutedChatIn") })}`;
+}
+
 /** The latest ladder decisions, each opening its conversation. @param {any[]} rows @param {string} tz @returns {import("../lib/view.js").TableModel} */
 export const recentTable = (rows, tz) => ({
   columns: [t("col.at"), t("col.family"), t("col.score"), t("col.rung"), t("col.pool"), t("col.model"), t("col.pick"), t("col.decidedBy"), t("col.outcome")],
@@ -101,6 +123,7 @@ export function view(d, tz) {
     <h2>${t("routing.classifier")}</h2>
     ${table(classifierTable(d.classifier ?? []))}
     ${jevView(d)}
+    ${promptAbView(d)}
     <h2>${t("routing.graderAgreement")}</h2>
     ${a ? facts([[t("label.chatsGradedByBoth"), num(a.conversations)], [t("label.agreeOnTask"), pct(a.agreeTask)], [t("label.agreeOnLabel"), pct(a.agreeLabel)]]) : html`<p class="muted">No ladder chat yet.</p>`}
     <h2>${t("routing.recentDecisions")}</h2>

@@ -95,6 +95,9 @@ routing:
   #   strong_p: 0.5         # rung 3 only when P(level 5) >= this and cheap_fails >= 0.6 (else rung 2); small is checked first
   #   opener_p: 0.7         # first message: opener >= this binds a provisional chat/1
   #   turn_checks: true     # judge every new person turn of a bound chat
+  # ladder_prompt: v1       # the LADDER prompt version (src/route-prompts.ts, docs/routing-prompts/)
+  # prompt_ab:              # a live A/B of Jev prompt versions: each new chat draws one and keeps it; absent = v1 only
+  #   jev: [v1, v2]
 
 tools:
   reach:

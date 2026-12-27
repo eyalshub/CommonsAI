@@ -1,4 +1,5 @@
 import { expect, test, vi } from "vitest";
+import { jevHash, JEV_VERSIONS } from "../src/route-prompts.ts";
 import { Catalog } from "../src/catalog.ts";
 import {
   CLASSIFIER_SYSTEM,
@@ -14,6 +15,7 @@ import { openDb } from "../src/db.ts";
 import { JEV_PROMPT_VERSION } from "../src/jev.ts";
 import type { OwnCallDeps } from "../src/llm.ts";
 import {
+  armOf,
   brokenModels,
   currentTurnToolRounds,
   ladderPool,
@@ -1694,4 +1696,111 @@ test("jev: a secret in the person's text or the recent turns is masked before Je
     await t.close();
     await jev.close();
   }
+});
+
+// Prompt versions (Tasks 2–3): a test Jev version registered while a test runs: v1 with other instructions, or with an `unclear` option.
+const withTestVersion = async (id: string, body: () => Promise<void>, unclear = false) => {
+  JEV_VERSIONS[id] = (first) => {
+    const q = JEV_VERSIONS.v1!(first) as { family: { instructions: string; criteria: Record<string, unknown> } };
+    const criteria = unclear ? { ...q.family.criteria, unclear: { what: "a person could not tell what is asked", not_for: "any clear request" } } : q.family.criteria;
+    return { ...q, family: { ...q.family, instructions: `${q.family.instructions} (${id})`, criteria } };
+  };
+  try {
+    await body();
+  } finally {
+    delete JEV_VERSIONS[id];
+  }
+};
+
+test("armOf: no prompt_ab → v1; a chat's recorded version is kept, even when prompt_ab no longer lists it; else a draw over the arms", async () => {
+  await withTestVersion("vTestArm", async () => {
+    const r = (ab?: string[]) => ({ ...LADDER, ...(ab ? { prompt_ab: { jev: ab } } : {}) });
+    expect(armOf(r(), undefined, () => 0.9)).toBe("v1");
+    expect(armOf(r(), { classifierPrompt: jevHash("vTestArm") } as never, () => 0.9)).toBe("vTestArm");
+    expect(armOf(r(["v1", "vTestArm"]), undefined, () => 0.1)).toBe("v1");
+    expect(armOf(r(["v1", "vTestArm"]), undefined, () => 0.9)).toBe("vTestArm");
+    expect(armOf(r(["v1", "vTestArm"]), { classifierPrompt: "deadbeef" } as never, () => 0.9)).toBe("vTestArm"); // an unknown hash: drawn like a new chat
+  });
+});
+
+test("A/B: arms are drawn per new chat and recorded", async () => {
+  await withTestVersion("vTestAb", async () => {
+    for (const [draw, version] of [[0.9, "vTestAb"], [0.1, "v1"]] as const) {
+      const t = await withJev(inOrder(jevReply({ p: MIDDLE })), {}, { prompt_ab: { jev: ["v1", "vTestAb"] } });
+      vi.spyOn(Math, "random").mockReturnValue(draw);
+      try {
+        expect(await t.chat([u("explain this")])).toBe(200);
+        expect(t.decided()[0]!.classifier_prompt).toBe(jevHash(version));
+        expect(t.jev.calls[0].questions).toEqual(JEV_VERSIONS[version]!(true));
+      } finally {
+        await t.close();
+      }
+    }
+  });
+});
+
+test("A/B: a bound chat keeps its arm; a dropped arm falls back to the default", async () => {
+  await withTestVersion("vTestKeep", async () => {
+    const t = await withJev(inOrder(jevReply({ p: MIDDLE })), {}, { prompt_ab: { jev: ["v1", "vTestKeep"] } });
+    vi.spyOn(Math, "random").mockReturnValue(0.9);
+    try {
+      await t.chat([u("explain this")]);
+      vi.spyOn(Math, "random").mockReturnValue(0.1); // a new draw would give v1: the chat must not redraw
+      await t.chat([u("explain this"), a("..."), u("and more")]);
+      expect(t.jev.calls[1].questions).toEqual(JEV_VERSIONS.vTestKeep!(false));
+      delete JEV_VERSIONS.vTestKeep; // the version is gone from the registry: v1, no throw
+      expect(await t.chat([u("explain this"), a("..."), u("and more"), a("..."), u("and the rest")])).toBe(200);
+      expect(t.jev.calls[2].questions).toEqual(JEV_VERSIONS.v1!(false));
+    } finally {
+      await t.close();
+    }
+  });
+});
+
+test("jev unclear: the LADDER classifier decides, decided_by model, the judgment acted none", async () => {
+  await withTestVersion("vTestUnclear", async () => {
+    const reply = jevReply({ family: "unclear" as never, p: MIDDLE }) as { answers: { family: { probabilities: Record<string, number> } } };
+    reply.answers.family.probabilities.unclear ??= 0.9; // Jev returns a probability for every option asked
+    const t = await withJev(inOrder(reply), {}, { prompt_ab: { jev: ["v1", "vTestUnclear"] } });
+    vi.spyOn(Math, "random").mockReturnValue(0.9);
+    try {
+      expect(await t.chat([u("@chat/2/0.9 something")])).toBe(200);
+      expect(t.decided().map((r) => [r.decided_by, r.family, r.rung, r.classifier_prompt])).toEqual([["model", "chat", 1, LADDER_PROMPT_VERSION]]);
+      expect(t.judgments().map((j) => [j.ok, j.acted])).toEqual([[1, "none"]]);
+      expect(t.classifierCalls()).toBe(1);
+    } finally {
+      await t.close();
+    }
+  }, true);
+});
+
+test("jev unclear on a bound chat: a provisional chat stays provisional; a turn check keeps the bound family at Jev's higher rung", async () => {
+  // a version with `unclear` gets a probability for every option, unclear included
+  const withP = (r: unknown, p = 0.01) => {
+    const x = r as { answers: { family: { probabilities: Record<string, number> } } };
+    x.answers.family.probabilities.unclear ??= p;
+    return x;
+  };
+  const unclear = (p: number[]) => withP(jevReply({ family: "unclear" as never, p }), 0.9);
+  await withTestVersion("vTestBound", async () => {
+    const t = await withJev(inOrder(withP(jevReply({ opener: 0.98 })), unclear(MIDDLE)), {}, { prompt_ab: { jev: ["v1", "vTestBound"] } });
+    vi.spyOn(Math, "random").mockReturnValue(0.9);
+    try {
+      await t.chat([u("hi")]);
+      await t.chat([u("hi"), a("hello"), u("hmm")]);
+      expect(t.decided().map((r) => [r.family, r.rung, r.provisional])).toEqual([["chat", 1, 1]]); // no rebind
+      expect(t.judgments().map((j) => [j.kind, j.acted])).toEqual([["first", "provisional"], ["first", "none"]]);
+    } finally {
+      await t.close();
+    }
+    const s = await withJev(inOrder(withP(jevReply({ family: "code", p: SMALL })), unclear(STRONG)), {}, { prompt_ab: { jev: ["v1", "vTestBound"] } }, [...JEV_MODELS, L("c1", "code", 1), L("c3", "code", 3)]);
+    vi.spyOn(Math, "random").mockReturnValue(0.9);
+    try {
+      await s.chat([u("fix this line")]);
+      await s.chat([u("fix this line"), a("done"), u("now the whole module")]);
+      expect(s.decided().map((r) => [r.decided_by, r.family, r.rung])).toEqual([["model", "code", 1], ["upgrade", "code", 3]]);
+    } finally {
+      await s.close();
+    }
+  }, true);
 });

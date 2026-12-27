@@ -2,7 +2,7 @@ import type { DatabaseSync } from "node:sqlite";
 import { randomBytes } from "node:crypto";
 import type { Catalog, Format, Resolved } from "./catalog.ts";
 import type { Family, Rung } from "./config.ts";
-import { JEV_PROMPT_VERSION, type JevResult } from "./jev.ts";
+import type { JevResult } from "./jev.ts";
 import type { RouteTier } from "./route-rules.ts";
 import type { SwitchReason } from "./record.ts";
 
@@ -136,7 +136,7 @@ export function recordJudgment(db: DatabaseSync, j: Judgment): string {
   const a = j.result.ok ? j.result.answer : null;
   db.prepare(
     "insert into route_judgments(id, conversation_id, at, kind, model, prompt, ok, error, ms, input_tokens, cost_usd, family, family_p, p, score, confidence, opener, cheap_fails, new_task, rung, bound_rung, acted) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-  ).run(id, j.conversationId, j.at, j.kind, a?.model ?? null, JEV_PROMPT_VERSION, a ? 1 : 0, j.result.ok ? null : j.result.error, j.result.ms, a?.inputTokens ?? null, a?.costUsd ?? null,
+  ).run(id, j.conversationId, j.at, j.kind, a?.model ?? null, j.result.prompt, a ? 1 : 0, j.result.ok ? null : j.result.error, j.result.ms, a?.inputTokens ?? null, a?.costUsd ?? null,
     a?.family ?? null, a ? JSON.stringify(a.familyP) : null, a ? JSON.stringify(a.p) : null, a?.score ?? null, a?.confidence ?? null, a?.opener ?? null, a?.cheapFails ?? null, a?.newTask ?? null,
     j.rung, j.boundRung, j.acted);
   return id;

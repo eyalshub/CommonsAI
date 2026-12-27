@@ -126,10 +126,10 @@ test("recordJudgment stores an ok result's answers as columns and JSON (family_p
   const { db } = setup();
   const answer = { model: "jev-1.14.0", family: "code" as const, familyP: { chat: 0.1, code: 0.8, deep: 0.1 }, p: [0.1, 0.2, 0.4, 0.2, 0.1] as [number, number, number, number, number],
     score: 3, confidence: 0.6, opener: 0.05, cheapFails: 0.3, newTask: 0.2, inputTokens: 1200, costUsd: 0.0000504 };
-  const ok = recordJudgment(db, { conversationId: "cv_1", at: T0, kind: "turn", result: { ok: true, answer, ms: 190 }, rung: 2, boundRung: 1, acted: "none" });
+  const ok = recordJudgment(db, { conversationId: "cv_1", at: T0, kind: "turn", result: { ok: true, answer, ms: 190, prompt: JEV_PROMPT_VERSION }, rung: 2, boundRung: 1, acted: "none" });
   expect(ok).toMatch(/^rj_[0-9a-f]{16}$/);
   setJudgmentActed(db, ok, "upgrade");
-  const failed = recordJudgment(db, { conversationId: "cv_1", at: later(1), kind: "first", result: { ok: false, error: "jev.timeout", ms: 1001 }, rung: null, boundRung: null, acted: "failed" });
+  const failed = recordJudgment(db, { conversationId: "cv_1", at: later(1), kind: "first", result: { ok: false, error: "jev.timeout", ms: 1001, prompt: JEV_PROMPT_VERSION }, rung: null, boundRung: null, acted: "failed" });
   expect(db.prepare("select * from route_judgments order by at").all()).toEqual([
     { id: ok, conversation_id: "cv_1", at: T0, kind: "turn", model: "jev-1.14.0", prompt: JEV_PROMPT_VERSION, ok: 1, error: null, ms: 190, input_tokens: 1200, cost_usd: 0.0000504,
       family: "code", family_p: '{"chat":0.1,"code":0.8,"deep":0.1}', p: "[0.1,0.2,0.4,0.2,0.1]", score: 3, confidence: 0.6, opener: 0.05, cheap_fails: 0.3, new_task: 0.2, rung: 2, bound_rung: 1, acted: "upgrade" },
@@ -152,7 +152,7 @@ test("recordDecision round-trips ladder fields; an M11 decision reads back witho
   recordDecision(db, { conversationId: "cv_1", at: T0, tier: "fast", model: "m11", decidedBy: "model", reason: "r", confidence: 0.9 });
   expect(latestDecision(db, "cv_1")).toEqual({ id: expect.any(String), conversationId: "cv_1", at: T0, tier: "fast", model: "m11", decidedBy: "model", reason: "r", confidence: 0.9 });
   const d = { conversationId: "cv_1", at: later(1), tier: "balanced" as const, model: "a2", decidedBy: "model" as const, reason: "r", confidence: 0.8, classifierRequestId: "rq_1",
-    family: "chat" as const, score: 3, rung: 2 as const, pool: ["a1", "a2"], pick: "random" as const, classifierModel: "cls", classifierPrompt: "0cd38e39" };
+    family: "chat" as const, score: 3, rung: 2 as const, pool: ["a1", "a2"], pick: "random" as const, classifierModel: "cls", classifierPrompt: "9e7c4668" };
   recordDecision(db, d);
   expect(latestDecision(db, "cv_1")).toEqual({ id: expect.any(String), ...d });
   expect(db.prepare("select pool from route_decisions where model = 'a2'").get()).toEqual({ pool: '["a1","a2"]' });

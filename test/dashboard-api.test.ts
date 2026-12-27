@@ -19,6 +19,7 @@ import { createSpace, spacesRoot } from "../src/spaces.ts";
 import { newSpaceProposals, proposals } from "../src/dashboard/proposals.ts";
 import { recordJudgment } from "../src/router.ts";
 import { JEV_PROMPT_VERSION } from "../src/jev.ts";
+import { jevHash, JEV_VERSIONS } from "../src/route-prompts.ts";
 import { buildBaseline, writeBaseline } from "../src/baseline.ts";
 import type { DatabaseSync } from "node:sqlite";
 
@@ -607,7 +608,7 @@ test("GET /routing has jev null without judgments and the summary with them; no 
   const at = new Date().toISOString();
   const answer = { model: "jev-1.14.0", family: "deep" as const, familyP: { chat: 0.1, code: 0.1, deep: 0.8 }, p: [0, 0.1, 0.6, 0.3, 0] as [number, number, number, number, number],
     score: 3.2, confidence: 0.7, opener: 0.02, cheapFails: 0.3, newTask: null, inputTokens: 1000, costUsd: 0.000042 };
-  recordJudgment(c.db, { conversationId: "cv_seed_1", at, kind: "first", result: { ok: true, answer, ms: 190 }, rung: 2, boundRung: null, acted: "bind" });
+  recordJudgment(c.db, { conversationId: "cv_seed_1", at, kind: "first", result: { ok: true, answer, ms: 190, prompt: JEV_PROMPT_VERSION }, rung: 2, boundRung: null, acted: "bind" });
   const jev = (await c.api("/routing?range=7d")).body.jev;
   expect(jev).toEqual({
     calls: 1, failures: 0, p50_ms: 190, p90_ms: 190, cost_usd: 0.000042, by_family: { deep: 1 }, by_rung: { "2": 1 }, openers: 0, provisional_rebinds: 0, upgrades: 0, shadow_down: 0,
@@ -728,4 +729,30 @@ test("proposal routes answer from the main thread's stores when a reader is runn
   const pid = proposals.add({ spaceId: "cook", path: "space.yaml", text: "t", expect: null, check });
   expect((await c.api(`/spaces/proposal/${nid}`)).body.id).toBe("fresh");
   expect((await c.api(`/spaces/cook/proposal/${pid}`)).body.text).toBe("t");
+});
+
+test("GET /routing has prompt_ab null with one arm and two arms side by side with two", async () => {
+  const c = await start();
+  JEV_VERSIONS.vTestDash = (first) => ({ ...JEV_VERSIONS.v1!(first), note: "test" });
+  try {
+    const at = new Date().toISOString();
+    const decide = c.db.prepare("insert into route_decisions(id, conversation_id, at, tier, model, decided_by, reason, family, score, rung, pool, pick, classifier_model, classifier_prompt) values (?, ?, ?, ?, ?, ?, 'jev: middle', ?, 3, ?, '[]', 'random', 'jev-1.14.0', ?)");
+    decide.run("rd_a1", "cv_seed_1", at, "balanced", "b1", "model", "chat", 2, JEV_PROMPT_VERSION);
+    expect((await c.api("/routing?range=7d")).body.prompt_ab).toBeNull(); // one arm: nothing to compare
+    decide.run("rd_a2", "cv_seed_2", at, "deep", "d1", "model", "deep", 3, jevHash("vTestDash"));
+    decide.run("rd_a3", "cv_seed_3", at, "fast", "a1", "model", "chat", 1, jevHash("vTestDash"));
+    decide.run("rd_a3u", "cv_seed_3", new Date(Date.now() + 1000).toISOString(), "balanced", "b1", "upgrade", "chat", 2, null); // escalated
+    const ab = (await c.api("/routing?range=7d")).body.prompt_ab;
+    expect(ab.arms.map((x: { version: string }) => x.version)).toEqual(["v1", "vTestDash"]);
+    const [v1, vt] = ab.arms;
+    expect(v1).toMatchObject({ hash: JEV_PROMPT_VERSION, conversations: 1, byFamily: { chat: 1 }, byRung: { "2": 1 }, byModel: { b1: 1 }, escalatedPct: 0, success: null, labelOkJudge: null });
+    expect(vt).toMatchObject({ hash: jevHash("vTestDash"), conversations: 2, byFamily: { deep: 1, chat: 1 }, byRung: { "3": 1, "1": 1 }, byModel: { d1: 1, a1: 1 }, escalatedPct: 0.5 });
+    // no message text: every string leaf is a version, hash, family, model or rung key
+    const leaves = JSON.stringify(ab).match(/"[^"]*"/g)!.map((s) => s.slice(1, -1));
+    const known = new Set(["arms", "version", "hash", "conversations", "byFamily", "byRung", "labelOkJudge", "labelOkReflection", "success", "costPerConv", "escalatedPct", "byModel",
+      "v1", "vTestDash", JEV_PROMPT_VERSION, jevHash("vTestDash"), "chat", "deep", "1", "2", "3", "a1", "b1", "d1"]);
+    expect(leaves.filter((s) => !known.has(s))).toEqual([]);
+  } finally {
+    delete JEV_VERSIONS.vTestDash;
+  }
 });

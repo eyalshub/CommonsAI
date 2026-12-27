@@ -2,7 +2,6 @@ import { createHash } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import type { Catalog, Format, Resolved } from "./catalog.ts";
 import {
-  LADDER_PROMPT_VERSION,
   classify,
   classifyLadder,
   routeText,
@@ -11,13 +10,13 @@ import type { Config, Family, Rung } from "./config.ts";
 import { spentTodayAll } from "./dashboard/spend.ts";
 import type { EventInput } from "./events.ts";
 import {
-  JEV_PROMPT_VERSION,
   jevJudge,
   jevRung,
   jevState,
   type JevAnswer,
 } from "./jev.ts";
 import { maskOutbound } from "./redact.ts";
+import { jevVersionOfHash } from "./route-prompts.ts";
 import type { OwnCallDeps } from "./llm.ts";
 import type { SwitchReason, TypedError } from "./record.ts";
 import {
@@ -434,9 +433,21 @@ const tierOf = (family: Family, rung: Rung): RouteTier =>
         : "balanced"
       : "deep";
 
+/**
+ * Prompt versions §4.4: the Jev prompt version for a chat. A chat that already has a Jev version on record keeps it (even after
+ * `prompt_ab` drops it, so one chat never mixes versions); a new chat, or one whose recorded hash no version has, draws over
+ * `routing.prompt_ab.jev`; without an A/B, v1.
+ */
+export function armOf(routing: Config["routing"], latest: { classifierPrompt?: string | null } | undefined, draw: () => number): string {
+  const kept = jevVersionOfHash(latest?.classifierPrompt);
+  if (kept) return kept;
+  const arms = routing.prompt_ab?.jev;
+  return arms?.length ? arms[Math.min(Math.floor(draw() * arms.length), arms.length - 1)]! : "v1";
+}
+
 type Ladder = { family: Family; rung: Rung };
 type Judged = (
-  | { ok: true; answer: JevAnswer; rung: Rung; why: string }
+  | { ok: true; answer: JevAnswer; rung: Rung; why: string; prompt: string }
   | { ok: false }
 ) & { id: string };
 type Turn = {
@@ -499,6 +510,10 @@ async function decideLadder(
   const routing = config.routing;
   const draw = deps.random ?? Math.random;
   const jev = routing.jev;
+  // the chat's Jev prompt version, from its latest judgment (a chat the LADDER classifier decided has a LADDER hash on its decision); drawn once per request
+  let version: string | undefined;
+  const versionOf = () =>
+    (version ??= armOf(routing, { classifierPrompt: (db.prepare("select prompt from route_judgments where conversation_id = ? order by at desc, rowid desc limit 1").get(conversationId) as { prompt: string } | undefined)?.prompt }, draw));
   /** One Jev call, stored before any commit (acted none or failed; the caller corrects it); a failure is a route.jev_failed event. */
   const judge = async (
     kind: "first" | "turn",
@@ -507,7 +522,7 @@ async function decideLadder(
     const first = kind === "first";
     const o = deps.own.outbound; // Jev is an outside service too: masked before the cut, so no half of a secret is left
     const body = o?.maskSecrets ? maskOutbound(req.body, o.ownSecrets).body : req.body;
-    const result = await jevJudge(jev!, jevState(body, jev!, first), first);
+    const result = await jevJudge(jev!, jevState(body, jev!, first), first, fetch, versionOf());
     const policy = result.ok ? jevRung(result.answer, jev!) : undefined;
     const acted: Acted = result.ok ? "none" : "failed";
     const id = recordJudgment(db, {
@@ -534,13 +549,14 @@ async function decideLadder(
       answer: result.answer,
       rung: policy!.rung,
       why: policy!.why,
+      prompt: result.prompt,
     };
   };
   const jevFields = (j: Judged & { ok: true }) => ({
     confidence: j.answer.confidence,
     score: Math.round(j.answer.score),
     classifierModel: j.answer.model,
-    classifierPrompt: JEV_PROMPT_VERSION,
+    classifierPrompt: j.prompt,
     judgmentId: j.id,
   });
   const mine = (judgmentId: string) =>
@@ -628,18 +644,19 @@ async function decideLadder(
     if (pj?.ok) {
       // PROVISIONAL (an opener's chat/1) → BOUND: the next person turn is judged as a first message; a rebind at any rung, not an upgrade (§5.3 step 1)
       const j = pj;
-      if (j.answer.opener >= jev!.opener_p) return { ...kept, ...here }; // still an opener (acted none): stays provisional
-      const target = pickIn({ family: j.answer.family, rung: j.rung });
+      if (j.answer.opener >= jev!.opener_p || j.answer.family === "unclear") return { ...kept, ...here }; // still an opener, or unclear (acted none): stays provisional, the next turn is judged again
+      const family = j.answer.family;
+      const target = pickIn({ family, rung: j.rung });
       if (!target || turn.capped()) return { ...kept, ...here };
       const d: RouteDecision = {
         ...jevFields(j),
         conversationId,
         at: now,
-        tier: tierOf(j.answer.family, target.rung),
+        tier: tierOf(family, target.rung),
         model: target.model.model,
         decidedBy: "model",
         reason: `rebind; jev: ${j.why}`,
-        family: j.answer.family,
+        family: family,
         rung: target.rung,
         pool: target.names,
         pick: target.how,
@@ -691,10 +708,11 @@ async function decideLadder(
           ? await judge("turn", last.rung)
           : undefined; // over the cap no move can happen
       if (checked?.ok) {
+        const family = checked.answer.family === "unclear" ? last.family : checked.answer.family;
         const down = checked.rung < last.rung;
         const newTask = (checked.answer.newTask ?? 0) >= NEW_TASK_P;
         const why = cold
-          ? checked.rung !== last.rung || checked.answer.family !== last.family
+          ? checked.rung !== last.rung || family !== last.family
             ? "cache_cold"
             : undefined
           : down && newTask
@@ -704,7 +722,7 @@ async function decideLadder(
               : undefined;
         if (why)
           to = {
-            family: checked.answer.family,
+            family,
             rung: checked.rung,
             by: "model",
             reason: `${why}; jev: ${checked.why}`,
@@ -712,7 +730,7 @@ async function decideLadder(
           };
         else if (!upgraded && checked.rung > last.rung)
           to = {
-            family: checked.answer.family,
+            family,
             rung: checked.rung,
             by: "upgrade",
             reason: `jev: ${checked.why}`,
@@ -820,8 +838,11 @@ async function decideLadder(
     }
   } else if (
     jev &&
-    (judged = await judge("first", null).then((j) => (j.ok ? j : undefined)))
+    (judged = await judge("first", null).then((j) =>
+      j.ok && !(j.answer.family === "unclear" && j.answer.opener < jev.opener_p) ? j : undefined,
+    ))
   ) {
+    // a Jev "unclear" (not an opener) falls through to the LADDER classifier below, its judgment left acted none (prompt versions §5.3)
     // Jev first (§5.2): an opener binds a provisional chat/1; otherwise Jev's family at jevRung's rung. A failure falls through to the classifier below
     const j = judged;
     at =
@@ -836,7 +857,7 @@ async function decideLadder(
           }
         : {
             ...jevFields(j),
-            family: j.answer.family,
+            family: j.answer.family as Family, // not unclear: filtered above
             rung: j.rung,
             decidedBy: "model",
             reason: `jev: ${j.why}`,
@@ -859,7 +880,7 @@ async function decideLadder(
         score: c.score,
         classifierRequestId: c.requestId,
         classifierModel: routing.classifier,
-        classifierPrompt: LADDER_PROMPT_VERSION,
+        classifierPrompt: c.prompt,
       };
     } else {
       deps.log({

@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import {
   CLASSIFIER_DEFAULTS,
   type Family,
@@ -6,6 +5,7 @@ import {
 } from "./config.ts";
 import { complete, type OwnCallDeps } from "./llm.ts";
 import type { RouteTier } from "./route-rules.ts";
+import { ladderHash, LADDER_VERSIONS } from "./route-prompts.ts";
 import { personText } from "./turns.ts";
 
 /** M11 §5.2: the classifier's instructions. Asks for one JSON object; Amendment A §10.1 adds `confidence`. */
@@ -17,37 +17,12 @@ export const CLASSIFIER_SYSTEM = `You size a chat request so a gateway can pick 
 - deep: multi-step reasoning, analysis, comparison of several options, planning, design, research, long or attached documents, anything where a weak answer would be costly.
 confidence is how sure you are of the tier. When unsure between two tiers, pick the stronger one. The message may be in Hebrew or English.
 Output ONLY the raw JSON object. Do not include markdown fences, explanations, or <think> tags.`;
-/** Routing ladder §5.3.1: the ladder classifier's instructions, verbatim as approved in the plan (Task 4). Any edit changes LADDER_PROMPT_VERSION. */
-export const LADDER_SYSTEM = `You are the router of a model gateway. Many cheap models and a few strong, expensive ones are available. For the user's message, answer two questions, then reply with exactly one JSON object and nothing else:
-{"family": "chat" | "code" | "deep", "complexity": 1-5, "confidence": 0.0-1.0, "reason": "<one short sentence>"}
 
-Question 1, family: what kind of task is it?
-- code: the task is about code: writing, fixing, reviewing or explaining code, scripts, queries, stack traces, configuration.
-- deep: the task needs real reasoning: multi-step analysis, comparing several options, planning, design or architecture, research, long or attached documents.
-- chat: everything else: questions, explanations, advice, writing or rewriting text, translation, small talk.
+/** Routing ladder §5.3.1: the ladder classifier's instructions, version v1 (src/route-prompts.ts; frozen, a change is a new version). */
+export const LADDER_SYSTEM = LADDER_VERSIONS.v1!;
 
-Question 2, complexity: what is the WEAKEST model that would do this task well?
-1: any tiny model. A greeting, thanks, a one-line fact, a yes/no question.
-2: a small model. A short explanation, translating or rewording a short text, simple arithmetic, a one-line code change.
-3: a solid cheap model. An ordinary question needing a few paragraphs, a short summary, a small self-contained function or fix.
-4: the best of the cheap models. Several connected steps, a longer piece of writing, code across more than one function, advice with trade-offs.
-5: only a strong, expensive model. Hard multi-step reasoning, design, research across sources, long documents, or a task where a weak answer would be costly.
-
-Give your honest estimate; do not round up to be safe. Save 5 for tasks a cheap model would really fail. If you are unsure, say so in confidence: the gateway handles uncertainty itself.
-
-Examples:
-"hi, thanks!" -> {"family":"chat","complexity":1,"confidence":0.95,"reason":"greeting"}
-"translate to French: I will arrive tomorrow" -> {"family":"chat","complexity":2,"confidence":0.9,"reason":"short translation"}
-"why does my python loop print None?" -> {"family":"code","complexity":3,"confidence":0.8,"reason":"small debugging question"}
-"compare three architectures for a payments system and recommend one" -> {"family":"deep","complexity":5,"confidence":0.85,"reason":"multi-option design comparison"}
-
-The message may be in any language.
-Output ONLY the raw JSON object. Do not include markdown fences, explanations, or <think> tags.`;
 /** The first 8 hex chars of sha256(LADDER_SYSTEM): stored on each ladder decision so the dashboard tells prompt versions apart. */
-export const LADDER_PROMPT_VERSION = createHash("sha256")
-  .update(LADDER_SYSTEM)
-  .digest("hex")
-  .slice(0, 8);
+export const LADDER_PROMPT_VERSION = ladderHash("v1");
 
 const TIERS = new Set<string>(["fast", "balanced", "code", "deep"]);
 const FAMILIES = new Set<string>(["chat", "code", "deep"]);
@@ -166,13 +141,10 @@ export async function classify(
   return ask(own, routing, CLASSIFIER_SYSTEM, text, parseTier);
 }
 
-/** Routing ladder: one classifier call with LADDER_SYSTEM; null on timeout, error or an unreadable answer (never throws). Own call, purpose `route`. */
-export async function classifyLadder(
-  own: OwnCallDeps,
-  routing: RoutingConfig,
-  text: string,
-): Promise<(Laddered & { requestId?: string }) | null> {
-  return ask(own, routing, LADDER_SYSTEM, text, parseLadder);
+/** Routing ladder: one classifier call with a LADDER version (default `routing.ladder_prompt`, else v1); null on timeout, error or an unreadable answer (never throws). Own call, purpose `route`. */
+export async function classifyLadder(own: OwnCallDeps, routing: RoutingConfig, text: string, version = routing.ladder_prompt ?? "v1"): Promise<(Laddered & { requestId?: string; prompt: string }) | null> {
+  const r = await ask(own, routing, LADDER_VERSIONS[version] ?? LADDER_SYSTEM, text, parseLadder);
+  return r && { ...r, prompt: LADDER_VERSIONS[version] === undefined ? LADDER_PROMPT_VERSION : ladderHash(version) }; // prompt versions §4.1: the hash of the version asked
 }
 
 async function ask<T>(

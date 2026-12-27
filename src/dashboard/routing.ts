@@ -2,6 +2,7 @@ import type { DatabaseSync } from "node:sqlite";
 import type { Catalog } from "../catalog.ts";
 import type { Config, Family, Rung } from "../config.ts";
 import { priceRequests, type PricedRow } from "../cost.ts";
+import { jevVersionOfHash } from "../route-prompts.ts";
 import type { RouteTier } from "../route-rules.ts";
 import { AUTO_ALIAS } from "../router.ts";
 import { addRunPrice } from "../runs.ts";
@@ -195,6 +196,48 @@ export function ladderTable(db: DatabaseSync, w: Win, lambda: number): LadderRow
 
 /** The share of 1s among the non-null values; null when none. */
 const rate = (xs: (number | null | undefined)[]) => mean(xs.filter((x): x is number => x !== null && x !== undefined).map((x) => (x === 1 ? 1 : 0)));
+
+export type PromptArm = {
+  version: string; hash: string; conversations: number; byFamily: Record<string, number>; byRung: Record<string, number>;
+  labelOkJudge: number | null; labelOkReflection: number | null; success: number | null; costPerConv: number | null; escalatedPct: number; byModel: Record<string, number>;
+};
+
+/**
+ * Prompt versions spec §4.4: the live Jev A/B, one arm per Jev prompt hash among the first ladder decisions Jev made in the window
+ * (classifier_model jev-*). Null with fewer than two arms. success and label_ok are null under REGRET_MIN graded chats ("n too small").
+ * version: the registry id of the hash (src/route-prompts.ts), "unknown" for a hash no current version has.
+ */
+export function promptAb(db: DatabaseSync, w: Win): { arms: PromptArm[] } | null {
+  const reflection = latestOutcome(db, "reflection");
+  const judge = latestOutcome(db, "judge");
+  const rowsOf = db.prepare(`select ${PRICED_COLUMNS} from requests r ${PRICED_JOINS} where r.conversation_id = ? and r.origin = 'client' and r.at >= ? and r.at < ?`);
+  const groups = new Map<string, LadderFirst[]>();
+  for (const f of ladderFirsts(db, w)) {
+    if (!f.classifierModel?.startsWith("jev") || !f.classifierPrompt) continue;
+    (groups.get(f.classifierPrompt) ?? groups.set(f.classifierPrompt, []).get(f.classifierPrompt)!).push(f);
+  }
+  if (groups.size < 2) return null;
+  const tally = (xs: string[]) => xs.reduce<Record<string, number>>((m, k) => ((m[k] = (m[k] ?? 0) + 1), m), {});
+  const arms = [...groups].map(([hash, fs]): PromptArm => {
+    const success = fs.flatMap((f) => { const o = reflection(f.conversationId); return f.escalated ? [0] : o && SUCCESS[o.task] !== undefined ? [SUCCESS[o.task]!] : []; });
+    const okOf = (src: typeof judge) => fs.map((f) => src(f.conversationId)?.label_ok).filter((x): x is number => x !== null && x !== undefined);
+    const okJ = okOf(judge), okR = okOf(reflection);
+    let usd = 0, unknown = false;
+    for (const f of fs) {
+      const c = priceRequests(rowsOf.all(f.conversationId, f.at, w.toIso) as PricedRow[], SNAPSHOT_ONLY);
+      usd += c.agent + c.side;
+      if (c.lines.some((l) => l.unknown)) unknown = true;
+    }
+    return {
+      version: jevVersionOfHash(hash) ?? "unknown", hash, conversations: fs.length,
+      byFamily: tally(fs.map((f) => f.family)), byRung: tally(fs.map((f) => String(f.rung))),
+      labelOkJudge: okJ.length >= REGRET_MIN ? mean(okJ) : null, labelOkReflection: okR.length >= REGRET_MIN ? mean(okR) : null,
+      success: success.length >= REGRET_MIN ? mean(success) : null, costPerConv: unknown ? null : usd / fs.length,
+      escalatedPct: fs.filter((f) => f.escalated).length / fs.length, byModel: tally(fs.map((f) => f.model)),
+    };
+  });
+  return { arms: arms.sort((a, b) => a.version.localeCompare(b.version) || a.hash.localeCompare(b.hash)) };
+}
 
 /** One row per classifier model × prompt version over first ladder decisions the classifier made. */
 export function classifierTable(db: DatabaseSync, w: Win) {

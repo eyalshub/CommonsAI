@@ -1,6 +1,7 @@
 import { expect, it, test } from "vitest";
 import type { JevConfig } from "../src/config.ts";
 import { JEV_PROMPT_VERSION, jevJudge, jevQuestions, jevRung, jevState, parseJev, type JevAnswer } from "../src/jev.ts";
+import { jevHash, JEV_VERSIONS } from "../src/route-prompts.ts";
 
 const KEY = "k-test-jev-0001";
 const cfg: JevConfig = {
@@ -121,4 +122,30 @@ it.each([
 test("jevRung: deep is not forced to rung 3; cheapFails alone never gives rung 3", () => {
   expect(jevRung(answer([0.9, 0.1, 0, 0, 0], 0.9, { family: "deep" }), cfg).rung).toBe(1);
   expect(jevRung(answer([0, 0.1, 0.6, 0.3, 0], 0.9, { cheapFails: 0.99 }), cfg).rung).toBe(2);
+});
+
+const unclearFamily = { type: "choice", choice: "unclear", confidence: 0.8, probabilities: { chat: 0.05, code: 0.05, deep: 0.1, unclear: 0.8 } };
+
+test("parseJev: unclear is read only when the version offers it", () => {
+  const r = response({ family: unclearFamily });
+  expect(parseJev(r, true, 0.042, ["chat", "code", "deep"])).toBeNull();
+  const a = parseJev(r, true, 0.042, ["chat", "code", "deep", "unclear"]);
+  expect(a?.family).toBe("unclear");
+  expect(a?.familyP).toEqual({ chat: 0.05, code: 0.05, deep: 0.1, unclear: 0.8 });
+  expect(parseJev(response(), true, 0.042)?.family).toBe("deep"); // allowed defaults to chat, code, deep (v1)
+});
+
+test("jevJudge: the version asked decides the allowed families and the recorded prompt", async () => {
+  JEV_VERSIONS.vTestUnclear = (first) => {
+    const q = jevQuestions(first) as { family: { criteria: Record<string, unknown> } };
+    return { ...q, family: { ...q.family, criteria: { ...q.family.criteria, unclear: { what: "a person could not tell", not_for: "anything clear" } } } };
+  };
+  try {
+    const r = await jevJudge(cfg, state, true, reply(200, response({ family: unclearFamily })), "vTestUnclear");
+    expect(r).toMatchObject({ ok: true, prompt: jevHash("vTestUnclear"), answer: { family: "unclear" } });
+    const v1 = await jevJudge(cfg, state, true, reply(200, response({ family: unclearFamily })));
+    expect(v1).toMatchObject({ ok: false, error: "jev.unreadable", prompt: JEV_PROMPT_VERSION });
+  } finally {
+    delete JEV_VERSIONS.vTestUnclear;
+  }
 });

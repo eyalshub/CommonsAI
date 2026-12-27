@@ -441,3 +441,12 @@ test("outbound: a config without the block loads with the defaults; a block over
   expect(loadConfig(write(base + "outbound: { mask_secrets: false, pii_max_scan_chars: 500 }\n"), { A: "k" }).outbound).toEqual({ mask_secrets: false, pii_detect: true, pii_max_scan_chars: 500 });
   for (const v of [0, -1]) expect(() => loadConfig(write(base + `outbound: { pii_max_scan_chars: ${v} }\n`), { A: "k" })).toThrow(/^outbound\.pii_max_scan_chars: /);
 });
+
+test("config: unknown prompt version is rejected", () => {
+  expect(() => loadConfig(write(base + "routing: { ladder_prompt: v9 }\n"), { A: "k" })).toThrow(/routing\.ladder_prompt: /);
+  expect(() => loadConfig(write(base + "routing: { prompt_ab: { jev: [v1, v9] } }\n"), { A: "k" })).toThrow(/routing\.prompt_ab\.jev/);
+  expect(() => loadConfig(write(base + "routing: { prompt_ab: { jev: [v1] } }\n"), { A: "k" })).toThrow(/routing\.prompt_ab\.jev/);
+  const c = loadConfig(write(base), { A: "k" });
+  expect(c.routing.ladder_prompt).toBe("v1");
+  expect(c.routing.prompt_ab).toBeUndefined();
+});

@@ -170,7 +170,7 @@ test("jevSummary: exact counts over seeded judgments (ok and failed rows, two pr
   const ans = (family: "chat" | "code" | "deep", newTask: number | null) => ({ model: "jev-1.14.0", family, familyP: { chat: 0.1, code: 0.1, deep: 0.1, [family]: 0.8 }, p: [0.2, 0.2, 0.2, 0.2, 0.2] as [number, number, number, number, number],
     score: 3, confidence: 0.5, opener: 0.1, cheapFails: 0.1, newTask, inputTokens: 1000, costUsd: 0.25 });
   const j = (at: string, ms: number, result: "ok" | "failed", family: "chat" | "code" | "deep", rung: 1 | 2 | 3 | null, acted: Acted, newTask: number | null = null, kind: "first" | "turn" = "turn") =>
-    recordJudgment(db, { conversationId: "cv1", at, kind, result: result === "ok" ? { ok: true, answer: ans(family, newTask), ms } : { ok: false, error: "jev.timeout", ms }, rung, boundRung: 1, acted });
+    recordJudgment(db, { conversationId: "cv1", at, kind, result: result === "ok" ? { ok: true, answer: ans(family, newTask), ms, prompt: "465cab59" } : { ok: false, error: "jev.timeout", ms, prompt: "465cab59" }, rung, boundRung: 1, acted });
   j("2026-11-17T10:00:00Z", 100, "ok", "chat", 1, "provisional", null, "first");
   j("2026-11-17T10:01:00Z", 150, "ok", "deep", 3, "rebind", null, "first");
   j("2026-11-17T10:02:00Z", 200, "ok", "deep", 3, "none", 0.85);
