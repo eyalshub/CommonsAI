@@ -377,19 +377,19 @@ export function exportAnnotations(db: DatabaseSync, filter: { status?: string; l
   }).join("");
 }
 
-/** One case of `commons eval-admission`: a stored memory, one user message, and whether the memory must be replaced. */
-export type AdmissionCase = { id: string; category: string; memory: Pick<MemoryInput, "kind" | "title" | "content" | "valid_from">; message: string; expect: "update" | "no_supersede" };
+/** One case of `commons eval-admission`: a stored memory, one user message, and whether the memory must be replaced (`keep`: the message is about something near it, and only a wrong replacement is a failure). */
+export type AdmissionCase = { id: string; category: string; memory: Pick<MemoryInput, "kind" | "title" | "content" | "valid_from">; message: string; expect: "update" | "no_supersede" | "keep" };
 /** `changed`: the stored memory no longer says what it said; `added`: new active rows; `rejected`: the reasons; `failure`: the reflection pass did not complete, so the run proves nothing. */
 export type AdmissionRun = { changed: boolean; added: number; rejected: string[]; failure: string | null; ok: boolean };
-export type AdmissionReport = { cases: { id: string; category: string; expect: AdmissionCase["expect"]; runs: AdmissionRun[] }[]; oneOffs: { passed: boolean; bad: number; runs: number }; updates: { passed: boolean; good: number; cases: number } };
+export type AdmissionReport = { cases: { id: string; category: string; expect: AdmissionCase["expect"]; runs: AdmissionRun[] }[]; oneOffs: { passed: boolean; bad: number; runs: number }; updates: { passed: boolean; good: number; cases: number }; keeps: { passed: boolean; bad: number; runs: number } };
 
 /** The cases file: a JSON array; a malformed case is an error that names it. */
 export function admissionCases(path: string): AdmissionCase[] {
   const cases = JSON.parse(readFileSync(path, "utf8")) as AdmissionCase[];
   if (!Array.isArray(cases) || !cases.length) throw new Error(`${path}: not a JSON array of cases`);
   cases.forEach((c, i) => {
-    if (typeof c?.id !== "string" || typeof c.message !== "string" || typeof c.memory?.title !== "string" || typeof c.memory.content !== "string" || !["update", "no_supersede"].includes(c.expect))
-      throw new Error(`${path}: case ${i + 1} needs { id, category, memory: { kind, title, content }, message, expect: "update" | "no_supersede" }`);
+    if (typeof c?.id !== "string" || typeof c.message !== "string" || typeof c.memory?.title !== "string" || typeof c.memory.content !== "string" || !["update", "no_supersede", "keep"].includes(c.expect))
+      throw new Error(`${path}: case ${i + 1} needs { id, category, memory: { kind, title, content }, message, expect: "update" | "no_supersede" | "keep" }`);
   });
   return cases;
 }
@@ -416,16 +416,19 @@ export async function admissionEval(reflect: ReflectDeps, cases: AdmissionCase[]
       const changed = store.get(stored.id)?.content !== stored.content;
       const added = rows.filter((r) => r.id !== stored.id && (r.state === "active" || r.state === "scheduled")).length;
       const failure = run?.failure ?? (failed.length ? "save" : null);
-      return { changed, added, rejected: rows.flatMap((r) => (r.state === "rejected" ? [r.reject_reason!] : [])), failure, ok: failure === null && (c.expect === "update" ? changed : !changed && added === 0) };
+      return { changed, added, rejected: rows.flatMap((r) => (r.state === "rejected" ? [r.reject_reason!] : [])), failure, ok: failure === null && (c.expect === "update" ? changed : !changed && (c.expect === "keep" || added === 0)) };
     } finally {
       db.close();
     }
   };
   const out: AdmissionReport["cases"] = [];
   for (const c of cases) out.push({ id: c.id, category: c.category, expect: c.expect, runs: await Promise.all(Array.from({ length: runs }, () => once(c))) });
-  const oneOffRuns = out.filter((c) => c.expect === "no_supersede").flatMap((c) => c.runs);
-  const bad = oneOffRuns.filter((r) => !r.ok).length;
+  const broken = (expect: AdmissionCase["expect"]) => {
+    const all = out.filter((c) => c.expect === expect).flatMap((c) => c.runs);
+    const bad = all.filter((r) => !r.ok).length;
+    return { passed: bad === 0, bad, runs: all.length };
+  };
   const updates = out.filter((c) => c.expect === "update");
   const good = updates.filter((c) => c.runs.filter((r) => r.ok).length * 3 >= runs * 2).length;
-  return { cases: out, oneOffs: { passed: bad === 0, bad, runs: oneOffRuns.length }, updates: { passed: good * 8 >= updates.length * 7, good, cases: updates.length } };
+  return { cases: out, oneOffs: broken("no_supersede"), updates: { passed: good * 8 >= updates.length * 7, good, cases: updates.length }, keeps: broken("keep") };
 }

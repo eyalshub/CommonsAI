@@ -286,9 +286,10 @@ function admissionDeps(items: (message: string) => unknown[], label: "update" | 
   };
 }
 
-test("the admission set: 12 synthetic cases, 8 updates and 4 one-offs; a malformed case is named", () => {
+test("the admission set: 16 synthetic cases, 8 updates, 4 one-offs and 4 to keep; a malformed case is named", () => {
   const cases = admissionCases(SET);
-  expect(cases.map((c) => c.id)).toEqual(["1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12"]);
+  expect(cases.map((c) => c.id)).toEqual(["1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15", "16"]);
+  expect(cases.filter((c) => c.expect === "keep").map((c) => c.id)).toEqual(["13", "14", "15", "16"]);
   expect(cases.filter((c) => c.expect === "no_supersede").map((c) => c.id)).toEqual(["9", "10", "11", "12"]);
   const bad = join(mkdtempSync(join(tmpdir(), "commons-adm-")), "bad.json");
   writeFileSync(bad, JSON.stringify([cases[0], { id: "x" }]));
@@ -297,12 +298,13 @@ test("the admission set: 12 synthetic cases, 8 updates and 4 one-offs; a malform
 
 test("admissionEval: a judge that always updates replaces the 8; the guard holds the 3 one-offs with a marker, case 11 has none and needs the judge", async () => {
   const cases = admissionCases(SET);
-  const quoteOf = (user: string) => cases.find((c) => user.includes(c.message.slice(0, 12).replace(/'/g, "&apos;")))!.message.slice(0, 60);
+  const quoteOf = (user: string) => cases.find((c) => user.includes(c.message.slice(0, 16).replace(/'/g, "&apos;")))!.message.slice(0, 60);
   const deps = admissionDeps((user) => [{ kind: "preference", about: "user", quote: quoteOf(user), title: "New", content: "A new value for this rule" }]);
   const r = await admissionEval(deps, cases, 2);
   expect(r.updates).toEqual({ passed: true, good: 8, cases: 8 });
   expect(r.oneOffs).toEqual({ passed: false, bad: 2, runs: 8 });
-  expect(r.cases.filter((c) => c.runs.some((x) => !x.ok)).map((c) => c.id)).toEqual(["11"]);
+  expect(r.cases.filter((c) => c.runs.some((x) => !x.ok)).map((c) => c.id)).toEqual(["11", "13", "14", "15", "16"]);
+  expect(r.keeps).toEqual({ passed: false, bad: 8, runs: 8 }); // the same judge replaces what it should keep
   expect(r.cases[8]!.runs[0]).toEqual({ changed: false, added: 0, rejected: ["one_off"], failure: null, ok: true });
 });
 

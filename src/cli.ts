@@ -639,6 +639,7 @@ async function evalAdmission(): Promise<void> {
       for (const [i, x] of c.runs.entries())
         console.log(`${c.id}  ${c.category}  run ${i + 1}  ${x.ok ? "ok" : "NOT OK"}  ${x.changed ? "replaced" : "kept"}  added ${x.added}  rejected ${x.rejected.length ? x.rejected.join(",") : 0}${x.failure ? `  failure ${x.failure}` : ""}`);
     console.log(`one-offs leave no trace: ${r.oneOffs.passed ? "pass" : "fail"} (${r.oneOffs.bad} of ${r.oneOffs.runs} runs broke it)`);
+    console.log(`nearby memories stay: ${r.keeps.passed ? "pass" : "fail"} (${r.keeps.bad} of ${r.keeps.runs} runs broke it)`);
     console.log(`updates land: ${r.updates.passed ? "pass" : "fail"} (${r.updates.good} of ${r.updates.cases} cases, 7 of 8 needed)`);
   } catch (e) {
     fail((e as Error).message); // an unreadable or malformed set

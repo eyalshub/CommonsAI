@@ -154,10 +154,12 @@ async function save(deps: SaveDeps, input: MemoryInput): Promise<SaveDecision> {
   const exact = top.find((c) => c.exact);
   // Rows of the item's own project first: a global (or other-scope) row is never rewritten from here, so its own match must win.
   const own = (c: Candidate) => Number(c.row.project === incoming.project);
-  const asked = exact ? [] : top.filter(askable).sort((a, b) => own(b) - own(a));
   // Only reflection may be refused, and it asks with no neighbour too: what the user typed, or what was admitted before, is never refused here.
   const mayRefuse = source === "reflection";
-  const ask = !exact && (mayRefuse || source === "direct" || asked.length > 0); // direct: the judge also names the kind
+  const always = mayRefuse || source === "direct"; // direct: the judge also names the kind
+  // A judge that is asked anyway sees the nearest rows however far: "very short" and "several paragraphs" are 0.65 apart (eval-admission, 2026-12-27).
+  const asked = exact ? [] : top.filter((c) => always || askable(c)).sort((a, b) => own(b) - own(a));
+  const ask = !exact && (always || asked.length > 0);
   let judgeMs = 0;
   let verdict: Verdict | null = null;
   if (ask) {

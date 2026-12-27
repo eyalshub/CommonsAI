@@ -31,7 +31,7 @@ test("quoteFound: a quote that appears only in the assistant context line is not
   expect(quoteFound("always deploy on Fridays", userText, mask)).toBe(false);
 });
 
-const base = { about: "user" as const, content: "Uses pnpm for every install", once: false };
+const base = { kind: "fact" as const, about: "user" as const, content: "Uses pnpm for every install", once: false };
 
 test("hardRules: null when everything passes; ungrounded first; then wrong_subject, world_fact, task_state, too_vague, one_off", () => {
   expect(hardRules(base, true)).toBeNull();
@@ -71,4 +71,18 @@ test("5a: admission checks the quote, then the rules; a one-time marker in an or
   expect(admission({ ...base, content: "First visited London in 2019", quote: first }, first, mask)).toBeNull();
   expect(admission({ ...base, quote: "never said this" }, first, mask)).toBe("ungrounded");
   expect(admission({ ...base, about: "world", quote: first }, first, mask)).toBe("world_fact");
+});
+
+test("a new wish (preference, constraint, procedure) whose quote is for one time is one_off; a fact with the same words is not", () => {
+  const quote = "write a sort, and this time add comments";
+  for (const kind of ["preference", "constraint", "procedure"] as const) expect(admission({ ...base, kind, quote }, quote, mask)).toBe("one_off");
+  for (const kind of ["fact", "identity"] as const) expect(admission({ ...base, kind, quote }, quote, mask)).toBeNull();
+});
+
+test("a quote cut short of its one-time word is read with its whole clause, not with the clause or line beside it", () => {
+  const wish = { ...base, kind: "preference" as const };
+  const said = "כתוב פונקציית מיון, והפעם הוסף הערות שמסבירות כל שלב, אני מלמד מישהו.";
+  expect(admission({ ...wish, quote: "הוסף הערות שמסבירות כל שלב, אני מלמד מישהו" }, said, mask)).toBe("one_off");
+  expect(admission({ ...wish, quote: "answer me in English" }, "From now on answer me in English, and this time add a joke", mask)).toBeNull();
+  expect(admission({ ...wish, quote: "answer me in English" }, "only this time\nanswer me in English", mask)).toBeNull();
 });

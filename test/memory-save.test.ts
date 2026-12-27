@@ -506,3 +506,11 @@ test("5b: judgePrompt carries the quote and every neighbour by id, escaped", () 
   for (const r of [a, b]) expect(user).toContain(`<existing id="${r.id}"`);
   expect(judgePrompt(rule("three"), [], TODAY).user).toContain("No existing memories are close to it.");
 });
+
+test("reflection and the direct path show the judge the nearest rows however far they are; a typed memory only the close ones", async () => {
+  const far = { kind: "preference", title: "Style", content: "Keep answers very short", project: "p1" } as const;
+  for (const [source, outcome] of [["reflection", "superseded"], ["direct", "superseded"], ["cli", "created"]] as const) {
+    const s = judged(far, (n) => (n ? { label: "update", target: n.id } : { label: "distinct" }), source);
+    expect(await saveMemory(s.deps, rule("wants several paragraphs from now on")), source).toMatchObject({ outcome });
+  }
+});

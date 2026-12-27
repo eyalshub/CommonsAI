@@ -1,7 +1,7 @@
-import { normalizeText, type RejectReason } from "./store.ts";
+import { normalizeText, type MemoryKind, type RejectReason } from "./store.ts";
 
 /** What the hard rules read of a reflected item (Stage 2 spec §6); `reflect.ts`'s ReflectedMemory has them all. */
-export type AdmitItem = { about: "user" | "other_person" | "world" | "task"; content: string; once: boolean };
+export type AdmitItem = { about: "user" | "other_person" | "world" | "task"; content: string; once: boolean; kind: MemoryKind };
 
 const ENTITIES: Record<string, string> = { "&amp;": "&", "&lt;": "<", "&gt;": ">", "&quot;": '"', "&apos;": "'", "&#39;": "'" };
 /** The model reads the transcript XML-escaped (prompts.ts), so a copied quote may carry entities; one pass, so `&amp;lt;` is `&lt;`. */
@@ -34,9 +34,24 @@ export function hardRules(item: AdmitItem, quoteOk: boolean): RejectReason | nul
   return null;
 }
 
+/** The quote grown to the ends of its clause in the user's line: the model may copy "add comments" and leave "this time" out. The quote itself when no line holds it. */
+function clauseOf(quote: string, userText: string, mask: (t: string) => string): string {
+  const lines = userText.split("\n").map((l) => fold(l, mask));
+  for (const q of [quote, decodeQuote(quote)].map((t) => fold(t, mask))) {
+    const line = lines.find((l) => l.includes(q));
+    if (!line) continue;
+    const at = line.indexOf(q);
+    return /[^,.;:!?]*$/.exec(line.slice(0, at))![0] + q + /^[^,.;:!?]*/.exec(line.slice(at + q.length))![0];
+  }
+  return quote;
+}
+
+/** Kinds that say how the person wants things done: "this time" in the quote limits the wish itself. In a fact it may only date it ("I just now moved"). */
+const WISHES: MemoryKind[] = ["preference", "constraint", "procedure"];
+
 /** The deterministic answer for one reflected item against its chunk's user text: why it is refused, or null. Reflection and the dry run share it. */
 export function admission(item: AdmitItem & { quote: string }, userText: string, mask: (t: string) => string): RejectReason | null {
-  return hardRules(item, quoteFound(item.quote, userText, mask));
+  return hardRules({ ...item, once: item.once || (WISHES.includes(item.kind) && oneOffQuote(clauseOf(item.quote, userText, mask))) }, quoteFound(item.quote, userText, mask));
 }
 
 /** Case-folded substrings of a quote that limit it to one time (spec §7). "from now on" is deliberately not one. */

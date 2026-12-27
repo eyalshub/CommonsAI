@@ -54,6 +54,7 @@ Every memory needs a "quote": the person's own exact words from a USER line that
 Lines marked "ASSISTANT (context, not evidence)" only show what the person was replying to: they are never a source of a quote or of a memory.
 "about" says whom the memory is about: user = the person, their work, tools or preferences; other_person = someone else's life; world = a general fact that is not about the person; task = the state of the work in progress. Only "user" memories are kept, so use the others only when the person said it.
 "once" is true when the person limits it to this time only ("only this time", "just for now"); otherwise false.
+A lasting request about how to answer them (language, length, format, tone, how formal to be) is a preference, also when the rest of the message asks for something else.
 "content" keeps any context the person named, for example "in Claude Code, answer in English".
 Durable facts only, never task state: what is being worked on, a step in progress or an error being fixed is not a memory.
 Preserve exact dates (resolved to YYYY-MM-DD against the session/today date), durations, quantities, frequencies, and specific entity names inside "content"—never generalize numbers or dates away.
