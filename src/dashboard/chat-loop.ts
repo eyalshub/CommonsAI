@@ -34,15 +34,13 @@ const sum = (a: number | null, b: number | null) => (a === null && b === null ? 
 /** Drops the tool-call deltas of an OpenAI event stream and passes everything else on, as whole events whatever the chunking. */
 export class ToolFrameFilter {
   private buf = "";
+  private readonly dec = new TextDecoder(); // stream mode keeps a character split across chunks whole
   /** @returns the text to forward now (complete events only) */
   push(chunk: Uint8Array): string {
-    this.buf += Buffer.from(chunk).toString("utf8");
-    const at = this.buf.lastIndexOf("\n\n");
-    if (at < 0) return "";
-    const ready = this.buf.slice(0, at + 2);
-    this.buf = this.buf.slice(at + 2);
-    return ready
-      .split("\n\n")
+    this.buf += this.dec.decode(chunk, { stream: true });
+    const events = this.buf.split(/\r?\n\r?\n/);
+    this.buf = events.pop()!;
+    return events
       .filter((e) => e !== "")
       .filter((e) => !isToolCallEvent(e))
       .map((e) => `${e}\n\n`)
@@ -50,7 +48,7 @@ export class ToolFrameFilter {
   }
   /** The unfinished tail at the end of the stream, if it is not a tool call. */
   flush(): string {
-    const rest = this.buf;
+    const rest = this.buf + this.dec.decode();
     this.buf = "";
     return rest && !isToolCallEvent(rest) ? rest : "";
   }
@@ -60,8 +58,8 @@ function isToolCallEvent(event: string): boolean {
   const data = event.split("\n").filter((l) => l.startsWith("data:")).map((l) => l.slice(5).trimStart()).join("\n");
   if (!data.includes("tool_calls")) return false;
   try {
-    const d = JSON.parse(data) as { choices?: { delta?: { tool_calls?: unknown } }[] };
-    return d.choices?.some((c) => c.delta?.tool_calls !== undefined) ?? false;
+    const d = JSON.parse(data) as { choices?: { delta?: { tool_calls?: unknown[] | null } }[] };
+    return d.choices?.some((c) => !!c.delta?.tool_calls?.length) ?? false; // some providers send null or [] beside ordinary text
   } catch {
     return false;
   }

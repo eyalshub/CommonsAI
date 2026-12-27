@@ -16,7 +16,8 @@ async function answer(res) {
   const body = await res.json().catch(() => null);
   if (res.ok) return body;
   if (res.status === 401) throw new ApiError(401, "The dashboard session ended (serve restarted?). Open a fresh link: run `commons dashboard`.");
-  throw new ApiError(res.status, body?.error ?? `${res.status} ${res.statusText}`);
+  // the dashboard's own errors are a string; a refusal of the /v1 pipeline (POST chat) is `{ message, type, code }`
+  throw new ApiError(res.status, body?.error?.message ?? body?.error ?? `${res.status} ${res.statusText}`);
 }
 
 /** GET a route; empty query values are left out. A 503 (the reader restarting) is tried once more. @param {string} path @param {Record<string, string | number | boolean | null | undefined>} [query] */

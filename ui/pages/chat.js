@@ -105,12 +105,20 @@ function cacheFor(key) {
   return c;
 }
 
-/** Reads the chat back; false when it could not (what is shown stays). @param {string} chatId */
-async function refresh(chatId) {
+/**
+ * Reads the chat back; false when it could not, or when `turn` is not stored (a refusal stores nothing): what is shown stays.
+ * Only the turn that owns the stream may replace what is shown while one runs. @param {string} chatId @param {{ ctrl: AbortController, parentId: string | null }} [turn] the turn that just ended
+ */
+async function refresh(chatId, turn) {
   try {
     const b = await get(`chats/${encodeURIComponent(chatId)}`);
-    if (thread.chatId !== chatId) return false;
-    Object.assign(thread, { conversationId: b.chat.conversation_id, stored: b.messages, pending: null });
+    if (thread.chatId !== chatId || thread.ctrl !== (turn?.ctrl ?? null)) return false;
+    if (turn) {
+      const known = new Set(thread.stored.map((m) => m.id));
+      if (!b.messages.some((/** @type {import("../lib/chat/view.js").Stored} */ m) => m.parent_id === turn.parentId && !known.has(m.id))) return false;
+      thread.pending = null;
+    }
+    Object.assign(thread, { conversationId: b.chat.conversation_id, stored: b.messages });
     if ((b.chat.space_id ?? null) !== thread.spaceId) {
       thread.spaceId = b.chat.space_id ?? null;
       void loadTools();
@@ -121,10 +129,7 @@ async function refresh(chatId) {
     thread.tasks = Array.isArray(b.tasks) ? b.tasks : [];
     if (thread.poll) clearTimeout(thread.poll);
     thread.poll = null;
-    if (thread.run?.status === "running") {
-      // an agent works while the tab may have been closed: read the chat again until its run ends
-      thread.poll = setTimeout(() => void refresh(chatId).then((ok) => ok && notify(thread.run?.status === "running" ? undefined : t("chat.finished"))), 5000);
-    }
+    if (thread.run?.status === "running") pollRun(chatId);
     chatsChanged();
     if (b.chat.title === null) setTimeout(chatsChanged, 4000); // the title comes from a side call after the reply
     void loadMemories(chatId, b.chat.conversation_id);
@@ -132,6 +137,14 @@ async function refresh(chatId) {
   } catch {
     return false;
   }
+}
+
+/** An agent works while the tab may have been closed: reads the chat again until its run ends, never over a reply being streamed. @param {string} chatId */
+function pollRun(chatId) {
+  thread.poll = setTimeout(() => {
+    if (busy()) return pollRun(chatId);
+    void refresh(chatId).then((ok) => ok && notify(thread.run?.status === "running" ? undefined : t("chat.finished")));
+  }, 5000);
 }
 
 /** The memories saved from this chat's conversation (the worker writes them after the chat goes quiet, so this is read again whenever the chat is read). @param {string} chatId @param {string} conversationId */
@@ -164,6 +177,7 @@ async function run({ parentId, parts }) {
   if (route(location.hash).id !== chatId) history.replaceState(null, "", link("chat", chatId));
   const reply = /** @type {Msg & { role: "assistant" }} */ ({ id: `live${++seq}`, role: "assistant", reply: emptyReply() });
   thread.editing = null;
+  const before = thread.leaf;
   thread.leaf = parentId;
   thread.pending = [...(parts ? [/** @type {Msg} */ ({ id: `live${++seq}`, role: "user", text: parts.map((p) => (p.type === "text" ? p.text : "")).join(""), images: parts.flatMap((p) => (p.type === "image" ? [p.data_url] : [])), docs: parts.flatMap((p) => (p.type === "doc" ? [{ name: thread.fileNames.get(p.file_id) ?? p.file_id }] : [])) })] : []), reply];
   const names = toolsFor({ search: thread.search, picked: thread.picked }).filter((n) => thread.toolList?.tools.some((x) => x.name === n));
@@ -183,23 +197,37 @@ async function run({ parentId, parts }) {
     const status = /** @type {{ status?: number }} */ (e).status;
     reply.reply = ctrl.signal.aborted ? stopReply(reply.reply) : failReply(reply.reply, /** @type {Error} */ (e).message, status ? String(status) : undefined);
   }
-  if (thread.ctrl === ctrl) thread.ctrl = null;
-  if (thread.chatId !== chatId || !thread.pending?.includes(reply)) return notify(); // left for another chat: say nothing about the old reply
+  if (thread.ctrl !== ctrl) return notify(); // left for another chat: say nothing about the old reply
   const r = reply.reply;
   const mid = r.done?.message_id;
   if (mid) thread.facts.set(mid, r);
   notify();
   // a stopped reply is stored when the engine notices the abort: give it a moment
   if (r.status === "stopped") await new Promise((done) => setTimeout(done, 800));
-  if (thread.chatId === chatId && (await refresh(chatId))) caches.clear();
+  // still busy until the store is read: a message sent before that would follow the wrong parent
+  const stored = thread.ctrl === ctrl && (await refresh(chatId, { ctrl, parentId }));
+  if (thread.ctrl !== ctrl) return notify();
+  thread.ctrl = null;
+  if (stored) caches.clear();
+  else if (!parts) thread.leaf = before; // a regenerate that was not stored: the old reply is still the one to follow
+  else if (r.status === "error") restoreDraft(parts);
   const err = r.parts.find((p) => p.type === "error");
   notify(r.status === "stopped" ? t("chat.stoppedLive") : err?.type === "error" ? t("chat.failed", { message: err.message }) : t("chat.finished"));
+}
+
+/** Puts a message the engine refused back in the composer, unless something new was written there. @param {SentPart[]} parts */
+function restoreDraft(parts) {
+  if (thread.draft || thread.images.length || thread.docs.length) return;
+  thread.draft = parts.map((p) => (p.type === "text" ? p.text : "")).join("");
+  thread.images = parts.flatMap((p) => (p.type === "image" ? [p] : []));
+  thread.docs = parts.flatMap((p) => (p.type === "doc" ? [{ name: thread.fileNames.get(p.file_id) ?? p.file_id, state: /** @type {const} */ ("ready"), file_id: p.file_id }] : []));
 }
 
 /** Another version of a message: follow its newest branch. @param {string | null} id */
 function go(id) {
   if (!id || busy()) return;
   thread.leaf = leafFrom(thread.stored, id);
+  thread.pending = null; // a refused turn left on screen belongs to the branch left
   notify();
 }
 
@@ -569,7 +597,7 @@ export class Chat extends Component {
     this.onRef = (/** @type {HTMLTextAreaElement | null} */ el) => { this.input = el; };
     this.onChange = (/** @type {string | undefined} */ end) => {
       if (end !== undefined) {
-        this.setState({ v: this.state.v + 1, live: end });
+        this.setState({ v: this.state.v + 1, live: end, draft: thread.draft }); // a refused message came back to the draft
         // back to the composer only from nowhere or the composer: never out of the palette or a link the reader is on
         const a = document.activeElement;
         if (!a || a === document.body || a.closest?.(".composer")) this.input?.focus();
@@ -597,7 +625,7 @@ export class Chat extends Component {
     this.submit = () => {
       const text = thread.draft;
       const docs = thread.docs.flatMap((d) => (d.state === "ready" && d.file_id ? [{ type: /** @type {const} */ ("doc"), file_id: d.file_id }] : []));
-      if ((!text.trim() && !thread.images.length && !docs.length) || thread.ctrl || thread.docs.some((d) => d.state === "uploading")) return;
+      if ((!text.trim() && !thread.images.length && !docs.length) || thread.ctrl || thread.loading || thread.docs.some((d) => d.state === "uploading")) return;
       const parts = [...(text.trim() ? [{ type: /** @type {const} */ ("text"), text }] : []), ...thread.images, ...docs];
       Object.assign(thread, { draft: "", images: [], docs: [], imageError: "" });
       this.pinned = true;
@@ -649,7 +677,7 @@ export class Chat extends Component {
     if (id && id !== thread.chatId) {
       resetTo(id);
       void openChat(id);
-    } else if (!id && thread.chatId && route(location.hash).state.new !== "1") history.replaceState(null, "", link("chat", thread.chatId));
+    } else if (!id && thread.chatId && route(location.hash).state.new !== "1" && !route(location.hash).state.model) history.replaceState(null, "", link("chat", thread.chatId));
   }
 
   /** `new=1` and `model=` act once, then leave the hash; read from location so a stale prop never clears the thread twice. */
