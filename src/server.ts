@@ -21,7 +21,7 @@ import {
   applyContext,
   type ContextDeps,
   type ContextResult,
-} from "./context.ts";
+} from "./memory/context.ts";
 import type { Dashboard } from "./dashboard/http.ts";
 import {
   spendLimit,

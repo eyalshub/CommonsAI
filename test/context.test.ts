@@ -1,6 +1,6 @@
 import { describe, expect, test, vi } from "vitest";
 import type { DatabaseSync } from "node:sqlite";
-import { applyContext, contextQuery, itemBytes, previewSearch, renderBlock, REQUEST_EMBED_MS, requestEmbedOf, turnKey, withBlock, type ContextDeps, type ContextResult } from "../src/context.ts";
+import { applyContext, contextQuery, itemBytes, previewSearch, renderBlock, REQUEST_EMBED_MS, requestEmbedOf, turnKey, withBlock, type ContextDeps, type ContextResult } from "../src/memory/context.ts";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { Catalog } from "../src/models/catalog.ts";

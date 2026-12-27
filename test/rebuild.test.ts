@@ -6,7 +6,7 @@ import { rebuildClientBody, rebuildForwarded } from "../src/dashboard/rebuild.ts
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { applyContext } from "../src/context.ts";
+import { applyContext } from "../src/memory/context.ts";
 import { openDb } from "../src/store/db.ts";
 import { MemoryStore } from "../src/memory/store.ts";
 import { RecordStore } from "../src/store/record.ts";

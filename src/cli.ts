@@ -13,7 +13,7 @@ import { Discovery } from "./models/discovery.ts";
 import { baselineModel, snapshotRoutingPrices } from "./dashboard/routing.ts";
 import { type CompareSource, renderCompareTable, runCompare } from "./compare.ts";
 import { type Config, defaultConfigText, loadConfig, loadDotEnv, setupNeeded } from "./config.ts";
-import { requestEmbedOf, type ContextDeps } from "./context.ts";
+import { requestEmbedOf, type ContextDeps } from "./memory/context.ts";
 import { keepWarm } from "./models/keepwarm.ts";
 import { createDashboard } from "./dashboard/http.ts";
 import { startReader, warmUp } from "./dashboard/reader.ts";

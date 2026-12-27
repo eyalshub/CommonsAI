@@ -1,4 +1,4 @@
-import { REQUEST_EMBED_MS, type ContextDeps } from "../context.ts";
+import { REQUEST_EMBED_MS, type ContextDeps } from "../memory/context.ts";
 import { embed, type OwnCallDeps } from "../models/llm.ts";
 import { makeJudge, type Judge } from "../memory/save.ts";
 import type { EmbedOf } from "../memory/search.ts";

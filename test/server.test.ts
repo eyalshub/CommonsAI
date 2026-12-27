@@ -11,7 +11,7 @@ import { createServer as createHttpServer, request as httpRequest } from "node:h
 import type { AddressInfo } from "node:net";
 import { Catalog, type DiscoveredSource } from "../src/models/catalog.ts";
 import type { DiscoveredModel } from "../src/models/discovery.ts";
-import { requestEmbedOf } from "../src/context.ts";
+import { requestEmbedOf } from "../src/memory/context.ts";
 import { COMMONS_CONVERSATION } from "../src/models/llm.ts";
 import { renderCostTable, priceRequests } from "../src/models/cost.ts";
 import type { EmbedOf } from "../src/memory/search.ts";

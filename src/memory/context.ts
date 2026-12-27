@@ -1,12 +1,12 @@
 import type { DatabaseSync } from "node:sqlite";
-import type { Format } from "./models/catalog.ts";
-import { embed, type OwnCallDeps } from "./models/llm.ts";
-import { escapeXml } from "./memory/prompts.ts";
-import { searchMemories, type EmbedOf, type MemoryHit } from "./memory/search.ts";
-import type { MemoryStore } from "./memory/store.ts";
-import type { TypedError } from "./store/record.ts";
-import { weekdayOf } from "./time.ts";
-import { personText, turnKey, type Delta } from "./store/turns.ts";
+import type { Format } from "../models/catalog.ts";
+import { embed, type OwnCallDeps } from "../models/llm.ts";
+import { escapeXml } from "./prompts.ts";
+import { searchMemories, type EmbedOf, type MemoryHit } from "./search.ts";
+import type { MemoryStore } from "./store.ts";
+import type { TypedError } from "../store/record.ts";
+import { weekdayOf } from "../time.ts";
+import { personText, turnKey, type Delta } from "../store/turns.ts";
 
 export { turnKey };
 

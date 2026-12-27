@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import type { DatabaseSync } from "node:sqlite";
 import type { Catalog } from "./models/catalog.ts";
 import { runCompare, type CompareDeps } from "./compare.ts";
-import { previewSearch, type ContextDeps } from "./context.ts";
+import { previewSearch, type ContextDeps } from "./memory/context.ts";
 import { priceRequests, type PricedRow } from "./models/cost.ts";
 import { rebuildClientBody } from "./dashboard/rebuild.ts";
 import { estimateUsd } from "./models/spend.ts";

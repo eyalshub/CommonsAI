@@ -3,7 +3,7 @@ import type { DatabaseSync } from "node:sqlite";
 import type { MeasureConfig } from "../config.ts";
 import { UNASSIGNED } from "../memory/store.ts";
 import { addDays } from "../models/spend.ts";
-import { countersOf, sensorCounts, type SensorCounts } from "./sensors.ts";
+import { countersOf, sensorCounts, type SensorCounts } from "../memory/sensors.ts";
 import { todayIn } from "../time.ts";
 import { namedIn } from "../tool-name.ts";
 import { byHour, costLookup, isCacheBreak, percentile, PROFILE_SQL, promptSize, REQUESTS_PER_HOUR, ROW_JOINS, TURN_START_JOIN, turnStarts, windowOf, windowRows, type CostedRow, type Window } from "./queries.ts";

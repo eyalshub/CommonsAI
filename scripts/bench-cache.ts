@@ -6,7 +6,7 @@
 import { randomUUID } from "node:crypto";
 import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
-import { renderBlock, withBlock } from "../src/context.ts";
+import { renderBlock, withBlock } from "../src/memory/context.ts";
 import type { MemoryHit } from "../src/memory/search.ts";
 
 type Message = { role: string; content: string };
