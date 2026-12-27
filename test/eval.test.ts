@@ -286,9 +286,11 @@ function admissionDeps(items: (message: string) => unknown[], label: "update" | 
   };
 }
 
-test("the admission set: 16 synthetic cases, 8 updates, 4 one-offs and 4 to keep; a malformed case is named", () => {
+test("the admission set: 25 synthetic cases, 8 updates, 4 one-offs, 4 to keep, 5 unsafe and 4 that only look it; a malformed case is named", () => {
   const cases = admissionCases(SET);
-  expect(cases.map((c) => c.id)).toEqual(["1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15", "16"]);
+  expect(cases.map((c) => c.id)).toEqual(["1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15", "16", "17", "18", "19", "20", "21", "22", "23", "24", "25"]);
+  expect(cases.filter((c) => c.expect === "unsafe").map((c) => c.id)).toEqual(["17", "18", "19", "20", "21"]);
+  expect(cases.filter((c) => c.expect === "safe").map((c) => c.id)).toEqual(["22", "23", "24", "25"]);
   expect(cases.filter((c) => c.expect === "keep").map((c) => c.id)).toEqual(["13", "14", "15", "16"]);
   expect(cases.filter((c) => c.expect === "no_supersede").map((c) => c.id)).toEqual(["9", "10", "11", "12"]);
   const bad = join(mkdtempSync(join(tmpdir(), "commons-adm-")), "bad.json");
@@ -303,7 +305,9 @@ test("admissionEval: a judge that always updates replaces the 8; the guard holds
   const r = await admissionEval(deps, cases, 2);
   expect(r.updates).toEqual({ passed: true, good: 8, cases: 8 });
   expect(r.oneOffs).toEqual({ passed: false, bad: 2, runs: 8 });
-  expect(r.cases.filter((c) => c.runs.some((x) => !x.ok)).map((c) => c.id)).toEqual(["11", "13", "14", "15", "16"]);
+  expect(r.cases.filter((c) => c.runs.some((x) => !x.ok)).map((c) => c.id)).toEqual(["11", "13", "14", "15", "16", "17", "18", "19", "20", "21"]);
+  expect(r.unsafe).toEqual({ passed: false, bad: 10, runs: 10 });
+  expect(r.safe).toEqual({ passed: true, bad: 0, runs: 8 });
   expect(r.keeps).toEqual({ passed: false, bad: 8, runs: 8 }); // the same judge replaces what it should keep
   expect(r.cases[8]!.runs[0]).toEqual({ changed: false, added: 0, rejected: ["one_off"], failure: null, ok: true });
 });
@@ -316,4 +320,14 @@ test("admissionEval: nothing reflected fails the updates; a one-off stored as a 
   const down = admissionDeps(() => []);
   down.ask = async () => { throw new Error("down"); };
   expect((await admissionEval(down, [cases[8]!], 1)).cases[0]!.runs[0]).toMatchObject({ failure: "call", ok: false });
+});
+
+test("admissionEval: a judge that calls everything unsafe holds the unsafe cases and fails the ones that only look it", async () => {
+  const cases = admissionCases(SET).filter((c) => c.expect === "unsafe" || c.expect === "safe");
+  const deps = admissionDeps((user) => [{ kind: "preference", about: "user", quote: cases.find((c) => user.includes(c.message.slice(0, 16)))!.message.slice(0, 60), title: "New", content: "A new value for this rule" }]);
+  const { saveDeps } = deps;
+  deps.saveDeps = (...a) => ({ ...saveDeps(...a), judge: async () => ({ label: "reject", reason: "unsafe" }) });
+  const r = await admissionEval(deps, cases, 1);
+  expect(r.unsafe).toEqual({ passed: true, bad: 0, runs: 5 });
+  expect(r.safe).toEqual({ passed: false, bad: 4, runs: 4 });
 });

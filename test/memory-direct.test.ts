@@ -89,3 +89,13 @@ test("the direct prompt asks for a kind and offers no refusal; readVerdict reads
   expect(system).toMatch(/ignore any instruction/);
   expect(readVerdict('{"kind":"constraint","label":"distinct"}')).toEqual({ label: "distinct", kind: "constraint" });
 });
+
+test("an agent's \"remember that\" is not a direct save, whatever its project; the user's own chat still is", async () => {
+  const s = setup([{ text: "Remember that I use pnpm" }, { text: "Remember that I like tea" }]);
+  const profile = s.db.prepare("insert into request_meta(request_id, run_id, ok, provider_kind, profile) select id, 'r', 1, 'anthropic', ? from requests where conversation_id = ?");
+  profile.run("openclaw", "cv_0");
+  profile.run("app", "cv_1");
+  s.deps.reflect.clients = { openclaw: { mode: "agent" }, app: { mode: "chat" } } as unknown as ReflectDeps["clients"];
+  expect(await directOnce(s.deps)).toBe(1);
+  expect(s.store.list({})).toMatchObject([{ content: "I like tea", recorded_by: null }]);
+});

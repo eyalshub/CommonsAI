@@ -28,7 +28,7 @@ const oneLine = (s: string) => s.replace(/\s+/g, " ").trim();
 
 /**
  * One scan for turns that start with a direct phrase: each is saved at once, without waiting for a quiet conversation, and never refused (the judge
- * only names the kind and a duplicate or update). A failed save is logged and tried again on the next poll. Returns how many turns were saved.
+ * only names the kind and a duplicate or update). An agent's conversation is passed over, whatever its project. A failed save is logged and tried again on the next poll. Returns how many turns were saved.
  */
 export async function directOnce(deps: WorkerDeps): Promise<number> {
   if (!deps.direct) return 0;
@@ -50,12 +50,12 @@ export async function directOnce(deps: WorkerDeps): Promise<number> {
     const text = directText(t.prompt_text);
     if (!text) continue;
     const content = oneLine(text).slice(0, CONTENT_MAX);
-    const recordedBy = recordedByOf(db, t.conversation_id, deps.reflect.clients);
+    if (recordedByOf(db, t.conversation_id, deps.reflect.clients)) continue; // an agent's words are not the user's order: reflection and its judge decide
     try {
       const save: SaveDeps = { ...deps.direct(t.conversation_id), source: "direct" };
       await saveMemory(save, {
         kind: "fact", title: content.slice(0, TITLE_MAX), content, project: t.project ?? UNASSIGNED, quote: text.slice(0, QUOTE_MAX),
-        source_conversation_id: t.conversation_id, idempotency_key: `direct:${t.id}`, ...(recordedBy ? { recorded_by: recordedBy } : {}),
+        source_conversation_id: t.conversation_id, idempotency_key: `direct:${t.id}`,
       });
       saved++;
     } catch (e) {

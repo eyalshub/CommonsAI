@@ -7,7 +7,7 @@ export type MemoryKind = (typeof MEMORY_KINDS)[number];
 export const MEMORY_STATES = ["active", "scheduled", "superseded", "rejected"] as const;
 export type MemoryState = (typeof MEMORY_STATES)[number];
 /** Why admission refused a candidate (Stage 2 spec §6): the deterministic rules, then the judge's; the memories.reject_reason check is built from this list. */
-export const REJECT_REASONS = ["ungrounded", "wrong_subject", "too_vague", "duplicate", "world_fact", "task_state", "one_off", "other"] as const;
+export const REJECT_REASONS = ["ungrounded", "wrong_subject", "too_vague", "duplicate", "world_fact", "task_state", "one_off", "unsafe", "other"] as const;
 export type RejectReason = (typeof REJECT_REASONS)[number];
 /** A rejected row stays this long (from updated_at) so the Inbox can restore it; expireSuperseded deletes it after. */
 export const REJECTED_KEEP_DAYS = 30;
