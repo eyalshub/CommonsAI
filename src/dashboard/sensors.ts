@@ -34,7 +34,9 @@ export function sensorCounts(db: DatabaseSync, fromIso: string, toIso: string): 
   const turns = one("select count(*) as n from requests r join turns t on t.conversation_id = r.conversation_id and t.started_seq = r.seq where r.at >= ? and r.at < ?");
   const runs = one("select count(*) as n, coalesce(sum(memories_returned), 0) as returned from reflection_runs where at >= ? and at < ?");
   const admitted = one("select count(*) as n from save_decisions where at >= ? and at < ? and outcome in ('created', 'updated')");
-  const embeds = one("select count(*) as n, coalesce(sum(m.ok), 0) as ok from requests r join request_meta m on m.request_id = r.id where r.at >= ? and r.at < ? and r.endpoint = 'embeddings'");
+  // serve's own calls only: an eval with a dead key raised embed_failing for a day (2026-12-26), and a large good one would hide a real failure
+  const embeds = one(`select count(*) as n, coalesce(sum(m.ok), 0) as ok from requests r join request_meta m on m.request_id = r.id join engine_runs e on e.id = m.run_id
+      where r.at >= ? and r.at < ? and r.endpoint = 'embeddings' and e.kind = 'serve' and r.conversation_id <> 'cv_dashboard'`);
   return {
     chat_requests: chat.n!, turns_detected: turns.n!, reflections_run: runs.n!, candidates_extracted: runs.returned!, candidates_admitted: admitted.n!,
     embed_calls: embeds.n!, embed_ok: embeds.ok!,
@@ -51,10 +53,10 @@ export function sensorCounters(db: DatabaseSync, day: string, tz: string): Senso
   return countersOf(sensorCounts(db, dayStart(day, tz), dayStart(addDays(day, 1), tz)));
 }
 
-/** The most common `cause` of the window's commons.embed_failed events (llm.ts embed), "unknown" when none recorded one. */
+/** The most common `cause` of serve's commons.embed_failed events in the window (llm.ts embed), "unknown" when none recorded one. */
 function topEmbedCause(db: DatabaseSync, fromIso: string, toIso: string): string {
-  const row = db.prepare(`select coalesce(json_extract(json, '$.cause'), 'unknown') as cause, count(*) as n from events
-      where code = 'commons.embed_failed' and at >= ? and at < ? group by cause order by n desc, cause limit 1`).get(fromIso, toIso) as { cause: string } | undefined;
+  const row = db.prepare(`select coalesce(json_extract(ev.json, '$.cause'), 'unknown') as cause, count(*) as n from events ev join engine_runs e on e.id = ev.run_id
+      where ev.code = 'commons.embed_failed' and ev.at >= ? and ev.at < ? and e.kind = 'serve' group by cause order by n desc, cause limit 1`).get(fromIso, toIso) as { cause: string } | undefined;
   return row?.cause ?? "unknown";
 }
 

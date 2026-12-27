@@ -459,6 +459,7 @@ describe("sensor alerts after maintenance (memory Stage 1c)", () => {
     db.prepare("insert into conversations(id, conversation_key, client, first_at, last_at) values ('cv_s', 'cv_s', 'other', ?, ?)").run(at, at);
     const req = db.prepare(`insert into requests(id, conversation_id, seq, at, endpoint, origin, purpose, requested_model, served_model, served_provider, stream, duration_ms)
       values (?, 'cv_s', ?, ?, ?, ?, ?, 'm', 'm', 'p', 0, 1)`);
+    db.prepare("insert into engine_runs(id, kind, command, started_at, version, git_sha, config_hash, price_json) values ('run', 'serve', null, ?, '1', null, '', '{}')").run(at);
     const meta = db.prepare("insert into request_meta(request_id, run_id, ok, provider_kind) values (?, 'run', ?, 'openai')");
     for (let i = 1; i <= 5; i++) req.run(`req_c${i}`, i, at, "messages", "client", null);
     for (let i = 1; i <= 10; i++) {
@@ -468,7 +469,7 @@ describe("sensor alerts after maintenance (memory Stage 1c)", () => {
   };
   const sensorLines = (logs: Record<string, unknown>[]) => logs.filter((l) => String(l.code).startsWith("sensor."));
 
-  test("the maintenance pass logs and records each open alert", async () => {
+  test("the maintenance pass logs each open alert once and writes no second event for it", async () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     try {
       const db = openDb(":memory:");
@@ -483,14 +484,9 @@ describe("sensor alerts after maintenance (memory Stage 1c)", () => {
         { code: "sensor.no_turns", owner: "commons", retry: "never", message: expect.stringContaining("5 client chat requests") },
         { code: "sensor.embed_failing", owner: "commons", retry: "never", message: expect.stringContaining("5 of 10") },
       ]);
-      expect(events.filter((e) => e.kind === "sensor")).toEqual([
-        { kind: "sensor", code: "sensor.no_turns", message: expect.any(String) },
-        { kind: "sensor", code: "sensor.embed_failing", message: expect.any(String) },
-      ]);
       await vi.advanceTimersByTimeAsync(3_600_000); // the hourly maintenance pass: after maintain, again
       expect(sensorLines(w.logs)).toHaveLength(4);
-      expect(events.filter((e) => e.kind === "sensor")).toHaveLength(4);
-      expect(events.at(-1)).toMatchObject({ kind: "sensor" }); // the sensors run after the pass's maintenance.done
+      expect(events.map((e) => e.kind)).toEqual(["maintenance", "maintenance"]); // the log line is already an events row (cli.ts lineLog)
       await loop.stop();
     } finally {
       vi.useRealTimers();

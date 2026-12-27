@@ -116,12 +116,9 @@ export function startWorker(deps: WorkerDeps, opts: { pollMs?: number; maintainM
         // a throwing log must not reject the chain: every later piece of work would be skipped
       }
     }));
-  // memory Stage 1c: per open alert one log line (serve.log) and one events row kind "sensor"
+  // memory Stage 1c: one log line per open alert (serve.log); cli.ts's lineLog also writes it as the events row the Errors page shows
   const sensorsOnce = async () => {
-    for (const a of sensorAlerts(db, new Date(deps.reflect.now()))) {
-      deps.log({ code: a.code, owner: "commons", retry: "never", message: a.message });
-      deps.event?.({ kind: "sensor", code: a.code, message: a.message });
-    }
+    for (const a of sensorAlerts(db, new Date(deps.reflect.now()))) deps.log({ code: a.code, owner: "commons", retry: "never", message: a.message });
   };
   const maintainOnce = async (sensors = true) => {
     const m = await maintain(db, deps.save, deps.reflect.today(), deps.log, deps.event);

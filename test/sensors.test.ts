@@ -103,6 +103,31 @@ test("embed_failing fires at 10 calls and 8 ok, not at 9 calls", () => {
   expect(alerts[0]!.message).toContain("upstream.http_401"); // the most common error code: a dead key, not a slow provider
 });
 
+test("embeddings of CLI runs and of cv_dashboard are left out: a failing eval raises nothing, a passing one hides nothing", () => {
+  const s = fresh();
+  s.db.prepare("insert into engine_runs(id, kind, command, started_at, version, git_sha, config_hash, price_json) values ('cli', 'cli', 'eval-admission', '2026-11-01T00:00:00Z', '1', null, '', '{}')").run();
+  s.db.prepare("insert into conversations(id, conversation_key, client, first_at, last_at) values ('cv_dashboard', 'cv_dashboard', 'other', '2026-11-01T00:00:00Z', '2026-11-30T00:00:00Z')").run();
+  const last = (n: number) => `(select id from requests order by rowid desc limit ${n})`;
+  const cliEmbeds = (calls: number, ok: number) => {
+    s.embeds(IN, calls, ok);
+    s.db.prepare(`update request_meta set run_id = 'cli' where request_id in ${last(calls)}`).run();
+  };
+  s.embeds(IN, 10, 10);
+  cliEmbeds(59, 0); // 2026-12-26: an eval with a dead key
+  s.embeds(IN, 20, 0);
+  s.db.prepare(`update requests set conversation_id = 'cv_dashboard' where id in ${last(20)}`).run();
+  for (let i = 0; i < 3; i++) s.embedFailed(IN, "upstream.http_401");
+  s.db.prepare("update events set run_id = 'cli'").run();
+  expect(sensorAlerts(s.db, NOW)).toEqual([]);
+  expect(sensorCounters(s.db, "2026-11-26", TZ).embed_success_rate).toBe(1);
+  s.embeds(IN, 10, 0);
+  s.embedFailed(IN, "upstream.timeout");
+  cliEmbeds(1000, 1000);
+  const alerts = sensorAlerts(s.db, NOW);
+  expect(alerts.map((a) => a.message)).toEqual([expect.stringContaining("10 of 20")]);
+  expect(alerts[0]!.message).toContain("upstream.timeout"); // serve's own cause, not the eval's
+});
+
 test("embed_failing: exactly 90% is not failing; a failure with no recorded cause names unknown", () => {
   const s = fresh();
   s.embeds(IN, 10, 9);
