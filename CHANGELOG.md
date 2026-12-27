@@ -6,6 +6,10 @@ Notable changes, newest first. Planned work is in [ROADMAP.md](ROADMAP.md).
 
 - **Recording:** `trajectory.store_bodies: none` now keeps no conversation text at all. Before, prompts, replies and tool text still reached the JSONL files and the turn and tool-call tables. With `none`, reflection has nothing to read, so memory no longer learns from conversations; use `delta` to keep that.
 - **Cache benchmark:** `npm run bench:cache` compares no memory, memory in `system` and memory in the newest message on one scripted chat, free and offline; `--paid` measures it at a provider.
+- **Documents:** attach PDF, docx, HTML and text files to a chat in the Commons App; the text is extracted and masked once and rides in the thread. PDF needs the `parse` service (`tools.documents.pdf_url`).
+- **Outside MCP servers:** `tools.mcp_upstream` mounts the tools of other MCP servers on `/tools` and `/tools/mcp`, per client profile and by an allow list; off by default.
+- **Long conversations:** `routing.tool_trim` (on by default) shrinks old tool results of an OpenAI-format conversation over about 100k tokens.
+- **Hebrew:** a language switch for the dashboard, with right-to-left layout.
 - **Dependencies:** zod 4 and vitest 5 close every `npm audit` finding (zod high; vite, vitest and tinypool critical, dev only). CodeQL and Dependabot now run on the repository.
 - **First run:** `npm start` and `npm run dashboard` (a fresh one-time dashboard link) next to `npx commons`; the README opens with a five-minute quick start and a what-to-do-if table.
 - **Docker:** a `Dockerfile` and `compose.yaml` run Commons without Node. One volume holds config, keys and data; the port is published to `127.0.0.1` only; `COMMONS_BIND` (set by the image) and `COMMONS_PORT` are the only new settings.
@@ -17,7 +21,7 @@ Notable changes, newest first. Planned work is in [ROADMAP.md](ROADMAP.md).
 - **MCP:** the `/tools` set is also served over MCP at `/tools/mcp`, off until enabled.
 - **Memory:** a rejected state with quotes and 30-day expiry; reflection keeps exact dates and numbers; the embedding connection stays warm while you are active.
 - **Routing:** switch reasons, a cache-cold re-judge, retry and two hops.
-- **Agent Spaces (first stage):** a space is a folder of agents and skills the app chat can run in, with its own memory project.
+- **Agent Spaces (first stage):** a space is a folder of agents and skills the app chat can run in, with its own memory project. The New space dialog can draft one from a description, for you to edit and approve.
 - **Repository page:** the README quick start now follows the real first run (`npx commons serve`, the dashboard setup dialog, `.env`), says where keys go, and lists the Commons App; added CONTRIBUTING, issue forms and a pull request template.
 - **Per-client budgets:** each client profile can set `limits: { daily_usd, rpm }`. Over its daily budget a client gets 403 `client_spend_cap`; over its rate, 429 `client_rate_limit` with `Retry-After`. The global cap still applies to everyone.
 

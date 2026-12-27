@@ -15,6 +15,10 @@ Where Commons stands, milestone by milestone. A milestone starts from a need see
 | M7.5 | Tool server `/tools`: web read, search and subtitles for any client |
 | M10 | Memory search v2: hybrid vector + BM25, dedup, chunked reflection, `eval-retrieval` |
 | Commons App | The dashboard chat: chat store, tools and citations, tasks, `@read` runs, first-run key setup, the Signal redesign |
+| M11 | Cost-aware routing: chat sizing by classifier with one upgrade, savings and regret on the Routing page |
+| Chef agent | Cited cookbook tools on `/tools` and an Open WebUI preset |
+| Per-client budgets | A daily USD cap and a requests-per-minute cap on each client profile, beside the global cap |
+| Guardrail detection | A refusal or block by a model raises an event on the Errors page and in the Inbox; off until `guardrails.enabled`. The planned rate tables, scans and dashboard page were dropped |
 | M10.5 | Stable base: daily spend warning and hard cap, per-project memory opt-out, `serve` at logon, daily database backup |
 
 ## Closing
@@ -22,26 +26,28 @@ Where Commons stands, milestone by milestone. A milestone starts from a need see
 | Milestone | Built | Still open |
 |---|---|---|
 | M10.6 Measurement baseline | Engine metrics, `baseline` and `baseline diff`, Tools and Compare pages, the benchmark set (`benchmark suggest`, `eval --label benchmark`) | Picking the first benchmark set by hand |
-| M11 Cost-aware routing | Chat sizing by classifier with one upgrade, the routing ladder (family + difficulty → rung), savings and regret on the Routing page, `commons judge` | A short paid live check |
-| Jev router | Jev decides first messages and checks every turn, with the ladder and the rules as fallbacks | Off until `routing.jev` is configured |
-| Chef agent | Cited cookbook tools on `/tools` and an Open WebUI preset | Acceptance on the real corpus |
-| Per-client budgets | A daily USD cap and a requests-per-minute cap on each client profile, beside the global cap | A first client using them |
+| Routing ladder | Family + difficulty → rung, a random pick inside the rung, `commons judge` | Enough graded chats per model to learn the pick |
+| Jev router | Jev decides first messages and checks every turn, with the ladder and the rules as fallbacks. Off until `routing.jev` is configured | More graded chats |
+| MCP on the tool server | The `/tools` set over MCP at `/tools/mcp`, off until enabled | A live check from an MCP client |
+| Outbound hardening, stage A | Secrets in the user's own text masked before a provider gets them; personal data counted, never changed | A live check, then a week of counts before any further stage |
+| Documents, stage 1 | PDF, docx and text files attached to a chat in the Commons App | A live check, chip styling |
 
 ## In progress
 
-- **Agent Spaces:** spaces of agents and skills for the app chat. The first stage (files, API, Spaces page, chat in a space, skills on demand) is built; knowledge, delegation and budgets come later.
-- **Guardrail Atlas:** refusal and over-refusal rates per model, category and language. Refusal detection is built; its tables and dashboard are next.
-- **Open WebUI tuning:** fewer tools per request by model preset, measured against the baseline.
+- **Agent Spaces:** spaces of agents and skills for the app chat. Files, the Spaces page, chat in a space, skills on demand and a wizard that drafts a space from a description are built; knowledge, delegation and budgets come later.
+- **Memory admission:** only what the user said, checked against a quote of their own words, becomes a memory. The quotes and the rejected state are built; the check is not applied to saves yet.
+- **Outside MCP servers:** their tools mounted on `/tools` per client profile. The client and the mounting are built, off by default; a dashboard page is next.
 
 ## Next
 
 - **Evals over live traffic (M12):** loop and tool-error detection, a sampled live judge, quality-drop alerts.
 - **LLM wiki (M13):** research pages built from web-search turns, readable by the model and on the dashboard.
-- **Context editing:** clear old tool results inside Commons, and cleaner page extraction on `/tools`.
-- **MCP on the tool server:** the `/tools` set offered over MCP as well as OpenAPI.
+- **Document search:** one index over a chat's files and a space's knowledge, with citations.
+- **Cleaner page extraction** on `/tools`. (Shrinking old tool results of long conversations is built: `routing.tool_trim`.)
 
 ## Parked
 
 - **Voice agent:** a realtime talker with an `ask_commons` tool. No use case yet.
-- **LibreChat in daily use:** still supported and configured in [`deploy/chat-uis/`](deploy/chat-uis/README.md); Open WebUI is the daily UI.
+- **Open WebUI tuning:** the Commons App is the daily chat now; Open WebUI still works ([`deploy/chat-uis/`](deploy/chat-uis/README.md)).
+- **LibreChat in daily use:** still supported and configured in the same folder.
 - **Semantic cache for chats:** only if the data shows repeated questions.
