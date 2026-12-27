@@ -1,14 +1,14 @@
 import { randomBytes } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
-import { isSpaceProject } from "../spaces.ts";
+import type { RejectReason } from "../db.ts";
 
+export { REJECT_REASONS, type RejectReason } from "../db.ts";
+/** A space's project, `space:<id>` (`spaceProject` in spaces.ts builds it). */
+export const isSpaceProject = (p: string | null) => p !== null && p.startsWith("space:");
 export const MEMORY_KINDS = ["fact", "preference", "procedure", "contact", "identity", "project", "constraint"] as const;
 export type MemoryKind = (typeof MEMORY_KINDS)[number];
 export const MEMORY_STATES = ["active", "scheduled", "superseded", "rejected"] as const;
 export type MemoryState = (typeof MEMORY_STATES)[number];
-/** Why admission refused a candidate (Stage 2 spec §6): the deterministic rules, then the judge's; the memories.reject_reason check is built from this list. */
-export const REJECT_REASONS = ["ungrounded", "wrong_subject", "too_vague", "duplicate", "world_fact", "task_state", "one_off", "unsafe", "other"] as const;
-export type RejectReason = (typeof REJECT_REASONS)[number];
 /** A rejected row stays this long (from updated_at) so the Inbox can restore it; expireSuperseded deletes it after. */
 export const REJECTED_KEEP_DAYS = 30;
 export type MemoryRow = {

@@ -58,12 +58,6 @@ export const UI_MEMORY_PATTERNS: Record<string, RegExp[]> = {
   librechat: [], // none observed
 };
 
-/** Each UI's task prompts (titles, tags, follow-ups, Open WebUI's web-search answer) as the newest user text: a side call in chat mode on any model (Stage 0). */
-export const UI_TASK_PATTERNS: Record<string, RegExp[]> = {
-  openwebui: [/^### Task:/],
-  librechat: [/^Provide a concise, 5-word-or-less title for the conversation/],
-};
-
 /** True when the system prompt (OpenAI system/developer messages, or Anthropic `system`) holds any UI's memory block. */
 export function uiMemory(body: Record<string, unknown>, format: Format): boolean {
   const system =

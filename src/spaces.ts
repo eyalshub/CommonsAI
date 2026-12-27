@@ -12,7 +12,6 @@ export const NAME = /^[a-z0-9][a-z0-9-]{0,39}$/;
 /** The template and live space id of the Builder Chat. */
 export const ARCHITECT_ID = "space-architect";
 export const spaceProject = (id: string) => `space:${id}`;
-export const isSpaceProject = (p: string | null) => p !== null && p.startsWith("space:");
 /** `config.data_dir` is already home-expanded by `loadConfig`. */
 export const spacesRoot = (config: Config) => resolve(config.data_dir, "spaces");
 

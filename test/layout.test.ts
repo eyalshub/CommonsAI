@@ -17,12 +17,6 @@ const LOOSE: Record<string, string> = {
   app: "chats chat-tools spaces space-wizard dashboard/chat dashboard/chat-loop dashboard/files dashboard/proposals dashboard/ask documents/docx documents/kind documents/pdf documents/text",
   cli: "cli",
 };
-/** Wrong-way imports still to remove; Stage 1 ends with []. Never add one. */
-const KNOWN = [
-  "db -> memory/store: REJECT_REASONS",
-  "memory/store -> spaces: isSpaceProject",
-  "turns -> profiles: UI_TASK_PATTERNS",
-];
 
 const FROM = /^(?:import|export)\s+(type\s+)?([^;"']*?)\s*from\s+"(\.[^"]+)"/gm;
 
@@ -51,7 +45,7 @@ function violations(files: Record<string, string>): string[] {
 const read = (dir: string): Record<string, string> =>
   Object.fromEntries((readdirSync(dir, { recursive: true }) as string[]).filter((f) => f.endsWith(".ts")).map((f) => [f.replaceAll("\\", "/").replace(/\.ts$/, ""), readFileSync(join(dir, f), "utf8")]));
 
-it("a part imports values only from itself or an earlier part", () => expect(violations(read("src"))).toEqual(KNOWN));
+it("a part imports values only from itself or an earlier part", () => expect(violations(read("src"))).toEqual([]));
 
 it("sees every import form, and leaves types alone", () => {
   const later = (source: string) => violations({ config: source, router: "" });

@@ -1,7 +1,8 @@
 import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { afterEach, expect, test } from "vitest";
-import { deleteSkill, isSpaceProject, listSkills, listSpaces, loadSpace, parseAgentFile, parseSkillFile, parseSpaceYaml, readSkill, spaceProject } from "../src/spaces.ts";
+import { deleteSkill, listSkills, listSpaces, loadSpace, parseAgentFile, parseSkillFile, parseSpaceYaml, readSkill, spaceProject } from "../src/spaces.ts";
+import { isSpaceProject } from "../src/memory/store.ts";
 
 const dirs: string[] = [];
 const tmp = () => {

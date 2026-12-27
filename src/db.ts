@@ -1,5 +1,8 @@
 import { DatabaseSync } from "node:sqlite";
-import { REJECT_REASONS } from "./memory/store.ts";
+
+/** Why admission refused a candidate (Stage 2 spec §6): the deterministic rules, then the judge's; the memories.reject_reason check is built from this list. */
+export const REJECT_REASONS = ["ungrounded", "wrong_subject", "too_vague", "duplicate", "world_fact", "task_state", "one_off", "unsafe", "other"] as const;
+export type RejectReason = (typeof REJECT_REASONS)[number];
 
 // Column names are a contract with later milestones: they add tables, never rename.
 const SCHEMA = `

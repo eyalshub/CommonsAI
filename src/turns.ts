@@ -1,7 +1,12 @@
 import { createHash, randomBytes } from "node:crypto";
 import type { Format } from "./catalog.ts";
-import { UI_TASK_PATTERNS } from "./profiles.ts";
 import type { RecordStore } from "./record.ts";
+
+/** Each UI's task prompts (titles, tags, follow-ups, Open WebUI's web-search answer) as the newest user text: a side call in chat mode on any model (Stage 0). */
+export const UI_TASK_PATTERNS: Record<string, RegExp[]> = {
+  openwebui: [/^### Task:/],
+  librechat: [/^Provide a concise, 5-word-or-less title for the conversation/],
+};
 
 /** The person's newest message (`latestUserMessage`), null when none. Absent only on a delta not built by `deltaOf` (tests): its user_text opens a turn, as before schema 7. */
 type WithUser = { user?: LatestUser | null };
