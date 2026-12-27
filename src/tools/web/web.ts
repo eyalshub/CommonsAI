@@ -3,7 +3,7 @@ import { assertPublicUrl, type Lookup } from "../scrape/scrape.ts";
 
 /** The app chat's two web tools (G4): search on the local SearXNG, page text from the extract service. Config: `tools.web`. */
 export type WebConfig = NonNullable<Config["tools"]["web"]>;
-export type WebDeps = { fetch?: typeof fetch; lookup?: Lookup };
+export type WebDeps = { fetch?: typeof fetch; lookup?: Lookup; now?: () => number };
 export type SearchHit = { title: string; url: string; snippet: string };
 
 /** The page URL a model may ask for: http(s), no credentials, a public host (the scrape family's own address check). Throws a plain reason. */
@@ -23,8 +23,21 @@ export async function checkUrl(raw: string, lookup?: Lookup): Promise<URL> {
 const within = (signal: AbortSignal, ms: number) => AbortSignal.any([signal, AbortSignal.timeout(ms)]);
 const reason = (e: unknown) => (e instanceof Error ? (e.name === "TimeoutError" ? "timed out" : e.message) : String(e));
 
-/** SearXNG's JSON answer as at most `limit` hits with an http(s) url. Throws a plain reason (down, slow, not JSON). */
+/** No hits while some engines refused to answer: not the same as "nothing exists". */
+export class SearchBlocked extends Error {}
+const PAUSE_MS = 60_000;
+/** Per SearXNG address: blocked answers in a row, and until when it is left alone. Two in a row, not one: some engine is nearly always refusing, and a rare name can truly have no hits.
+ * shortcut: one timer for every engine, replaced by one per engine in the scheduler (plan 2026-12-27-search-fix.md, Task 3). */
+const blocks = new Map<string, { row: number; until: number }>();
+
+/** The names in SearXNG's `unresponsive_engines` ([name, reason][]); anything else is none. */
+const refusing = (v: unknown): string[] => (Array.isArray(v) ? v.flatMap((e) => (Array.isArray(e) && typeof e[0] === "string" ? [e[0].slice(0, 40)] : [])).slice(0, 8) : []);
+
+/** SearXNG's JSON answer as at most `limit` hits with an http(s) url. Throws a plain reason (down, slow, not JSON), or SearchBlocked. */
 export async function searchWeb(cfg: WebConfig, query: string, limit: number, signal: AbortSignal, deps: WebDeps = {}): Promise<SearchHit[]> {
+  const now = deps.now ?? Date.now;
+  const block = blocks.get(cfg.searxng_url) ?? { row: 0, until: 0 };
+  if (now() < block.until) throw new SearchBlocked("the search engines are blocking requests right now. Do not search again in this reply: open a known URL, or tell the user that search is blocked.");
   let body: unknown;
   try {
     const res = await (deps.fetch ?? fetch)(`${cfg.searxng_url}/search?${new URLSearchParams({ q: query, format: "json" })}`, { signal: within(signal, cfg.timeout_ms) });
@@ -41,6 +54,13 @@ export async function searchWeb(cfg: WebConfig, query: string, limit: number, si
     hits.push({ title: String(r.title ?? r.url).slice(0, 200), url: r.url, snippet: String(r.content ?? "").slice(0, 300) });
     if (hits.length >= limit) break;
   }
+  const refused = hits.length ? [] : refusing((body as { unresponsive_engines?: unknown }).unresponsive_engines);
+  if (refused.length) {
+    const row = block.row + 1;
+    blocks.set(cfg.searxng_url, row < 2 ? { row, until: 0 } : { row: 0, until: now() + PAUSE_MS });
+    throw new SearchBlocked(`no results, but these search engines refused to answer: ${refused.join(", ")}. This is not evidence that nothing exists. Try at most one plainer query, open a known URL, or tell the user that search is blocked.`);
+  }
+  blocks.delete(cfg.searxng_url);
   return hits;
 }
 

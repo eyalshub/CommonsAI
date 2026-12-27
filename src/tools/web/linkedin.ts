@@ -1,4 +1,4 @@
-import { searchWeb, type SearchHit, type WebConfig, type WebDeps } from "./web.ts";
+import { SearchBlocked, searchWeb, type SearchHit, type WebConfig, type WebDeps } from "./web.ts";
 
 /**
  * The app chat's LinkedIn tools (a port of the Open WebUI LinkedIn Toolkit 3.1.0): profile search and job search, one public profile.
@@ -33,12 +33,13 @@ async function get(url: string, headers: Record<string, string>, signal: AbortSi
 }
 
 /** SearXNG first; DuckDuckGo HTML when SearXNG is down or empty. */
-async function search(cfg: WebConfig, q: string, count: number, signal: AbortSignal, deps: WebDeps): Promise<{ items: SearchHit[]; source: string }> {
+async function search(cfg: WebConfig, q: string, count: number, signal: AbortSignal, deps: WebDeps): Promise<{ items: SearchHit[]; source: string; blocked: boolean }> {
+  let blocked = false;
   try {
     const items = await searchWeb(cfg, q, count, signal, deps);
-    if (items.length) return { items, source: "searxng" };
-  } catch {
-    // fall through to DuckDuckGo
+    if (items.length) return { items, source: "searxng", blocked };
+  } catch (e) {
+    blocked = e instanceof SearchBlocked; // fall through to DuckDuckGo
   }
   const { status, text } = await get(`https://html.duckduckgo.com/html/?${new URLSearchParams({ q })}`, { "user-agent": UA }, signal, deps, cfg.timeout_ms);
   const items: SearchHit[] = [];
@@ -49,7 +50,7 @@ async function search(cfg: WebConfig, q: string, count: number, signal: AbortSig
     const snip = /class="result__snippet"[^>]*>(.*?)<\/a>/s.exec(m[3]!);
     items.push({ url: href, title: stripTags(m[2]!), snippet: snip ? stripTags(snip[1]!) : "" });
   }
-  return { items: items.slice(0, count), source: "duckduckgo" };
+  return { items: items.slice(0, count), source: "duckduckgo", blocked: blocked && !items.length };
 }
 
 export async function searchProfiles(cfg: WebConfig, query: string, count: number, signal: AbortSignal, deps: WebDeps = {}): Promise<Record<string, unknown>> {
@@ -60,6 +61,7 @@ export async function searchProfiles(cfg: WebConfig, query: string, count: numbe
   const queries = [`site:linkedin.com/in ${q}`, `linkedin.com/in "${q}"`, `${q} linkedin`]; // each only when the one before found nothing
   for (const [i, sq] of queries.entries()) {
     const r = await search(cfg, sq, count * 2, signal, deps);
+    if (r.blocked) break; // more queries would only add to the block
     if (r.items.length) source = r.source;
     for (const it of r.items) {
       const m = PROFILE_URL.exec(it.url);

@@ -85,6 +85,52 @@ test("search_web: SearXNG down, 500 or garbage gives ok false with a plain reaso
   }
 });
 
+/** A search_web over a fake SearXNG whose answers are given in order (the last one repeats). */
+function blockable(answers: { results?: object[]; unresponsive_engines?: unknown }[]) {
+  let calls = 0;
+  const clock = { now: 1_000_000 };
+  const fake = (async () => new Response(JSON.stringify({ results: [], ...answers[Math.min(calls++, answers.length - 1)] }))) as typeof fetch;
+  const url = `http://searx-${Math.random()}.test`; // the pause is kept per SearXNG address
+  const tool = chatTools({ config: config({ searxng_url: url }), web: { fetch: fake, now: () => clock.now } }).find((t) => t.name === "search_web")!;
+  return { clock, calls: () => calls, search: () => tool.run({ query: "q" }, ctx()) };
+}
+const DEAD = [["brave", "Suspended: too many requests"], ["duckduckgo", "Suspended: access denied"]];
+const HIT = { title: "A", url: "https://a.example/", content: "a" };
+
+test("search_web: no hits and a blocked engine is an error that names the engines, not \"No results\"", async () => {
+  const r = await blockable([{ unresponsive_engines: DEAD }]).search();
+  expect(r.ok).toBe(false);
+  expect(r.sources).toBeUndefined();
+  expect(r.text).toMatch(/brave, duckduckgo/);
+  expect(r.text).toMatch(/not evidence that nothing exists/);
+});
+
+test("search_web: no hits with every engine answering is No results; hits with a blocked engine are returned; a garbled engine list is ignored", async () => {
+  expect(await blockable([{ unresponsive_engines: [] }]).search()).toMatchObject({ ok: true, text: "No results." });
+  expect(await blockable([{ unresponsive_engines: "x" }]).search()).toMatchObject({ ok: true, text: "No results." });
+  expect(await blockable([{ results: [HIT], unresponsive_engines: DEAD }]).search()).toMatchObject({ ok: true, summary: "1 results" });
+});
+
+test("search_web: two blocked answers in a row pause SearXNG for 60 seconds, then it is asked again", async () => {
+  const s = blockable([{ unresponsive_engines: DEAD }]);
+  await s.search();
+  await s.search();
+  expect(s.calls()).toBe(2);
+  const paused = await s.search();
+  expect(s.calls()).toBe(2);
+  expect(paused.ok).toBe(false);
+  expect(paused.text).toMatch(/Do not search again/);
+  s.clock.now += 60_001;
+  await s.search();
+  expect(s.calls()).toBe(3);
+});
+
+test("search_web: a search with hits between two blocked ones resets the count", async () => {
+  const s = blockable([{ unresponsive_engines: DEAD }, { results: [HIT] }, { unresponsive_engines: DEAD }]);
+  for (let i = 0; i < 4; i++) await s.search();
+  expect(s.calls()).toBe(4);
+});
+
 test("chatTools lists only what is enabled and mounted, with parameters equal to the OpenAPI schema; definitions are function tools", () => {
   expect(chatTools({ config: config({ enabled: false }) }).map((t) => t.name)).toEqual(["wikipedia_lookup", "wikipedia_search", "ask_user"]); // wikipedia and ask_user need no service
   const mounted = { reach: true, cookbook: false, scrape: true };
