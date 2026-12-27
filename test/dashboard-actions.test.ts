@@ -8,7 +8,7 @@ import { openDb } from "../src/db.ts";
 import { ChatStore } from "../src/chats.ts";
 import { makeDocx } from "./helpers/zip.ts";
 import { redactCount } from "../src/safety/redact.ts";
-import { spentToday } from "../src/dashboard/spend.ts";
+import { spentToday } from "../src/models/spend.ts";
 import type { ReflectDeps } from "../src/memory/reflect.ts";
 import { correctMemory, saveMemory, writeDecision, type Judge } from "../src/memory/save.ts";
 import { actionRequest } from "../ui/pages/memory.js";

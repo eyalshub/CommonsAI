@@ -1,13 +1,13 @@
 import { randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 import type { DatabaseSync } from "node:sqlite";
-import type { Catalog } from "./catalog.ts";
+import type { Catalog } from "./models/catalog.ts";
 import { runCompare, type CompareDeps } from "./compare.ts";
 import { previewSearch, type ContextDeps } from "./context.ts";
-import { priceRequests, type PricedRow } from "./cost.ts";
+import { priceRequests, type PricedRow } from "./models/cost.ts";
 import { rebuildClientBody } from "./dashboard/rebuild.ts";
-import { estimateUsd } from "./dashboard/spend.ts";
-import { send } from "./llm.ts";
+import { estimateUsd } from "./models/spend.ts";
+import { send } from "./models/llm.ts";
 import { admission } from "./memory/admit.ts";
 import { JSON_ONLY_NUDGE, reflectionPrompt } from "./memory/prompts.ts";
 import { buildTranscript, parseReflection, reflectConversation, type Parsed, type ReflectDeps, type ReflectedMemory } from "./memory/reflect.ts";

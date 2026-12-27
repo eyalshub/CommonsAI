@@ -4,7 +4,7 @@ import { execFileSync } from "node:child_process";
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { Catalog } from "../src/catalog.ts";
+import { Catalog } from "../src/models/catalog.ts";
 import { openDb } from "../src/db.ts";
 import { admissionCases, admissionEval, benchmarkEstimate, exportAnnotations, parseJson, recordVerdict, runEval, type EvalDeps, dryRun } from "../src/eval.ts";
 import type { ReflectDeps } from "../src/memory/reflect.ts";

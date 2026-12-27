@@ -1,5 +1,5 @@
 import type { DatabaseSync } from "node:sqlite";
-import { CatalogError, type Catalog, type Format } from "../catalog.ts";
+import { CatalogError, type Catalog, type Format } from "../models/catalog.ts";
 import { withStoredBlocks } from "../context.ts";
 import { prepareBody } from "../forward.ts";
 import { latestUserMessage } from "../turns.ts";

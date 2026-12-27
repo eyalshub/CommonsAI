@@ -1,6 +1,6 @@
 import { expect, test, vi } from "vitest";
 import { jevHash, JEV_VERSIONS } from "../src/route-prompts.ts";
-import { Catalog } from "../src/catalog.ts";
+import { Catalog } from "../src/models/catalog.ts";
 import {
   CLASSIFIER_SYSTEM,
   classifyLadder,
@@ -13,7 +13,7 @@ import {
 import type { Config, ModelEntry } from "../src/config.ts";
 import { openDb } from "../src/db.ts";
 import { JEV_PROMPT_VERSION } from "../src/routing/jev.ts";
-import type { OwnCallDeps } from "../src/llm.ts";
+import type { OwnCallDeps } from "../src/models/llm.ts";
 import {
   armOf,
   brokenModels,

@@ -3,7 +3,7 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { request } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { Catalog } from "../src/catalog.ts";
+import { Catalog } from "../src/models/catalog.ts";
 import { openDb } from "../src/db.ts";
 import { ApiError } from "../src/core/http.ts";
 import { Download, readRoutes } from "../src/dashboard/api.ts";

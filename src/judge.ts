@@ -1,9 +1,9 @@
 import { randomBytes } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
-import type { Catalog } from "./catalog.ts";
+import type { Catalog } from "./models/catalog.ts";
 import type { Config } from "./config.ts";
-import { priceRequests, type PricedRow } from "./cost.ts";
-import { complete, type OwnCallDeps } from "./llm.ts";
+import { priceRequests, type PricedRow } from "./models/cost.ts";
+import { complete, type OwnCallDeps } from "./models/llm.ts";
 import { OUTCOME_BLOCK } from "./memory/prompts.ts";
 import { buildTranscript, parseOutcome } from "./memory/reflect.ts";
 import { latestDecision } from "./routing/router.ts";

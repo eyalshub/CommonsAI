@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import type { MeasureConfig } from "../config.ts";
 import { UNASSIGNED } from "../memory/store.ts";
-import { addDays } from "./spend.ts";
+import { addDays } from "../models/spend.ts";
 import { countersOf, sensorCounts, type SensorCounts } from "./sensors.ts";
 import { todayIn } from "../time.ts";
 import { namedIn } from "../tool-name.ts";

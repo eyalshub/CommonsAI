@@ -4,7 +4,7 @@ import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
-import { Catalog, type DiscoveredSource } from "../../src/catalog.ts";
+import { Catalog, type DiscoveredSource } from "../../src/models/catalog.ts";
 import type { Config, ModelEntry, ToolsConfig } from "../../src/config.ts";
 import { openDb } from "../../src/db.ts";
 import { createDashboard, type Dashboard } from "../../src/dashboard/http.ts";

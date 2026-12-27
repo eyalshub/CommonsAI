@@ -1,6 +1,6 @@
 import type { DatabaseSync } from "node:sqlite";
 import type { SecretKind } from "../safety/redact.ts";
-import { addDays, dayStart } from "./spend.ts";
+import { addDays, dayStart } from "../models/spend.ts";
 
 /** Memory Stage 1 §5: the memory pipeline's five counters for one local day. */
 export type SensorCounters = { turns_detected: number; reflections_run: number; candidates_extracted: number; candidates_admitted: number; embed_success_rate: number | null };

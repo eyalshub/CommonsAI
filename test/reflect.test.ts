@@ -10,7 +10,7 @@ import { buildTranscript, parseOutcome, parseReflection, PARK_AFTER, promptHash,
 import { pickConversation } from "../src/memory/worker.ts";
 import { MemoryStore } from "../src/memory/store.ts";
 import type { DecisionRecord } from "../src/memory/save.ts";
-import type { Completion } from "../src/llm.ts";
+import type { Completion } from "../src/models/llm.ts";
 import { reflectionPrompt, JSON_ONLY_NUDGE, OUTCOME_BLOCK } from "../src/memory/prompts.ts";
 import { recordDecision } from "../src/routing/router.ts";
 

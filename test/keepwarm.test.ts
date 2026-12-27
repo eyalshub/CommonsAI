@@ -1,5 +1,5 @@
 import { afterEach, expect, test, vi } from "vitest";
-import { keepWarm, WARM_EVERY_MS, WARM_WINDOW_MS } from "../src/keepwarm.ts";
+import { keepWarm, WARM_EVERY_MS, WARM_WINDOW_MS } from "../src/models/keepwarm.ts";
 
 afterEach(() => vi.useRealTimers());
 

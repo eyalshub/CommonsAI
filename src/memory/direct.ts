@@ -1,7 +1,7 @@
 import { recordedByOf } from "./reflect.ts";
 import { saveMemory, type SaveDeps } from "./save.ts";
 import { UNASSIGNED } from "./store.ts";
-import { COMMONS_CONVERSATION } from "../llm.ts";
+import { COMMONS_CONVERSATION } from "../models/llm.ts";
 import type { WorkerDeps } from "./worker.ts";
 
 /** What opens a "remember that" message (Stage 2 §8), case-folded; it counts only at the start of the message. */

@@ -3,12 +3,12 @@
 import type { DatabaseSync } from "node:sqlite";
 import { costLookup, windowOf, windowRows, type CostedRow } from "./dashboard/queries.ts";
 import type { Measure } from "./dashboard/metrics.ts";
-import { estimateUsd } from "./dashboard/spend.ts";
-import type { Catalog } from "./catalog.ts";
+import { estimateUsd } from "./models/spend.ts";
+import type { Catalog } from "./models/catalog.ts";
 import type { Config } from "./config.ts";
 import type { EventSink } from "./events.ts";
 import { trimTranscript } from "./judge.ts";
-import { complete, type OwnCallDeps } from "./llm.ts";
+import { complete, type OwnCallDeps } from "./models/llm.ts";
 import { namedIn } from "./tool-name.ts";
 
 export type Reason = "cost_per_turn" | "searches" | "oversized" | "tool_error" | "abandoned" | "fallback" | "error" | "long_loop";

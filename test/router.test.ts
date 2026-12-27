@@ -1,5 +1,5 @@
 import { test, expect } from "vitest";
-import { Catalog } from "../src/catalog.ts";
+import { Catalog } from "../src/models/catalog.ts";
 import type { Config, ModelEntry } from "../src/config.ts";
 import { openDb } from "../src/db.ts";
 import { AUTO_ALIAS, BINDING_TTL_MS, bind, latestDecision, readAgentAsked, recordDecision, recordJudgment, route, setJudgmentActed, unbindFailed } from "../src/routing/router.ts";

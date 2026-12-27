@@ -3,7 +3,7 @@ import {
   type Family,
   type RoutingConfig,
 } from "../config.ts";
-import { complete, type OwnCallDeps } from "../llm.ts";
+import { complete, type OwnCallDeps } from "../models/llm.ts";
 import type { RouteTier } from "./route-rules.ts";
 import { ladderHash, LADDER_VERSIONS } from "../route-prompts.ts";
 import { personText } from "../turns.ts";

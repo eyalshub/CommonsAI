@@ -6,9 +6,9 @@ import { loadConfig } from "../src/config.ts";
 import { openDb } from "../src/db.ts";
 import { eventSink } from "../src/events.ts";
 import { startRun } from "../src/runs.ts";
-import { allowSpend, spendLimit, spentTodayAll } from "../src/dashboard/spend.ts";
+import { allowSpend, spendLimit, spentTodayAll } from "../src/models/spend.ts";
 import type { Config } from "../src/config.ts";
-import { Catalog } from "../src/catalog.ts";
+import { Catalog } from "../src/models/catalog.ts";
 
 const TZ = "Asia/Jerusalem";
 const WINTER = new Date("2026-12-10T12:00:00Z"); // Jerusalem is UTC+2 in winter: the local day 2026-12-10 is 2026-12-09T22:00Z .. 2026-12-10T22:00Z

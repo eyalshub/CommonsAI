@@ -3,7 +3,7 @@ import { appendFileSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import type { ContextResult } from "./context.ts";
-import type { PricedRow } from "./cost.ts";
+import type { PricedRow } from "./models/cost.ts";
 import type { Identity } from "./identity.ts";
 import { redactCount } from "./safety/redact.ts";
 import type { RequestShape } from "./shape.ts";

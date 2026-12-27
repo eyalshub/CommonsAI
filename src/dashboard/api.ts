@@ -13,7 +13,7 @@ import { contextDeps, embedParts, spendRefusal } from "./own.ts";
 import * as q from "./queries.ts";
 import { rebuildForwarded } from "./rebuild.ts";
 import { baselineModel, classifierTable, graderAgreement, hasLadder, jevSummary, ladderTable, promptAb, recentDecisions, routeSavings } from "./routing.ts";
-import { addDays, dayStart, spentTodayAll } from "./spend.ts";
+import { addDays, dayStart, spentTodayAll } from "../models/spend.ts";
 import { sensorAlerts, sensorCounters } from "./sensors.ts";
 import { todayIn } from "../time.ts";
 import { appProfileState } from "../profiles.ts";

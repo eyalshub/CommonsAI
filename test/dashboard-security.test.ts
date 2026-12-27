@@ -14,7 +14,7 @@ import type { DashboardDeps } from "../src/dashboard/http.ts";
 import { ChatStore } from "../src/chats.ts";
 import { createDashboard } from "../src/dashboard/http.ts";
 import { buildBaseline, writeBaseline } from "../src/baseline.ts";
-import { checkSpend, spentToday } from "../src/dashboard/spend.ts";
+import { checkSpend, spentToday } from "../src/models/spend.ts";
 import { startCommons } from "./helpers/mock-upstream.ts";
 import { rebuildRequests, type FixtureLine } from "./helpers/replay.ts";
 import { seed } from "./helpers/seed.ts";

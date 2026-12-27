@@ -8,7 +8,7 @@ import { pdfText } from "../documents/pdf.ts";
 import { decodeText, htmlToText } from "../documents/text.ts";
 import { ApiError, parse } from "../core/http.ts";
 import type { DashboardDeps } from "./http.ts";
-import { tokens } from "./spend.ts";
+import { tokens } from "../models/spend.ts";
 
 /** What the upload and the send checks need from the dashboard's deps. */
 export type FilesDeps = Pick<DashboardDeps, "db" | "store" | "config" | "event">;

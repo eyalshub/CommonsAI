@@ -1,11 +1,11 @@
 import { afterEach, describe, expect, test } from "vitest";
-import { Catalog } from "../src/catalog.ts";
+import { Catalog } from "../src/models/catalog.ts";
 import { checkClient, RateWindow } from "../src/client-limits.ts";
 import type { ClientProfile, Config } from "../src/config.ts";
 import type { DatabaseSync } from "node:sqlite";
 import { openDb } from "../src/db.ts";
 import { startRun } from "../src/runs.ts";
-import { spentTodayAll } from "../src/dashboard/spend.ts";
+import { spentTodayAll } from "../src/models/spend.ts";
 import { startCommons } from "./helpers/mock-upstream.ts";
 import type { FixtureLine } from "./helpers/replay.ts";
 

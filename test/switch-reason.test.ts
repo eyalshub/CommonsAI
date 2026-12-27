@@ -1,7 +1,7 @@
 import { test, expect } from "vitest";
 import { startCommons } from "./helpers/mock-upstream.ts";
 import type { FixtureLine } from "./helpers/replay.ts";
-import type { DiscoveredSource } from "../src/catalog.ts";
+import type { DiscoveredSource } from "../src/models/catalog.ts";
 
 type Obj = Record<string, any>;
 const ANSWER: FixtureLine = {

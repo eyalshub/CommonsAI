@@ -1,12 +1,12 @@
 import { REQUEST_EMBED_MS, type ContextDeps } from "../context.ts";
-import { embed, type OwnCallDeps } from "../llm.ts";
+import { embed, type OwnCallDeps } from "../models/llm.ts";
 import { makeJudge, type Judge } from "../memory/save.ts";
 import type { EmbedOf } from "../memory/search.ts";
 import { logOf } from "../events.ts";
 import { todayIn } from "../time.ts";
 import { outboundOf } from "../profiles.ts";
 import type { DashboardDeps } from "./http.ts";
-import { checkSpend, DASHBOARD_CONVERSATION, DASHBOARD_PURPOSE, embedUsd, tokens } from "./spend.ts";
+import { checkSpend, DASHBOARD_CONVERSATION, DASHBOARD_PURPOSE, embedUsd, tokens } from "../models/spend.ts";
 
 /** One call a spending action may make, estimated before it (D5, §10.7): what the estimate route shows and spendRefusal sums. */
 export type Part = { call: "embedding" | "judge" | "reflection" | "completion"; model: string; input_tokens: number; output_tokens: number; usd: number | null };

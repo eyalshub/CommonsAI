@@ -1,7 +1,7 @@
 import type { DatabaseSync } from "node:sqlite";
-import type { Catalog } from "./catalog.ts";
+import type { Catalog } from "./models/catalog.ts";
 import type { ClientProfile, Config } from "./config.ts";
-import { spentTodayAll } from "./dashboard/spend.ts";
+import { spentTodayAll } from "./models/spend.ts";
 import type { TypedError } from "./record.ts";
 
 /** Roadmap row 11: one client's refusal, before any routing call. */

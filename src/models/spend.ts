@@ -1,8 +1,8 @@
 import type { DatabaseSync } from "node:sqlite";
-import { Catalog, type Format } from "../catalog.ts";
+import { Catalog, type Format } from "./catalog.ts";
 import type { Config } from "../config.ts";
 import type { EventInput } from "../events.ts";
-import { priceRequests, type PricedRow } from "../cost.ts";
+import { priceRequests, type PricedRow } from "./cost.ts";
 import { todayIn } from "../time.ts";
 
 /** A dashboard action's own calls carry a purpose with this prefix, or are recorded in DASHBOARD_CONVERSATION (Stage 3b writes them). */

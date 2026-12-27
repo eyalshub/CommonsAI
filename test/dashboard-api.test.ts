@@ -8,7 +8,7 @@ import { ChatStore } from "../src/chats.ts";
 import { redactCount } from "../src/safety/redact.ts";
 import { METRICS } from "../src/dashboard/metrics.ts";
 import * as q from "../src/dashboard/queries.ts";
-import { spentToday } from "../src/dashboard/spend.ts";
+import { spentToday } from "../src/models/spend.ts";
 import type { MemoryInput } from "../src/memory/store.ts";
 import { startCommons } from "./helpers/mock-upstream.ts";
 import { rebuildRequests, type FixtureLine } from "./helpers/replay.ts";

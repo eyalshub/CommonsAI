@@ -1,9 +1,9 @@
 import { test, expect } from "vitest";
 import { readFileSync } from "node:fs";
-import { Catalog } from "../src/catalog.ts";
+import { Catalog } from "../src/models/catalog.ts";
 import type { Config } from "../src/config.ts";
 import type { RequestRow } from "../src/record.ts";
-import { priceRequests, renderCostTable, type PricedRow } from "../src/cost.ts";
+import { priceRequests, renderCostTable, type PricedRow } from "../src/models/cost.ts";
 import { openDb } from "../src/db.ts";
 import { RecordStore } from "../src/record.ts";
 import { priceSnapshot, startRun } from "../src/runs.ts";
@@ -67,7 +67,7 @@ test("an uncatalogued model is unknown, excluded from totals, listed in unknownM
   expect(r.unknownModels).toEqual(["mystery-9"]);
 });
 
-test("Wave 2: a direct-provider model with no reported cost, no yaml price, no discovery and no snapshot is priced from src/model-prices.json; one absent there stays unknown", () => {
+test("Wave 2: a direct-provider model with no reported cost, no yaml price, no discovery and no snapshot is priced from src/models/model-prices.json; one absent there stays unknown", () => {
   const fw = { ...config, providers: { ...config.providers, fireworks: { kind: "openai" as const, key: "k" } }, models: [...config.models, { name: "accounts/fireworks/models/deepseek-v3", provider: "fireworks", tier: "deep" as const }] };
   const cat = new Catalog(fw);
   expect(cat.price("accounts/fireworks/models/deepseek-v3")).toEqual({ in: 0.9, out: 0.9 });

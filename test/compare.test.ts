@@ -4,11 +4,11 @@ import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, expect, test } from "vitest";
-import { Catalog } from "../src/catalog.ts";
+import { Catalog } from "../src/models/catalog.ts";
 import { CompareError, type CompareResult, renderCompareTable, runCompare } from "../src/compare.ts";
 import type { Config } from "../src/config.ts";
 import { openDb } from "../src/db.ts";
-import { COMMONS_CONVERSATION } from "../src/llm.ts";
+import { COMMONS_CONVERSATION } from "../src/models/llm.ts";
 import { RecordStore, type RequestRow } from "../src/record.ts";
 import { TurnTracker } from "../src/turns.ts";
 

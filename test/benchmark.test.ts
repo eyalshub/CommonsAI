@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import { candidates, LONG_LOOP_MIN, parseReview, reviewCandidates, reviewEstimate, reviewInput } from "../src/benchmark.ts";
-import { Catalog } from "../src/catalog.ts";
+import { Catalog } from "../src/models/catalog.ts";
 import { openDb } from "../src/db.ts";
 
 const MEASURE = { tool_result_warn_chars: 30000, search_tools: ["search_web"] };

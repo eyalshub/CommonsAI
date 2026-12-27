@@ -1,4 +1,4 @@
-import type { Format, Resolved } from "./catalog.ts";
+import type { Format, Resolved } from "./models/catalog.ts";
 import { reasonOf, type Attempt } from "./fallback.ts";
 import { scanRequest, type Scan } from "./safety/pii.ts";
 import { redactCount, type SecretKind } from "./safety/redact.ts";

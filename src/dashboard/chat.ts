@@ -5,7 +5,7 @@ import { chatTools, loadSkillTool, proposeNewSpaceTool, proposeSpaceChangeTool }
 import { newSpaceProposals, proposals } from "./proposals.ts";
 import { ChatStore, type ChatMessage, type Part } from "../chats.ts";
 import { conversationIdOf } from "../identity.ts";
-import { complete, type OwnCallDeps } from "../llm.ts";
+import { complete, type OwnCallDeps } from "../models/llm.ts";
 import { APP_SESSION_HEADER, appProfile } from "../profiles.ts";
 import type { AppCall, DoneFact } from "../server.ts";
 import { AUTO_ALIAS, readAgentAsked } from "../routing/router.ts";

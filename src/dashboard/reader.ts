@@ -1,7 +1,7 @@
 import { DatabaseSync } from "node:sqlite";
 import { isMainThread, parentPort, Worker, workerData } from "node:worker_threads";
-import { Catalog } from "../catalog.ts";
-import { Discovery } from "../discovery.ts";
+import { Catalog } from "../models/catalog.ts";
+import { Discovery } from "../models/discovery.ts";
 import type { Config } from "../config.ts";
 import { ApiError } from "../core/http.ts";
 import { Download, readRoutes } from "./api.ts";

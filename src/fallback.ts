@@ -1,4 +1,4 @@
-import type { Resolved } from "./catalog.ts";
+import type { Resolved } from "./models/catalog.ts";
 
 export type FallbackReason = "rate_limited" | "unavailable" | "unreachable" | "cooldown" | "payment_required";
 /** One attempt that did not answer: failed upstream before its first byte, or skipped by the server because its model was cool. */

@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { openDb } from "../src/db.ts";
-import { COMMONS_CONVERSATION, type Completion } from "../src/llm.ts";
+import { COMMONS_CONVERSATION, type Completion } from "../src/models/llm.ts";
 import { redactSecrets } from "../src/safety/redact.ts";
 import { PARK_AFTER, reflectConversation, type ReflectDeps } from "../src/memory/reflect.ts";
 import type { SaveDeps } from "../src/memory/save.ts";

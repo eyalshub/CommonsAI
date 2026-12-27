@@ -1,6 +1,6 @@
 import type { DatabaseSync } from "node:sqlite";
-import type { Format } from "./catalog.ts";
-import { embed, type OwnCallDeps } from "./llm.ts";
+import type { Format } from "./models/catalog.ts";
+import { embed, type OwnCallDeps } from "./models/llm.ts";
 import { escapeXml } from "./memory/prompts.ts";
 import { searchMemories, type EmbedOf, type MemoryHit } from "./memory/search.ts";
 import type { MemoryStore } from "./memory/store.ts";

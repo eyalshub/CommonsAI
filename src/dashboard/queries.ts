@@ -3,12 +3,12 @@ import { readdirSync, statSync } from "node:fs";
 import { join, resolve } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import type { Config } from "../config.ts";
-import { priceRequests, type PricedRow } from "../cost.ts";
+import { priceRequests, type PricedRow } from "../models/cost.ts";
 import { parseJson } from "../eval.ts";
 import { UNASSIGNED } from "../memory/store.ts";
 import { BINDING_TTL_MS } from "../routing/router.ts";
 import { todayIn } from "../time.ts";
-import { addDays, dayStart, PRICED_COLUMNS, PRICED_JOINS, SNAPSHOT_ONLY, spendLimit } from "./spend.ts";
+import { addDays, dayStart, PRICED_COLUMNS, PRICED_JOINS, SNAPSHOT_ONLY, spendLimit } from "../models/spend.ts";
 
 // Every list and metric query names its columns: the covering index requests_metrics and the meta tables, never request_json/response_json
 // (§11.2). Only requestDetail (requests/:id) and exportAnnotations (eval.ts) read bodies, and export reads only the masked delta.

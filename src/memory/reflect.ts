@@ -5,7 +5,7 @@ import type { DatabaseSync } from "node:sqlite";
 import { z } from "zod";
 import type { Config } from "../config.ts";
 import type { EventInput } from "../events.ts";
-import { complete, type Completion, type OwnCallDeps } from "../llm.ts";
+import { complete, type Completion, type OwnCallDeps } from "../models/llm.ts";
 import type { TypedError } from "../record.ts";
 import { latestDecision } from "../routing/router.ts";
 import { JSON_ONLY_NUDGE, reflectionPrompt } from "./prompts.ts";

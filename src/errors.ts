@@ -1,4 +1,4 @@
-import type { Format } from "./catalog.ts";
+import type { Format } from "./models/catalog.ts";
 
 /** An error body in the client's own provider shape: Anthropic `{ type: "error", error: { type, message } }`, OpenAI `{ error: { message, type, code } }`. */
 export function errorBody(format: Format, status: number, code: string, message: string): string {

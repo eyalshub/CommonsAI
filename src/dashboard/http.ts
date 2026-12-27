@@ -3,7 +3,7 @@ import { chmodSync, readFileSync, renameSync, statSync, writeFileSync } from "no
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { extname, join, resolve, sep } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
-import type { Catalog } from "../catalog.ts";
+import type { Catalog } from "../models/catalog.ts";
 import type { Config } from "../config.ts";
 import type { EventInput } from "../events.ts";
 import { digest } from "../profiles.ts";

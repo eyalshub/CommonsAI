@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { expect, test, vi } from "vitest";
 import { openDb } from "../src/db.ts";
-import { complete, type OwnCallDeps } from "../src/llm.ts";
+import { complete, type OwnCallDeps } from "../src/models/llm.ts";
 import { judgePrompt, readVerdict } from "../src/memory/prompts.ts";
 import { todayIn } from "../src/time.ts";
 import { correctMemory, idempotencyKey, makeJudge, saveMemory, writeDecision, type DecisionRecord, type Judge, type Relationship, type SaveDecision, type SaveDeps } from "../src/memory/save.ts";
@@ -11,7 +11,7 @@ import { searchMemories } from "../src/memory/search.ts";
 import { MemoryConflictError, MemoryStore, type MemoryInput, type MemoryRow } from "../src/memory/store.ts";
 import { redactSecrets } from "../src/safety/redact.ts";
 
-vi.mock("../src/llm.ts", () => ({ complete: vi.fn() }));
+vi.mock("../src/models/llm.ts", () => ({ complete: vi.fn() }));
 
 type SaveStep = { save: Partial<MemoryInput> & { title: string; content: string }; vector?: number[]; expect?: Partial<SaveDecision> };
 type Step =

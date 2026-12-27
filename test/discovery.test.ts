@@ -2,7 +2,7 @@ import { afterEach, expect, test, vi } from "vitest";
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { cachePath, Discovery, FETCH_TIMEOUT_MS, parseOpenRouter, readCache } from "../src/discovery.ts";
+import { cachePath, Discovery, FETCH_TIMEOUT_MS, parseOpenRouter, readCache } from "../src/models/discovery.ts";
 import type { Config } from "../src/config.ts";
 import type { EventInput } from "../src/events.ts";
 

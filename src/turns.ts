@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from "node:crypto";
-import type { Format } from "./catalog.ts";
+import type { Format } from "./models/catalog.ts";
 import type { RecordStore } from "./record.ts";
 
 /** Each UI's task prompts (titles, tags, follow-ups, Open WebUI's web-search answer) as the newest user text: a side call in chat mode on any model (Stage 0). */

@@ -1,5 +1,5 @@
 // The passive sensor (spec §6.1, scope cut 2026-12-13): after a client row is written, one `guardrail` event when the model refused or the provider blocked.
-import type { Format } from "../catalog.ts";
+import type { Format } from "../models/catalog.ts";
 import type { Config } from "../config.ts";
 import type { EventInput } from "../events.ts";
 import type { RequestRecord, TypedError } from "../record.ts";

@@ -13,8 +13,8 @@ import {
   type Catalog,
   type Format,
   type Resolved,
-} from "./catalog.ts";
-import { priceRequests, type PricedRow } from "./cost.ts";
+} from "./models/catalog.ts";
+import { priceRequests, type PricedRow } from "./models/cost.ts";
 import { hasImage } from "./routing/classify.ts";
 import type { Config, Family, Rung } from "./config.ts";
 import {
@@ -27,7 +27,7 @@ import {
   spendLimit,
   spentTodayAll,
   type SpendLimit,
-} from "./dashboard/spend.ts";
+} from "./models/spend.ts";
 import { errorBody } from "./errors.ts";
 import type { EventInput } from "./events.ts";
 import { Cooldowns, pickFallbacks, type Attempt } from "./fallback.ts";

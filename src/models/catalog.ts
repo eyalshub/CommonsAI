@@ -1,10 +1,10 @@
-import type { Config, Family, ModelEntry, Price, Provider, Rung, Tier } from "./config.ts";
+import type { Config, Family, ModelEntry, Price, Provider, Rung, Tier } from "../config.ts";
 import type { Discovery } from "./discovery.ts";
 import { readFileSync } from "node:fs";
 
 type LiteLlmEntry = { litellm_provider?: string; input_cost_per_token?: number; output_cost_per_token?: number; cache_read_input_token_cost?: number; cache_creation_input_token_cost?: number };
 let fallback: Map<string, Price> | undefined;
-/** Wave 2: src/model-prices.json, a LiteLLM model_prices-shaped subset (Fireworks, Together), keyed by its full name and by the name without the `<litellm_provider>/` prefix. Read on first use. */
+/** Wave 2: src/models/model-prices.json, a LiteLLM model_prices-shaped subset (Fireworks, Together), keyed by its full name and by the name without the `<litellm_provider>/` prefix. Read on first use. */
 export function fallbackPrice(model: string): Price | undefined {
   if (!fallback) {
     fallback = new Map();

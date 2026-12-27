@@ -1,9 +1,9 @@
 import { expect, test } from "vitest";
-import { Catalog } from "../src/catalog.ts";
+import { Catalog } from "../src/models/catalog.ts";
 import type { Config, ModelEntry } from "../src/config.ts";
 import { openDb } from "../src/db.ts";
 import { JUDGE_SYSTEM, runJudge, trimTranscript } from "../src/judge.ts";
-import type { OwnCallDeps, Sent } from "../src/llm.ts";
+import type { OwnCallDeps, Sent } from "../src/models/llm.ts";
 import { OUTCOME_BLOCK } from "../src/memory/prompts.ts";
 import { recordDecision } from "../src/routing/router.ts";
 

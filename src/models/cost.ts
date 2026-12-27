@@ -1,6 +1,6 @@
 import type { Catalog } from "./catalog.ts";
-import type { Price } from "./config.ts";
-import type { RequestRow, Usage } from "./record.ts";
+import type { Price } from "../config.ts";
+import type { RequestRow, Usage } from "../record.ts";
 
 export type PriceOverride = Partial<Record<"in" | "out" | "cache_read" | "cache_write", number>>;
 /** `reasoning` (Wave 3): the reasoning tokens inside `usage.output`, shown only, never priced on top; null when the row's stored response does not say. */

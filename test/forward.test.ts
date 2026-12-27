@@ -1,6 +1,6 @@
 import { test, expect, beforeAll, afterAll } from "vitest";
 import { createServer, type IncomingMessage, type Server } from "node:http";
-import type { Resolved } from "../src/catalog.ts";
+import type { Resolved } from "../src/models/catalog.ts";
 import { forward, prepareBody, type Captured, type UpstreamRequest } from "../src/forward.ts";
 import { toAnthropicError, toAnthropicMessage } from "../src/translate/anthropic.ts";
 import { toOpenAIRequest } from "../src/translate/openai.ts";

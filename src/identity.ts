@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import type { Format } from "./catalog.ts";
+import type { Format } from "./models/catalog.ts";
 import type { Matched } from "./profiles.ts";
 import { personText } from "./turns.ts";
 

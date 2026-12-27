@@ -1,12 +1,12 @@
 import type { Catalog, Format, Resolved } from "./catalog.ts";
-import type { Provider } from "./config.ts";
-import type { RecordStore, RequestRecord, TypedError, Usage } from "./record.ts";
-import { toOpenAIRequest } from "./translate/openai.ts";
+import type { Provider } from "../config.ts";
+import type { RecordStore, RequestRecord, TypedError, Usage } from "../record.ts";
+import { toOpenAIRequest } from "../translate/openai.ts";
 import { priceRequests, type PricedRow } from "./cost.ts";
-import type { Outbound } from "./forward.ts";
-import { scanOwn, type Scan } from "./safety/pii.ts";
-import { maskOutbound } from "./safety/redact.ts";
-import { hideSecrets } from "./safety/secret-markers.ts";
+import type { Outbound } from "../forward.ts";
+import { scanOwn, type Scan } from "../safety/pii.ts";
+import { maskOutbound } from "../safety/redact.ts";
+import { hideSecrets } from "../safety/secret-markers.ts";
 
 export type OwnCallDeps = {
   catalog: Catalog; store: RecordStore; conversationId: string; log: (e: TypedError) => void; reflectionRunId?: string;
