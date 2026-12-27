@@ -12,7 +12,7 @@ import { MemoryStore } from "../src/memory/store.ts";
 import type { DecisionRecord } from "../src/memory/save.ts";
 import type { Completion } from "../src/llm.ts";
 import { reflectionPrompt, JSON_ONLY_NUDGE, OUTCOME_BLOCK } from "../src/memory/prompts.ts";
-import { recordDecision } from "../src/router.ts";
+import { recordDecision } from "../src/routing/router.ts";
 
 const CV = "cv_reflect000000000000000";
 const identity: Identity = { conversationId: CV, conversationKey: "k".repeat(64), sessionId: "s", client: "claude_code", clientVersion: "2.0.1", project: "shop" };

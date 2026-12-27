@@ -6,7 +6,7 @@ import type { Config } from "../config.ts";
 import { priceRequests, type PricedRow } from "../cost.ts";
 import { parseJson } from "../eval.ts";
 import { UNASSIGNED } from "../memory/store.ts";
-import { BINDING_TTL_MS } from "../router.ts";
+import { BINDING_TTL_MS } from "../routing/router.ts";
 import { todayIn } from "../time.ts";
 import { addDays, dayStart, PRICED_COLUMNS, PRICED_JOINS, SNAPSHOT_ONLY, spendLimit } from "./spend.ts";
 

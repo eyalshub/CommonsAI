@@ -7,7 +7,7 @@ import { afterAll, beforeAll, beforeEach, expect, test, vi } from "vitest";
 import { Catalog } from "../src/catalog.ts";
 import type { Config } from "../src/config.ts";
 import { openDb } from "../src/db.ts";
-import { classifyLadder } from "../src/classify.ts";
+import { classifyLadder } from "../src/routing/classify.ts";
 import { COMMONS_CONVERSATION, complete, embed, type OwnCallDeps, send } from "../src/llm.ts";
 import { RecordStore, type TypedError } from "../src/record.ts";
 import { toOpenAIRequest } from "../src/translate/openai.ts";
@@ -381,7 +381,7 @@ test("classifier: an answer cut at the token cap logs route.classifier_truncated
 // --- Outbound hardening Stage A -----------------------------------------------------
 
 import { maskOutbound } from "../src/safety/redact.ts";
-import { CLASSIFIER_SYSTEM, LADDER_SYSTEM } from "../src/classify.ts";
+import { CLASSIFIER_SYSTEM, LADDER_SYSTEM } from "../src/routing/classify.ts";
 import { JUDGE_SYSTEM } from "../src/judge.ts";
 
 const OSK = "sk-ant-abcdefghijklmnopqrstu";

@@ -8,7 +8,7 @@ import { conversationIdOf } from "../identity.ts";
 import { complete, type OwnCallDeps } from "../llm.ts";
 import { APP_SESSION_HEADER, appProfile } from "../profiles.ts";
 import type { AppCall, DoneFact } from "../server.ts";
-import { AUTO_ALIAS, readAgentAsked } from "../router.ts";
+import { AUTO_ALIAS, readAgentAsked } from "../routing/router.ts";
 import { ApiError, parse, SECURITY } from "../core/http.ts";
 import { logOf } from "../events.ts";
 import { asks, ASK_TIMEOUT_MS, withPing } from "./ask.ts";

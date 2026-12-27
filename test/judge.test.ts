@@ -5,7 +5,7 @@ import { openDb } from "../src/db.ts";
 import { JUDGE_SYSTEM, runJudge, trimTranscript } from "../src/judge.ts";
 import type { OwnCallDeps, Sent } from "../src/llm.ts";
 import { OUTCOME_BLOCK } from "../src/memory/prompts.ts";
-import { recordDecision } from "../src/router.ts";
+import { recordDecision } from "../src/routing/router.ts";
 
 const MODELS: ModelEntry[] = [
   { name: "a1", provider: "p", tier: "fast", family: "chat", rung: 1 },

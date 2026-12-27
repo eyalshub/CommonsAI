@@ -15,7 +15,7 @@ import {
   type Resolved,
 } from "./catalog.ts";
 import { priceRequests, type PricedRow } from "./cost.ts";
-import { hasImage } from "./classify.ts";
+import { hasImage } from "./routing/classify.ts";
 import type { Config, Family, Rung } from "./config.ts";
 import {
   applyContext,
@@ -44,8 +44,8 @@ import {
 import { checkClient, RateWindow } from "./client-limits.ts";
 import { matchProfile, outboundOf, uiMemory, type Matched } from "./profiles.ts";
 import type { RecordStore, RequestRecord, SwitchReason, TypedError, Usage } from "./record.ts";
-import type { RouteTier } from "./route-rules.ts";
-import { AUTO_ALIAS, readAgentAsked, route as routeModel, unbindFailed } from "./router.ts";
+import type { RouteTier } from "./routing/route-rules.ts";
+import { AUTO_ALIAS, readAgentAsked, route as routeModel, unbindFailed } from "./routing/router.ts";
 import { addRunPrice } from "./runs.ts";
 import { requestShape } from "./shape.ts";
 import {
@@ -53,7 +53,7 @@ import {
   smartOn,
   smartRoute,
   type SmartState,
-} from "./smart-route.ts";
+} from "./routing/smart-route.ts";
 import { TOOLS_PREFIX } from "./core/http.ts";
 import type { Tools } from "./tools/server.ts";
 import { deltaOf, type TurnTracker } from "./turns.ts";

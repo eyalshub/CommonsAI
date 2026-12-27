@@ -1,8 +1,8 @@
 import { expect, test } from "vitest";
 import { openDb } from "../src/db.ts";
 import { classifierTable, graderAgreement, jevSummary, ladderTable, recentDecisions, REGRET_MIN, routeSavings } from "../src/dashboard/routing.ts";
-import { JEV_PROMPT_VERSION } from "../src/jev.ts";
-import { recordDecision, recordJudgment, type Acted } from "../src/router.ts";
+import { JEV_PROMPT_VERSION } from "../src/routing/jev.ts";
+import { recordDecision, recordJudgment, type Acted } from "../src/routing/router.ts";
 
 // prices per million tokens: baseline B in 1 / out 4; fast F in 0.1 / out 0.4; classifier C in 0.1 / out 0.4
 const PRICES = { B: { in: 1, out: 4 }, F: { in: 0.1, out: 0.4 }, C: { in: 0.1, out: 0.4 } };

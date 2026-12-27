@@ -7,7 +7,7 @@ import type { Config } from "../config.ts";
 import type { EventInput } from "../events.ts";
 import { complete, type Completion, type OwnCallDeps } from "../llm.ts";
 import type { TypedError } from "../record.ts";
-import { latestDecision } from "../router.ts";
+import { latestDecision } from "../routing/router.ts";
 import { JSON_ONLY_NUDGE, reflectionPrompt } from "./prompts.ts";
 import { admission, decodeQuote } from "./admit.ts";
 import { idempotencyKey, rejectMemory, saveMemory, type SaveDecision, type SaveDeps } from "./save.ts";

@@ -18,7 +18,7 @@ import type { EmbedOf } from "../src/memory/search.ts";
 import { Cooldowns } from "../src/fallback.ts";
 import { conversationIdOf } from "../src/identity.ts";
 import { sseEvents } from "../src/sse.ts";
-import { CLASSIFIER_SYSTEM } from "../src/classify.ts";
+import { CLASSIFIER_SYSTEM } from "../src/routing/classify.ts";
 import { skillsBlock, spaceSystem, TITLE_SYSTEM } from "../src/dashboard/chat.ts";
 import { CITE_SYSTEM } from "../src/dashboard/chat-loop.ts";
 import { createSpace, loadSpace, spacesRoot, SpaceGrants } from "../src/spaces.ts";

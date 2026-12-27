@@ -10,7 +10,7 @@ import { join, resolve, sep } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { parseArgs } from "node:util";
 import { Catalog } from "../src/catalog.ts";
-import { classifyLadder, routeText } from "../src/classify.ts";
+import { classifyLadder, routeText } from "../src/routing/classify.ts";
 import { openDb } from "../src/db.ts";
 import { COMMONS_CONVERSATION, type OwnCallDeps } from "../src/llm.ts";
 import { ownSecrets } from "../src/profiles.ts";
@@ -18,9 +18,9 @@ import { RecordStore } from "../src/record.ts";
 import { JEV_VERSIONS, LADDER_VERSIONS } from "../src/route-prompts.ts";
 import { compareRuns, formatMetrics, scoreRun, type EvalRow } from "../src/route-score.ts";
 import { readLabels, splitOf, type SetItem } from "../src/route-set.ts";
-import { rungOf } from "../src/smart-route.ts";
+import { rungOf } from "../src/routing/smart-route.ts";
 import { loadConfig, type JevConfig } from "../src/config.ts";
-import { jevJudge, jevRung, jevState, type JevResult } from "../src/jev.ts";
+import { jevJudge, jevRung, jevState, type JevResult } from "../src/routing/jev.ts";
 
 const { values: args } = parseArgs({
   options: { set: { type: "string" }, version: { type: "string" }, compare: { type: "string" }, split: { type: "string" }, db: { type: "string" }, since: { type: "string", default: "1970-01-01" }, turns: { type: "boolean" }, permute: { type: "boolean" }, show: { type: "boolean" }, config: { type: "string" } },
@@ -149,7 +149,7 @@ for (const { id } of chats) {
 
 const usd = (x: number) => `$${x.toFixed(x < 0.01 ? 5 : 2)}`;
 const mean = stats.ms.length ? Math.round(stats.ms.reduce((a, b) => a + b, 0) / stats.ms.length) : 0;
-console.log(`chats ${counts.chats} since ${args.since} (prompt as in src/jev.ts; ${args.turns ? "every turn" : "first messages only"})`);
+console.log(`chats ${counts.chats} since ${args.since} (prompt as in src/routing/jev.ts; ${args.turns ? "every turn" : "first messages only"})`);
 console.log(`skipped: bad JSON bodies ${counts.badjson}, chats with no person turn ${counts.noTurn}, first call failed ${counts.firstFailed}`);
 console.log(`\nstored first rung → simulated rung${args.turns ? " (after rebind / upgrade)" : ""}`);
 for (const [k, v] of [...shift].sort()) console.log(`  ${k}  chats ${String(v.n).padStart(3)}  actual spend ${usd(v.usd)}`);

@@ -10,7 +10,6 @@ const LOOSE: Record<string, string> = {
   core: "config time tool-name tool-trim errors route-prompts", // route-prompts: config checks its version names, and it imports nothing
   store: "db record turns shape runs events backup",
   models: "catalog discovery cost llm keepwarm dashboard/spend",
-  routing: "router smart-route route-rules classify jev",
   memory: "context dashboard/sensors",
   gateway: "server profiles identity client-limits forward sse fallback",
   measure: "baseline benchmark compare eval judge route-set route-score dashboard/queries dashboard/metrics dashboard/rebuild dashboard/routing",

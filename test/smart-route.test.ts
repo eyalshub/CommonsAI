@@ -9,10 +9,10 @@ import {
   parseLadder,
   parseTier,
   routeText,
-} from "../src/classify.ts";
+} from "../src/routing/classify.ts";
 import type { Config, ModelEntry } from "../src/config.ts";
 import { openDb } from "../src/db.ts";
-import { JEV_PROMPT_VERSION } from "../src/jev.ts";
+import { JEV_PROMPT_VERSION } from "../src/routing/jev.ts";
 import type { OwnCallDeps } from "../src/llm.ts";
 import {
   armOf,
@@ -21,7 +21,7 @@ import {
   ladderPool,
   pickWeighted,
   rungOf,
-} from "../src/smart-route.ts";
+} from "../src/routing/smart-route.ts";
 import { jevReply, startJev } from "./helpers/mock-jev.ts";
 import { startCommons } from "./helpers/mock-upstream.ts";
 import { capture, planViolations } from "./helpers/plans.ts";

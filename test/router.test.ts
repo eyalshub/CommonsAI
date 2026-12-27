@@ -2,8 +2,8 @@ import { test, expect } from "vitest";
 import { Catalog } from "../src/catalog.ts";
 import type { Config, ModelEntry } from "../src/config.ts";
 import { openDb } from "../src/db.ts";
-import { AUTO_ALIAS, BINDING_TTL_MS, bind, latestDecision, readAgentAsked, recordDecision, recordJudgment, route, setJudgmentActed, unbindFailed } from "../src/router.ts";
-import { JEV_PROMPT_VERSION } from "../src/jev.ts";
+import { AUTO_ALIAS, BINDING_TTL_MS, bind, latestDecision, readAgentAsked, recordDecision, recordJudgment, route, setJudgmentActed, unbindFailed } from "../src/routing/router.ts";
+import { JEV_PROMPT_VERSION } from "../src/routing/jev.ts";
 
 const SONNET: ModelEntry = { name: "claude-sonnet-5", provider: "anthropic", tier: "balanced" };
 const OPUS: ModelEntry = { name: "claude-opus-5", provider: "anthropic", tier: "balanced" };

@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { expect, test } from "vitest";
-import { correctionOf, ladderOfTier, nextStronger, rulesTier, stronger, type RouteTier } from "../src/route-rules.ts";
+import { correctionOf, ladderOfTier, nextStronger, rulesTier, stronger, type RouteTier } from "../src/routing/route-rules.ts";
 
 const cases = JSON.parse(readFileSync("fixtures/route-cases.json", "utf8")) as { text: string; hasDocument: boolean; tier: RouteTier }[];
 const signals = JSON.parse(readFileSync("fixtures/route-signals.json", "utf8")) as { positive: string[]; negative: string[] };

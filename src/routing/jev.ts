@@ -1,7 +1,7 @@
 import { routeText } from "./classify.ts";
-import type { Family, JevConfig, Rung } from "./config.ts";
-import { jevHash, JEV_VERSIONS } from "./route-prompts.ts";
-import { personText } from "./turns.ts";
+import type { Family, JevConfig, Rung } from "../config.ts";
+import { jevHash, JEV_VERSIONS } from "../route-prompts.ts";
+import { personText } from "../turns.ts";
 
 /** Jev router §7: what Jev reads. Named fields only; no tool calls or tool results. */
 export type JevState = { newest_message: string; has_attached_document: boolean; recent_turns: { role: "user" | "assistant"; text: string }[] };
