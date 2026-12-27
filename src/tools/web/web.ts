@@ -5,6 +5,7 @@ import { assertPublicUrl, type Lookup } from "../scrape/scrape.ts";
 export type WebConfig = NonNullable<Config["tools"]["web"]>;
 export type WebDeps = { fetch?: typeof fetch; lookup?: Lookup; now?: () => number };
 export type SearchHit = { title: string; url: string; snippet: string };
+export type SearchFilters = { language?: "he" | "en"; time_range?: "day" | "month" | "year" };
 
 /** The page URL a model may ask for: http(s), no credentials, a public host (the scrape family's own address check). Throws a plain reason. */
 export async function checkUrl(raw: string, lookup?: Lookup): Promise<URL> {
@@ -30,17 +31,26 @@ const PAUSE_MS = 60_000;
  * shortcut: one timer for every engine, replaced by one per engine in the scheduler (plan 2026-12-27-search-fix.md, Task 3). */
 const blocks = new Map<string, { row: number; until: number }>();
 
+const CACHE_MS = 600_000;
+const CACHE_MAX = 200;
+/** Answers with hits, by SearXNG address, query and filters; oldest first. In memory only. */
+const cache = new Map<string, { at: number; hits: SearchHit[] }>();
+
 /** The names in SearXNG's `unresponsive_engines` ([name, reason][]); anything else is none. */
 const refusing = (v: unknown): string[] => (Array.isArray(v) ? v.flatMap((e) => (Array.isArray(e) && typeof e[0] === "string" ? [e[0].slice(0, 40)] : [])).slice(0, 8) : []);
 
-/** SearXNG's JSON answer as at most `limit` hits with an http(s) url. Throws a plain reason (down, slow, not JSON), or SearchBlocked. */
-export async function searchWeb(cfg: WebConfig, query: string, limit: number, signal: AbortSignal, deps: WebDeps = {}): Promise<SearchHit[]> {
+/** SearXNG's JSON answer as at most `limit` hits with an http(s) url. Throws a plain reason (down, slow, not JSON), or SearchBlocked. An answer with hits is kept for 10 minutes. */
+export async function searchWeb(cfg: WebConfig, query: string, limit: number, signal: AbortSignal, deps: WebDeps = {}, filters: SearchFilters = {}): Promise<SearchHit[]> {
   const now = deps.now ?? Date.now;
+  const params = { ...(filters.language ? { language: filters.language } : {}), ...(filters.time_range ? { time_range: filters.time_range } : {}) };
+  const key = JSON.stringify([cfg.searxng_url, query.trim().replace(/\s+/g, " ").toLowerCase(), params]);
+  const kept = cache.get(key);
+  if (kept && now() - kept.at < CACHE_MS) return kept.hits.slice(0, limit);
   const block = blocks.get(cfg.searxng_url) ?? { row: 0, until: 0 };
   if (now() < block.until) throw new SearchBlocked("the search engines are blocking requests right now. Do not search again in this reply: open a known URL, or tell the user that search is blocked.");
   let body: unknown;
   try {
-    const res = await (deps.fetch ?? fetch)(`${cfg.searxng_url}/search?${new URLSearchParams({ q: query, format: "json" })}`, { signal: within(signal, cfg.timeout_ms) });
+    const res = await (deps.fetch ?? fetch)(`${cfg.searxng_url}/search?${new URLSearchParams({ q: query, format: "json", ...params })}`, { signal: within(signal, cfg.timeout_ms) });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     body = await res.json();
   } catch (e) {
@@ -52,16 +62,22 @@ export async function searchWeb(cfg: WebConfig, query: string, limit: number, si
   for (const r of results as Record<string, unknown>[]) {
     if (typeof r?.url !== "string" || !/^https?:\/\//i.test(r.url)) continue;
     hits.push({ title: String(r.title ?? r.url).slice(0, 200), url: r.url, snippet: String(r.content ?? "").slice(0, 300) });
-    if (hits.length >= limit) break;
   }
   const refused = hits.length ? [] : refusing((body as { unresponsive_engines?: unknown }).unresponsive_engines);
   if (refused.length) {
+    // only some engines can filter by time, so this says nothing about the rest
+    if (filters.time_range) throw new SearchBlocked(`no results, but these search engines refused to answer: ${refused.join(", ")}. This is not evidence that nothing exists. Search once more without time_range, open a known URL, or tell the user that search is blocked.`);
     const row = block.row + 1;
     blocks.set(cfg.searxng_url, row < 2 ? { row, until: 0 } : { row: 0, until: now() + PAUSE_MS });
     throw new SearchBlocked(`no results, but these search engines refused to answer: ${refused.join(", ")}. This is not evidence that nothing exists. Try at most one plainer query, open a known URL, or tell the user that search is blocked.`);
   }
   blocks.delete(cfg.searxng_url);
-  return hits;
+  if (hits.length) {
+    cache.delete(key); // a renewed entry goes to the end of the line
+    cache.set(key, { at: now(), hits });
+    if (cache.size > CACHE_MAX) cache.delete(cache.keys().next().value!);
+  }
+  return hits.slice(0, limit);
 }
 
 /** The article text of one public page from the extract service. Throws a plain reason. */
