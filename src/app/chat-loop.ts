@@ -1,5 +1,5 @@
-import { toolDefinitions, type ChatTool, type Source, type ToolOutcome } from "../chat-tools.ts";
-import type { Part } from "../chats.ts";
+import { toolDefinitions, type ChatTool, type Source, type ToolOutcome } from "./chat-tools.ts";
+import type { Part } from "./chats.ts";
 import type { DoneFact } from "../gateway/server.ts";
 
 /** The app chat's tool loop (G4): model → tool calls → run → feed back, round after round, each round one recorded /v1 request. */

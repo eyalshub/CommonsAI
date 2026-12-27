@@ -1,9 +1,9 @@
 import { afterEach, expect, test, vi } from "vitest";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
-import { chatSystem, CITE_SYSTEM } from "../src/dashboard/chat-loop.ts";
-import { chatTools, loadSkillTool, proposeNewSpaceTool, proposeSpaceChangeTool, toolDefinitions, type ToolCtx } from "../src/chat-tools.ts";
-import { NewSpaceStore, ProposalStore } from "../src/dashboard/proposals.ts";
+import { chatSystem, CITE_SYSTEM } from "../src/app/chat-loop.ts";
+import { chatTools, loadSkillTool, proposeNewSpaceTool, proposeSpaceChangeTool, toolDefinitions, type ToolCtx } from "../src/app/chat-tools.ts";
+import { NewSpaceStore, ProposalStore } from "../src/app/proposals.ts";
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -121,7 +121,7 @@ test("chatSystem: the date and time to 15 minutes in the machine zone, then the 
 
 test("search_chats and view_chat exist only with a chat store, run read-only, and refuse a bad query before running", async () => {
   const { openDb } = await import("../src/store/db.ts");
-  const { ChatStore } = await import("../src/chats.ts");
+  const { ChatStore } = await import("../src/app/chats.ts");
   const store = new ChatStore(openDb(":memory:"), (t) => ({ text: t, count: 0 }));
   store.ensure("chat-0001", "cv_1", "m", "2026-12-14T10:00:00.000Z");
   store.add({ chat_id: "chat-0001", parent_id: null, role: "user", parts: [{ type: "text", text: "pasta for four" }], request_id: null, model: null, status: "done" }, "2026-12-14T10:00:01.000Z");
@@ -142,7 +142,7 @@ test("search_chats and view_chat exist only with a chat store, run read-only, an
 
 test("search_chats and view_chat stay inside the calling chat's space (General sees only General)", async () => {
   const { openDb } = await import("../src/store/db.ts");
-  const { ChatStore } = await import("../src/chats.ts");
+  const { ChatStore } = await import("../src/app/chats.ts");
   const store = new ChatStore(openDb(":memory:"), (t) => ({ text: t, count: 0 }));
   const at = "2026-12-21T10:00:00.000Z";
   for (const [id, space] of [["chat-g", null], ["chat-a", "alpha"], ["chat-b", "beta"]] as const) {
@@ -161,7 +161,7 @@ test("search_chats and view_chat stay inside the calling chat's space (General s
 });
 
 // --- ask_user (parallel-plan 1, Task 4) ---
-import { AskRegistry, withPing } from "../src/dashboard/ask.ts";
+import { AskRegistry, withPing } from "../src/app/ask.ts";
 
 test("AskRegistry: one answer resolves once; a wrong chat, a wrong id and a second answer are false", async () => {
   const reg = new AskRegistry();
@@ -233,7 +233,7 @@ test("ask_user: the answer is the tool result, the summary names question and an
 
 test("create_tasks and update_task: the whole list comes back, bounds are enforced by the schema, another chat's id is not found", async () => {
   const { openDb } = await import("../src/store/db.ts");
-  const { ChatStore } = await import("../src/chats.ts");
+  const { ChatStore } = await import("../src/app/chats.ts");
   const store = new ChatStore(openDb(":memory:"), (t) => ({ text: t, count: 0 }));
   store.ensure("c1", "cv_1", "m", "2026-12-14T10:00:00.000Z");
   store.ensure("c2", "cv_2", "m", "2026-12-14T10:00:00.000Z");

@@ -1,9 +1,9 @@
 import { IncomingMessage, ServerResponse } from "node:http";
 import { Writable } from "node:stream";
 import { z } from "zod";
-import { chatTools, loadSkillTool, proposeNewSpaceTool, proposeSpaceChangeTool } from "../chat-tools.ts";
+import { chatTools, loadSkillTool, proposeNewSpaceTool, proposeSpaceChangeTool } from "./chat-tools.ts";
 import { newSpaceProposals, proposals } from "./proposals.ts";
-import { ChatStore, type ChatMessage, type Part } from "../chats.ts";
+import { ChatStore, type ChatMessage, type Part } from "./chats.ts";
 import { conversationIdOf } from "../gateway/identity.ts";
 import { complete, type OwnCallDeps } from "../models/llm.ts";
 import { APP_SESSION_HEADER, appProfile } from "../gateway/profiles.ts";
@@ -12,10 +12,10 @@ import { AUTO_ALIAS, readAgentAsked } from "../routing/router.ts";
 import { ApiError, parse, SECURITY } from "../core/http.ts";
 import { logOf } from "../store/events.ts";
 import { asks, ASK_TIMEOUT_MS, withPing } from "./ask.ts";
-import { ARCHITECT_ID, effectiveTools, formatSpaceManifest, listSkills, loadSpace, readSkill, SPACE_ID, SpaceGrants, spacesRoot, spaceProject, type AgentFile, type Space, type SpaceDef } from "../spaces.ts";
+import { ARCHITECT_ID, effectiveTools, formatSpaceManifest, listSkills, loadSpace, readSkill, SPACE_ID, SpaceGrants, spacesRoot, spaceProject, type AgentFile, type Space, type SpaceDef } from "./spaces.ts";
 import { checkDocs } from "./files.ts";
 import { chatSystem, runRounds, ToolFrameFilter, type Refusal, type RoundResult } from "./chat-loop.ts";
-import type { DashboardDeps } from "./http.ts";
+import type { DashboardDeps } from "../dashboard/http.ts";
 
 const IMAGES_MAX = 4;
 const TEXT_MAX = 200_000;

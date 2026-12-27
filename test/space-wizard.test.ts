@@ -2,8 +2,8 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test } from "vitest";
 import { parse as parseYaml } from "yaml";
-import { architectPrompt, parseProposal, proposeSpace, WizardError, type Ask } from "../src/space-wizard.ts";
-import { LIBRARY } from "../src/spaces.ts";
+import { architectPrompt, parseProposal, proposeSpace, WizardError, type Ask } from "../src/app/space-wizard.ts";
+import { LIBRARY } from "../src/app/spaces.ts";
 
 const blankDir = join(LIBRARY, "templates", "blank");
 const blankYaml = readFileSync(join(blankDir, "space.yaml"), "utf8");

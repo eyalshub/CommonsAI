@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { chatTools, type ToolCtx } from "../src/chat-tools.ts";
+import { chatTools, type ToolCtx } from "../src/app/chat-tools.ts";
 import type { Config } from "../src/config.ts";
 import { getProfile, searchJobs, searchProfiles, splitTitle } from "../src/tools/web/linkedin.ts";
 import { wikiLookup, wikiSearch } from "../src/tools/web/wikipedia.ts";
@@ -97,7 +97,7 @@ test("chatTools offers wikipedia always and linkedin only with tools.web; a bad 
 
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
-import { LIBRARY, listSkills, listTemplates, validateProposedSpace } from "../src/spaces.ts";
+import { LIBRARY, listSkills, listTemplates, validateProposedSpace } from "../src/app/spaces.ts";
 
 test("the research template passes the space gate, its skills load, and every tool it asks for exists", () => {
   const dir = join(LIBRARY, "templates", "research");

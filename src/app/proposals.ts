@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import type { FileStamp, ProposedSpace, SpaceCheck } from "../spaces.ts";
+import type { FileStamp, ProposedSpace, SpaceCheck } from "./spaces.ts";
 
 export type Proposal = { spaceId: string; path: string; text: string; expect: FileStamp | null; check: SpaceCheck };
 

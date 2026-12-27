@@ -39,7 +39,7 @@ import { Cooldowns } from "./gateway/fallback.ts";
 import { backupDb } from "./store/backup.ts";
 import { appChat, createServer, type ServerDeps } from "./gateway/server.ts";
 import { createTools } from "./tools/server.ts";
-import { ChatStore } from "./chats.ts";
+import { ChatStore } from "./app/chats.ts";
 import { execFileRunner, serviceRunner } from "./tools/reach/reach.ts";
 import { openCookbook } from "./tools/cookbook/cookbook.ts";
 import { todayIn } from "./time.ts";

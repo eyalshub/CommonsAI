@@ -19,7 +19,7 @@ import { textOf, walk } from "./helpers/vnodes.ts";
 import { newSpaceIdOf, proposalIdOf, toolCards } from "../ui/pages/chat.js";
 import { DOC_EXTENSIONS, docAccept, docChip, isDocFile, refusalText } from "../ui/lib/chat/doc.js";
 import { createBody, defaultWizardModel, grantRows, modelChoices, proposalModel, skillNameOf, skillRows, skillTemplate, slugOf, spaceListModel } from "../ui/pages/spaces.js";
-import { parseSkillFile } from "../src/spaces.ts";
+import { parseSkillFile } from "../src/app/spaces.ts";
 
 describe("format", () => {
   test("money: null unknown, 0.0012345 → $0.001235, 1.5 → $1.50", () => {

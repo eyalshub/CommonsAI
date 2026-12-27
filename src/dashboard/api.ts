@@ -18,10 +18,10 @@ import { sensorAlerts, sensorCounters } from "../memory/sensors.ts";
 import { todayIn } from "../time.ts";
 import { appProfileState } from "../gateway/profiles.ts";
 import { setupNeeded } from "../config.ts";
-import { ChatStore } from "../chats.ts";
-import { toolsState } from "../chat-tools.ts";
-import { newSpaceProposals, proposals } from "./proposals.ts";
-import { effectiveTools, listSpaces, listSkills, listTemplates, loadSpace, readSpaceFile, SKILLS_MAX, SPACE_ID, SpaceError, SpaceGrants, spacesRoot, type Space } from "../spaces.ts";
+import { ChatStore } from "../app/chats.ts";
+import { toolsState } from "../app/chat-tools.ts";
+import { newSpaceProposals, proposals } from "../app/proposals.ts";
+import { effectiveTools, listSpaces, listSkills, listTemplates, loadSpace, readSpaceFile, SKILLS_MAX, SPACE_ID, SpaceError, SpaceGrants, spacesRoot, type Space } from "../app/spaces.ts";
 import { readdirSync } from "node:fs";
 
 export type Route = { method: "GET" | "POST"; path: string /* "/conversations/:id" */; handle(params: Record<string, string>, query: URLSearchParams, body: unknown): unknown };

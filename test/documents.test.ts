@@ -1,10 +1,10 @@
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { afterEach, expect, test } from "vitest";
-import { pdfText } from "../src/documents/pdf.ts";
-import { sniffKind, Refusal } from "../src/documents/kind.ts";
-import { decodeText, htmlToText } from "../src/documents/text.ts";
-import { docxText } from "../src/documents/docx.ts";
+import { pdfText } from "../src/app/documents/pdf.ts";
+import { sniffKind, Refusal } from "../src/app/documents/kind.ts";
+import { decodeText, htmlToText } from "../src/app/documents/text.ts";
+import { docxText } from "../src/app/documents/docx.ts";
 import { makeDocx, makeZip } from "./helpers/zip.ts";
 
 const enc = (s: string) => new TextEncoder().encode(s);

@@ -1,16 +1,16 @@
 import { z } from "zod";
 import type { ChatStore } from "./chats.ts";
-import type { Config } from "./config.ts";
-import { ApiError, parse } from "./core/http.ts";
-import type { NewSpaceStore, ProposalStore } from "./dashboard/proposals.ts";
+import type { Config } from "../config.ts";
+import { ApiError, parse } from "../core/http.ts";
+import type { NewSpaceStore, ProposalStore } from "./proposals.ts";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { previewSpaceChange, SPACE_ID, SpaceError, validateProposedSpace } from "./spaces.ts";
-import { isMounted, openapiDocument, SCHEMAS, type Tool, type Tools } from "./tools/server.ts";
-import type { Lookup } from "./tools/scrape/scrape.ts";
-import { getProfile, searchJobs, searchProfiles } from "./tools/web/linkedin.ts";
-import { fetchUrl, searchWeb, type WebDeps } from "./tools/web/web.ts";
-import { wikiLookup, wikiSearch } from "./tools/web/wikipedia.ts";
+import { isMounted, openapiDocument, SCHEMAS, type Tool, type Tools } from "../tools/server.ts";
+import type { Lookup } from "../tools/scrape/scrape.ts";
+import { getProfile, searchJobs, searchProfiles } from "../tools/web/linkedin.ts";
+import { fetchUrl, searchWeb, type WebDeps } from "../tools/web/web.ts";
+import { wikiLookup, wikiSearch } from "../tools/web/wikipedia.ts";
 
 /** The tools a user may turn on in the app chat (G4): the two web tools and the mounted `/tools` families, one list the loop and the picker share. */
 export type Source = { n: number; url: string; title: string };

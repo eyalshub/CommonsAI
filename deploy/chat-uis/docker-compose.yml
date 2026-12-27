@@ -38,7 +38,7 @@ services:
     build: ./reach
     restart: unless-stopped
     ports: ["127.0.0.1:8890:8080"]
-  # PDF text for the Commons App's document attach (src/documents/pdf.ts): pypdf, no disk writes, no outbound network needed. Commons reaches it as http://127.0.0.1:8892 (tools.documents.pdf_url). Start only it: up -d --build --no-recreate parse.
+  # PDF text for the Commons App's document attach (src/app/documents/pdf.ts): pypdf, no disk writes, no outbound network needed. Commons reaches it as http://127.0.0.1:8892 (tools.documents.pdf_url). Start only it: up -d --build --no-recreate parse.
   parse:
     build: ./parse
     restart: unless-stopped

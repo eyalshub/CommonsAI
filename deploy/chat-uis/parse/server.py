@@ -1,4 +1,4 @@
-"""PDF text for Commons' document attach (src/documents/pdf.ts). Never writes to disk.
+"""PDF text for Commons' document attach (src/app/documents/pdf.ts). Never writes to disk.
 
 POST /pdf  (raw bytes, <= BODY_MAX) -> 200 {pages:[{n,text}], encrypted, scanned, truncated}
                                        413 too big, 422 {error} unreadable, 504 over the time budget

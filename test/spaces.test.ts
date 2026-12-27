@@ -1,7 +1,7 @@
 import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { afterEach, expect, test } from "vitest";
-import { deleteSkill, listSkills, listSpaces, loadSpace, parseAgentFile, parseSkillFile, parseSpaceYaml, readSkill, spaceProject } from "../src/spaces.ts";
+import { deleteSkill, listSkills, listSpaces, loadSpace, parseAgentFile, parseSkillFile, parseSpaceYaml, readSkill, spaceProject } from "../src/app/spaces.ts";
 import { isSpaceProject } from "../src/memory/store.ts";
 
 const dirs: string[] = [];
@@ -73,7 +73,7 @@ test("space project helpers", () => {
 
 // ---- Task 4: create and save ----
 import { existsSync, readFileSync } from "node:fs";
-import { createSpace, listTemplates, LIBRARY, previewSpaceChange, readSpaceFile, SpaceError, writeSpaceFile } from "../src/spaces.ts";
+import { createSpace, listTemplates, LIBRARY, previewSpaceChange, readSpaceFile, SpaceError, writeSpaceFile } from "../src/app/spaces.ts";
 
 const mk = (root: string) => createSpace(root, { id: "cook", name: "Cooking", description: "d", template: "blank" });
 const err = (f: () => unknown) => {
@@ -140,7 +140,7 @@ test("a text that fails to parse is refused and the file is unchanged", () => {
 
 // ---- Task 3: grants ----
 import { openDb } from "../src/store/db.ts";
-import { effectiveTools, SpaceGrants, type Space } from "../src/spaces.ts";
+import { effectiveTools, SpaceGrants, type Space } from "../src/app/spaces.ts";
 
 test("SpaceGrants: idempotent grant, revoke, sorted, per space", () => {
   const g = new SpaceGrants(openDb(":memory:"));
@@ -167,7 +167,7 @@ test("effectiveTools = space tools ∩ lead tools ∩ granted, in space order", 
   expect(effectiveTools(space, [])).toEqual([]);
 });
 
-import { formatSpaceManifest } from "../src/spaces.ts";
+import { formatSpaceManifest } from "../src/app/spaces.ts";
 
 const manifestSpace = (agents: { name: string; tools: string[] }[]) =>
   ({
@@ -270,7 +270,7 @@ test("deleteSkill moves the folder to .trash", () => {
 
 // ---- space-architect template and validateProposedSpace ----
 import { join } from "node:path";
-import { validateProposedSpace, type ProposedSpace } from "../src/spaces.ts";
+import { validateProposedSpace, type ProposedSpace } from "../src/app/spaces.ts";
 
 const templateFiles = (id: string): ProposedSpace => {
   const dir = join(LIBRARY, "templates", id);
@@ -343,7 +343,7 @@ test("validateProposedSpace warnings: same tools, tool not in space.yaml, overri
 });
 
 // ---- createSpaceFromFiles ----
-import { createSpaceFromFiles } from "../src/spaces.ts";
+import { createSpaceFromFiles } from "../src/app/spaces.ts";
 
 test("createSpaceFromFiles writes a valid proposal that loads", () => {
   const root = tmp();

@@ -14,8 +14,8 @@ import type { AppChat } from "../gateway/server.ts";
 import { writeRoutes } from "./actions.ts";
 import { ApiError, readJson, SECURITY } from "../core/http.ts";
 import { Download, readRoutes, type Route } from "./api.ts";
-import { CHAT_BODY_LIMIT, chatRoute } from "./chat.ts";
-import { filesBodyLimit, uploadFile } from "./files.ts";
+import { CHAT_BODY_LIMIT, chatRoute } from "../app/chat.ts";
+import { filesBodyLimit, uploadFile } from "../app/files.ts";
 import type { Reader } from "./reader.ts";
 import type { Tools } from "../tools/server.ts";
 

@@ -4,7 +4,7 @@ import { dirname, join, resolve } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { parse as parseYaml, stringify as stringifyYaml } from "yaml";
 import { z } from "zod";
-import type { Config } from "./config.ts";
+import type { Config } from "../config.ts";
 
 export const SPACE_ID = /^[a-z0-9][a-z0-9-]{0,39}$/;
 export const NAME = /^[a-z0-9][a-z0-9-]{0,39}$/;
@@ -158,7 +158,7 @@ export class SpaceError extends Error {
   }
 }
 
-export const LIBRARY = resolve(import.meta.dirname, "..", "spaces-library");
+export const LIBRARY = resolve(import.meta.dirname, "..", "..", "spaces-library");
 const TEMPLATES = join(LIBRARY, "templates");
 
 export function listTemplates(): { id: string; name: string; description: string }[] {

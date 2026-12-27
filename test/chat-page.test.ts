@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { ToolFrameFilter } from "../src/dashboard/chat-loop.ts";
+import { ToolFrameFilter } from "../src/app/chat-loop.ts";
 import { post } from "../ui/lib/api.js";
 import { Chat } from "../ui/pages/chat.js";
 import { textOf } from "./helpers/vnodes.ts";

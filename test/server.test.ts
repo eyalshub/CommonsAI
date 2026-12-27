@@ -19,10 +19,10 @@ import { Cooldowns } from "../src/gateway/fallback.ts";
 import { conversationIdOf } from "../src/gateway/identity.ts";
 import { sseEvents } from "../src/gateway/sse.ts";
 import { CLASSIFIER_SYSTEM } from "../src/routing/classify.ts";
-import { skillsBlock, spaceSystem, TITLE_SYSTEM } from "../src/dashboard/chat.ts";
-import { CITE_SYSTEM } from "../src/dashboard/chat-loop.ts";
-import { createSpace, loadSpace, spacesRoot, SpaceGrants } from "../src/spaces.ts";
-import { ChatStore } from "../src/chats.ts";
+import { skillsBlock, spaceSystem, TITLE_SYSTEM } from "../src/app/chat.ts";
+import { CITE_SYSTEM } from "../src/app/chat-loop.ts";
+import { createSpace, loadSpace, spacesRoot, SpaceGrants } from "../src/app/spaces.ts";
+import { ChatStore } from "../src/app/chats.ts";
 
 type Obj = Record<string, any>;
 
