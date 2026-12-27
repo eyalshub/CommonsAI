@@ -196,7 +196,7 @@ async function reflection(deps: EvalDeps, a: Annotation, base: Detail): Promise<
 
 /** One arm's figures, priced as `commons cost` prices (reported cost first, else the catalog). */
 async function arm(deps: EvalDeps, conversationId: string, model: string, format: "anthropic" | "openai", body: Record<string, unknown>) {
-  const own = { catalog: deps.compare.catalog, store: deps.compare.store, conversationId, log: deps.compare.log, ...(deps.compare.purposePrefix ? { purposePrefix: deps.compare.purposePrefix } : {}) };
+  const own = { catalog: deps.compare.catalog, store: deps.compare.store, conversationId, log: deps.compare.log, ...(deps.compare.purposePrefix ? { purposePrefix: deps.compare.purposePrefix } : {}), ...(deps.compare.outbound ? { outbound: deps.compare.outbound } : {}) };
   // the arm's own row, as send wrote it (none when it refuses first), so GETs can hide it until the verdict; never a concurrent own call's
   try {
     const c = await send(own, { model, format, body, purpose: "eval", timeoutMs: deps.compare.timeoutMs ?? CALL_MS });

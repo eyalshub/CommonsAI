@@ -123,7 +123,9 @@ test("eval --label benchmark: one call per open case per model, figures stored, 
   expect(c.mock.calls.length).toBe(before);
   await expect(runEval(deps, { label: "benchmark", models: ["nope"] }, "cli")).rejects.toThrow(/not a catalog model/);
   expect(c.mock.calls.length).toBe(before);
-  const out = await runEval(deps, { label: "benchmark", models: ["claude-haiku-4-5"] }, "cli");
+  const outbound = { maskSecrets: true, piiDetect: false, piiMaxChars: 1000, ownSecrets: [] };
+  const out = await runEval({ ...deps, compare: { ...deps.compare, outbound } }, { label: "benchmark", models: ["claude-haiku-4-5"] }, "cli");
+  expect(c.db.prepare("select distinct m.outbound_masked is not null as ran from requests r join request_meta m on m.request_id = r.id where r.purpose = 'eval'").all()).toEqual([{ ran: 1 }]); // eval calls go through the outbound masker
   expect(out).toMatchObject({ cases: 1, passed: 0 });
   expect(c.mock.calls.length).toBe(before + 1);
   const row = c.db.prepare("select passed, detail_json from eval_results where eval_run_id = ?").get(out.evalRunId) as Obj;

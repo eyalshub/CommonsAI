@@ -19,6 +19,7 @@ import { AGENTS_MAX, ARCHITECT_ID, createSpace, createSpaceFromFiles, deleteSkil
 import { architectPrompt, proposeSpace, WizardError, type Ask } from "../space-wizard.ts";
 import type { DashboardDeps } from "./http.ts";
 import { contextDeps, embedder, embedParts, judgeOf, logOf, ownCalls, spendRefusal, todayOf, tokens, type Part } from "./own.ts";
+import { outboundOf } from "../profiles.ts";
 import * as q from "./queries.ts";
 import { rebuildClientBody } from "./rebuild.ts";
 import { allowSpend, DASHBOARD_PURPOSE, estimateUsd, spendLimit, spentToday } from "./spend.ts";
@@ -145,7 +146,7 @@ export function writeRoutes(deps: DashboardDeps): Route[] {
   };
   const evalDeps = (): EvalDeps => ({
     db, runId: deps.runId, context: contextDeps(deps), reflect: worker().reflect,
-    compare: { catalog, store: deps.store, log: logOf(deps), purposePrefix: DASHBOARD_PURPOSE },
+    compare: { catalog, store: deps.store, log: logOf(deps), purposePrefix: DASHBOARD_PURPOSE, outbound: outboundOf(deps.config) },
   });
   /** What an eval of these flags may spend, case by case as runEval runs them. */
   const evalParts = (annotations: Obj[]): Part[] =>
@@ -430,7 +431,7 @@ export function writeRoutes(deps: DashboardDeps): Route[] {
       }
       let out;
       try {
-        out = await runCompare({ catalog, store: deps.store, log: logOf(deps), purposePrefix: DASHBOARD_PURPOSE }, { models, source: { requestId: p.request_id, ...(forwarded ? { body: forwarded } : {}) } });
+        out = await runCompare({ catalog, store: deps.store, log: logOf(deps), purposePrefix: DASHBOARD_PURPOSE, outbound: outboundOf(deps.config) }, { models, source: { requestId: p.request_id, ...(forwarded ? { body: forwarded } : {}) } });
       } catch (e) {
         if (!(e instanceof CompareError)) throw e;
         // M5's format rule, shown on the page with its reason; nothing was called and no row written

@@ -552,7 +552,7 @@ async function compare(): Promise<void> {
       const missing = keyMissing(config, provider);
       if (missing) return fail(`compare ${model}: ${missing} is not set`);
     }
-    process.stdout.write(renderCompareTable(await runCompare({ catalog, store, log: sink.log, maxTokens }, { models, source })));
+    process.stdout.write(renderCompareTable(await runCompare({ catalog, store, log: sink.log, maxTokens, outbound: outboundOf(config) }, { models, source })));
   } catch (e) {
     fail((e as Error).message); // a CompareError is its message
   }
@@ -588,7 +588,7 @@ async function evaluate(): Promise<void> {
       console.log(`benchmark: ${est.cases} cases, ${est.calls} calls${est.skipped ? ` (${est.skipped} cannot be rebuilt and are skipped)` : ""}, estimated cost ${est.usd === null ? "unknown (a model has no price)" : `$${est.usd.toFixed(4)}`}`);
       if (!flags.yes) return console.log("nothing was sent; add --yes to spend");
     }
-    const out = await runEval({ db, context, reflect, compare: { catalog, store: records, log: sink.log }, runId }, bench ? { label: "benchmark", ...(models ? { models } : {}) } : ids ? { annotationIds: ids } : { status: status! }, "cli");
+    const out = await runEval({ db, context, reflect, compare: { catalog, store: records, log: sink.log, outbound: outboundOf(config) }, runId }, bench ? { label: "benchmark", ...(models ? { models } : {}) } : ids ? { annotationIds: ids } : { status: status! }, "cli");
     console.log(`eval ${out.evalRunId}: ${out.cases} cases, ${out.passed} passed`);
     const rows = db.prepare("select r.annotation_id, r.passed, r.detail_json, a.label from eval_results r join annotations a on a.id = r.annotation_id where r.eval_run_id = ? order by r.annotation_id").all(out.evalRunId) as {
       annotation_id: string; passed: number | null; detail_json: string; label: string;

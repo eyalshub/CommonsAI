@@ -1,12 +1,13 @@
 import { randomBytes } from "node:crypto";
 import { type Catalog, CatalogError, type Format } from "./catalog.ts";
 import { priceRequests } from "./cost.ts";
+import type { Outbound } from "./forward.ts";
 import { COMMONS_CONVERSATION, complete, type Completion, type OwnCallDeps, send } from "./llm.ts";
 import type { RecordStore, RequestRow, TypedError } from "./record.ts";
 
 /** A recorded request's body as stored, or `body` in its place (the dashboard's rebuilt body with its memory blocks), or one prompt. */
 export type CompareSource = { requestId: string; body?: Record<string, unknown> } | { prompt: string };
-export type CompareDeps = { catalog: Catalog; store: RecordStore; log: (e: TypedError) => void; timeoutMs?: number; maxTokens?: number; purposePrefix?: string };
+export type CompareDeps = { catalog: Catalog; store: RecordStore; log: (e: TypedError) => void; timeoutMs?: number; maxTokens?: number; purposePrefix?: string; outbound?: Outbound };
 export type CompareLine = {
   model: string;
   servedProvider: string | null;
@@ -60,7 +61,7 @@ export async function runCompare(deps: CompareDeps, req: { models: string[]; sou
     call = (own, model) => complete(own, { model, system: "", user: source.prompt, maxTokens, purpose: "compare", timeoutMs, compareGroup: group });
   }
 
-  const own: OwnCallDeps = { catalog, store, conversationId, log, ...(deps.purposePrefix ? { purposePrefix: deps.purposePrefix } : {}) };
+  const own: OwnCallDeps = { catalog, store, conversationId, log, ...(deps.purposePrefix ? { purposePrefix: deps.purposePrefix } : {}), ...(deps.outbound ? { outbound: deps.outbound } : {}) };
   const settled = await Promise.allSettled(models.map((m) => call(own, m)));
   const rows = store.db.prepare("select * from requests where compare_group = ? order by seq").all(group) as RequestRow[];
   const priced = priceRequests(rows, catalog).lines; // one line per row: no count_tokens row in a group

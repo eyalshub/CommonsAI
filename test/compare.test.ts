@@ -233,3 +233,17 @@ test("duplicate model names are called once", async () => {
   expect(r.lines.map((l) => l.model)).toEqual(["gpt-5-mini", "claude-haiku-4-5"]);
   expect(groupRows(store, r.group)).toHaveLength(2);
 });
+
+test("outbound masking: a secret typed into a prompt, or left in a replayed body, never reaches a provider and is counted", async () => {
+  const { store, deps } = setup();
+  const outbound = { maskSecrets: true, piiDetect: false, piiMaxChars: 1000, ownSecrets: Object.values(KEYS) };
+  const models = ["claude-haiku-4-5", "gpt-5-mini"];
+  const typed = await runCompare({ ...deps, outbound }, { models, source: { prompt: `say hi, ${SECRET}` } });
+  const id = record(store);
+  const body = { model: "x", max_tokens: 5, messages: [{ role: "user", content: `deploy with ${SECRET}` }] }; // stored with trajectory.mask_secrets off
+  const replayed = await runCompare({ ...deps, outbound }, { models, source: { requestId: id, body } });
+  expect(calls).toHaveLength(4);
+  for (const c of calls) expect(JSON.stringify(c.body)).not.toContain("supersecretvalue123456");
+  for (const r of [typed, replayed])
+    expect(store.db.prepare("select m.outbound_masked as n from requests r join request_meta m on m.request_id = r.id where r.compare_group = ?").all(r.group)).toEqual([{ n: 1 }, { n: 1 }]);
+});

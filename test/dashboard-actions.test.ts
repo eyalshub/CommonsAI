@@ -174,8 +174,10 @@ test("compare with an OpenAI body to an anthropic-kind model → commons.format_
   // a matching model runs: one row per model in the request's conversation, purpose dashboard.compare, the group stored on the annotation
   const ann = await c.post("/annotations", { target_kind: "request", target_id: id, label: "wrong_model", note: "try another" });
   expect(ann.status).toBe(200);
+  c.config.outbound = { mask_secrets: true, pii_detect: false, pii_max_scan_chars: 1000 };
   const ok = await c.post("/compare", { request_id: id, models: ["gpt-5-codex", "gpt-5-codex"], body: "forwarded", annotation_id: ann.body.id });
   expect(ok.status).toBe(200);
+  expect(c.db.prepare("select m.outbound_masked as n from requests r join request_meta m on m.request_id = r.id where r.compare_group = ?").all(ok.body.group)).toEqual([{ n: 0 }]); // 0, not null: the masker ran
   expect(ok.body.lines).toHaveLength(1);
   expect(c.db.prepare("select purpose, conversation_id from requests where compare_group = ?").all(ok.body.group)).toEqual([{ purpose: "dashboard.compare", conversation_id: expect.any(String) }]);
   expect((c.db.prepare("select compare_group from annotations where id = ?").get(ann.body.id) as Obj).compare_group).toBe(ok.body.group);
