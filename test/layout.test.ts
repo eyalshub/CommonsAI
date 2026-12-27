@@ -58,19 +58,19 @@ const read = (dir: string): Record<string, string> =>
 it("a part imports values only from itself or an earlier part", () => expect(violations(read("src"))).toEqual([]));
 
 it.each([
-  'import { a } from "./router.ts";',
-  'import { type B } from "./router.ts";', // Node drops the name and still loads the file
-  "import { a } from './router.ts';",
-  'import {\n  a, // the router\'s own\n  type B,\n} from "./router.ts";',
-  'import * as a from "./router.ts";',
-  'import "./router.ts";',
-  'export { a } from "./router.ts";',
-  'export * from "./router.ts";',
-  'const f = async () => {\n  await import("./router.ts");\n};',
-])("sees a wrong-way import: %s", (source) => expect(violations({ config: source, router: "" })).toEqual(["config -> router"]));
+  'import { a } from "../cli.ts";',
+  'import { type B } from "../cli.ts";', // Node drops the name and still loads the file
+  "import { a } from '../cli.ts';",
+  'import {\n  a, // the cli\'s own\n  type B,\n} from "../cli.ts";',
+  'import * as a from "../cli.ts";',
+  'import "../cli.ts";',
+  'export { a } from "../cli.ts";',
+  'export * from "../cli.ts";',
+  'const f = async () => {\n  await import("../cli.ts");\n};',
+])("sees a wrong-way import: %s", (source) => expect(violations({ "core/a": source, cli: "" })).toEqual(["core/a -> cli"]));
 
 it("leaves types, earlier parts and packages alone", () => {
-  expect(violations({ config: 'import type { B } from "./router.ts";\nexport type { C } from "./router.ts";\nimport { z } from "zod";', router: 'import { a } from "./config.ts";' })).toEqual([]);
+  expect(violations({ "core/a": 'import type { B } from "../cli.ts";\nexport type { C } from "../cli.ts";\nimport { z } from "zod";', cli: 'import { a } from "./core/a.ts";' })).toEqual([]);
 });
 
 it("a new loose file must be given a part", () => expect(() => partOf("brand-new")).toThrow(/brand-new/));
