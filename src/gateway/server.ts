@@ -13,28 +13,28 @@ import {
   type Catalog,
   type Format,
   type Resolved,
-} from "./models/catalog.ts";
-import { priceRequests, type PricedRow } from "./models/cost.ts";
-import { hasImage } from "./routing/classify.ts";
-import type { Config, Family, Rung } from "./config.ts";
+} from "../models/catalog.ts";
+import { priceRequests, type PricedRow } from "../models/cost.ts";
+import { hasImage } from "../routing/classify.ts";
+import type { Config, Family, Rung } from "../config.ts";
 import {
   applyContext,
   type ContextDeps,
   type ContextResult,
-} from "./memory/context.ts";
-import type { Dashboard } from "./dashboard/http.ts";
+} from "../memory/context.ts";
+import type { Dashboard } from "../dashboard/http.ts";
 import {
   spendLimit,
   spentTodayAll,
   type SpendLimit,
-} from "./models/spend.ts";
-import { errorBody } from "./errors.ts";
-import type { EventInput } from "./store/events.ts";
+} from "../models/spend.ts";
+import { errorBody } from "../errors.ts";
+import type { EventInput } from "../store/events.ts";
 import { Cooldowns, pickFallbacks, type Attempt } from "./fallback.ts";
-import { trimOldToolResults, type ToolTrim } from "./tool-trim.ts";
+import { trimOldToolResults, type ToolTrim } from "../tool-trim.ts";
 import { forward, MAX_HOPS, type Captured, type Sink } from "./forward.ts";
-import type { SecretKind } from "./safety/redact.ts";
-import { sensePassive } from "./guardrails/passive.ts";
+import type { SecretKind } from "../safety/redact.ts";
+import { sensePassive } from "../guardrails/passive.ts";
 import {
   conversationIdOf,
   firstPersonText,
@@ -43,20 +43,20 @@ import {
 } from "./identity.ts";
 import { checkClient, RateWindow } from "./client-limits.ts";
 import { matchProfile, outboundOf, uiMemory, type Matched } from "./profiles.ts";
-import type { RecordStore, RequestRecord, SwitchReason, TypedError, Usage } from "./store/record.ts";
-import type { RouteTier } from "./routing/route-rules.ts";
-import { AUTO_ALIAS, readAgentAsked, route as routeModel, unbindFailed } from "./routing/router.ts";
-import { addRunPrice } from "./store/runs.ts";
-import { requestShape } from "./store/shape.ts";
+import type { RecordStore, RequestRecord, SwitchReason, TypedError, Usage } from "../store/record.ts";
+import type { RouteTier } from "../routing/route-rules.ts";
+import { AUTO_ALIAS, readAgentAsked, route as routeModel, unbindFailed } from "../routing/router.ts";
+import { addRunPrice } from "../store/runs.ts";
+import { requestShape } from "../store/shape.ts";
 import {
   currentTurnToolRounds,
   smartOn,
   smartRoute,
   type SmartState,
-} from "./routing/smart-route.ts";
-import { TOOLS_PREFIX } from "./core/http.ts";
-import type { Tools } from "./tools/server.ts";
-import { deltaOf, type TurnTracker } from "./store/turns.ts";
+} from "../routing/smart-route.ts";
+import { TOOLS_PREFIX } from "../core/http.ts";
+import type { Tools } from "../tools/server.ts";
+import { deltaOf, type TurnTracker } from "../store/turns.ts";
 type Log = (
   e: TypedError,
   ids?: { conversationId?: string; requestId?: string },

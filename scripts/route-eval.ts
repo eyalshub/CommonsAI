@@ -13,7 +13,7 @@ import { Catalog } from "../src/models/catalog.ts";
 import { classifyLadder, routeText } from "../src/routing/classify.ts";
 import { openDb } from "../src/store/db.ts";
 import { COMMONS_CONVERSATION, type OwnCallDeps } from "../src/models/llm.ts";
-import { ownSecrets } from "../src/profiles.ts";
+import { ownSecrets } from "../src/gateway/profiles.ts";
 import { RecordStore } from "../src/store/record.ts";
 import { JEV_VERSIONS, LADDER_VERSIONS } from "../src/route-prompts.ts";
 import { compareRuns, formatMetrics, scoreRun, type EvalRow } from "../src/measure/route-score.ts";

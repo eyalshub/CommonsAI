@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { openDb } from "../src/store/db.ts";
 import { RecordStore, type RequestRecord } from "../src/store/record.ts";
 import { deltaOf, latestUserMessage, personText, textError, turnKey, TurnTracker, type Delta, type ResponseSummary } from "../src/store/turns.ts";
-import type { Identity } from "../src/identity.ts";
+import type { Identity } from "../src/gateway/identity.ts";
 
 const tool = { name: "read", input_schema: { type: "object" } };
 const reminder = "<system-reminder>\nenv stuff\n</system-reminder>";

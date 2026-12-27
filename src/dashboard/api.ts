@@ -16,7 +16,7 @@ import { baselineModel, classifierTable, graderAgreement, hasLadder, jevSummary,
 import { addDays, dayStart, spentTodayAll } from "../models/spend.ts";
 import { sensorAlerts, sensorCounters } from "../memory/sensors.ts";
 import { todayIn } from "../time.ts";
-import { appProfileState } from "../profiles.ts";
+import { appProfileState } from "../gateway/profiles.ts";
 import { setupNeeded } from "../config.ts";
 import { ChatStore } from "../chats.ts";
 import { toolsState } from "../chat-tools.ts";

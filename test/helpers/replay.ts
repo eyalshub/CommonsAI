@@ -1,4 +1,4 @@
-import type { ClientName } from "../../src/identity.ts";
+import type { ClientName } from "../../src/gateway/identity.ts";
 import type { Usage } from "../../src/store/record.ts";
 import type { Delta } from "../../src/store/turns.ts";
 

@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { openDb } from "../src/store/db.ts";
 import { RecordStore, type RequestRecord } from "../src/store/record.ts";
 import { TurnTracker, type Delta, type ResponseSummary } from "../src/store/turns.ts";
-import type { Identity } from "../src/identity.ts";
+import type { Identity } from "../src/gateway/identity.ts";
 import { buildTranscript, parseOutcome, parseReflection, PARK_AFTER, promptHash, reflectConversation, type ReflectDeps } from "../src/memory/reflect.ts";
 import { pickConversation } from "../src/memory/worker.ts";
 import { MemoryStore } from "../src/memory/store.ts";

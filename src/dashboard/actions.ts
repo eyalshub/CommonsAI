@@ -21,7 +21,7 @@ import { AGENTS_MAX, ARCHITECT_ID, createSpace, createSpaceFromFiles, deleteSkil
 import { architectPrompt, proposeSpace, WizardError, type Ask } from "../space-wizard.ts";
 import type { DashboardDeps } from "./http.ts";
 import { contextDeps, embedder, embedParts, judgeOf, ownCalls, spendRefusal, todayOf, type Part } from "./own.ts";
-import { outboundOf } from "../profiles.ts";
+import { outboundOf } from "../gateway/profiles.ts";
 import * as q from "../measure/queries.ts";
 import { rebuildClientBody } from "../measure/rebuild.ts";
 import { allowSpend, DASHBOARD_PURPOSE, estimateUsd, spendLimit, spentToday, tokens } from "../models/spend.ts";

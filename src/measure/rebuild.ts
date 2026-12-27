@@ -1,7 +1,7 @@
 import type { DatabaseSync } from "node:sqlite";
 import { CatalogError, type Catalog, type Format } from "../models/catalog.ts";
 import { withStoredBlocks } from "../memory/context.ts";
-import { prepareBody } from "../forward.ts";
+import { prepareBody } from "../gateway/forward.ts";
 import { latestUserMessage } from "../store/turns.ts";
 
 type Row = { at: string; endpoint: string; conversation_id: string; served_model: string; request_json: string | null; delta_json: string | null; translated: number | null };

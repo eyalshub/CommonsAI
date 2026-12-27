@@ -1,5 +1,5 @@
 // @ts-check
-// Browser twin of src/sse.ts: blank-line blocks, \n or \r\n, several data: lines joined, comment-only blocks skipped.
+// Browser twin of src/gateway/sse.ts: blank-line blocks, \n or \r\n, several data: lines joined, comment-only blocks skipped.
 
 /** @param {string} block */
 function parse(block) {

@@ -1,7 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { type Catalog, CatalogError, type Format } from "../models/catalog.ts";
 import { priceRequests } from "../models/cost.ts";
-import type { Outbound } from "../forward.ts";
+import type { Outbound } from "../gateway/forward.ts";
 import { COMMONS_CONVERSATION, complete, type Completion, type OwnCallDeps, send } from "../models/llm.ts";
 import type { RecordStore, RequestRow, TypedError } from "../store/record.ts";
 

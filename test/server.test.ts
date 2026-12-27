@@ -15,9 +15,9 @@ import { requestEmbedOf } from "../src/memory/context.ts";
 import { COMMONS_CONVERSATION } from "../src/models/llm.ts";
 import { renderCostTable, priceRequests } from "../src/models/cost.ts";
 import type { EmbedOf } from "../src/memory/search.ts";
-import { Cooldowns } from "../src/fallback.ts";
-import { conversationIdOf } from "../src/identity.ts";
-import { sseEvents } from "../src/sse.ts";
+import { Cooldowns } from "../src/gateway/fallback.ts";
+import { conversationIdOf } from "../src/gateway/identity.ts";
+import { sseEvents } from "../src/gateway/sse.ts";
 import { CLASSIFIER_SYSTEM } from "../src/routing/classify.ts";
 import { skillsBlock, spaceSystem, TITLE_SYSTEM } from "../src/dashboard/chat.ts";
 import { CITE_SYSTEM } from "../src/dashboard/chat-loop.ts";
@@ -1384,7 +1384,7 @@ test("an image over routing.daily_cap_usd is never swapped to a stronger tier's 
 });
 
 test("guardToolContext warns in the last 3 rounds and explains the cut at the cap", async () => {
-  const { guardToolContext } = await import("../src/server.ts");
+  const { guardToolContext } = await import("../src/gateway/server.ts");
   const turn = (n: number) => {
     const messages: Record<string, unknown>[] = [{ role: "user", content: "go" }];
     for (let i = 0; i < n; i++) {
@@ -1404,7 +1404,7 @@ test("guardToolContext warns in the last 3 rounds and explains the cut at the ca
 });
 
 test("guardToolContext explains a client-side cut (tool_choice none or empty tools) after tool rounds", async () => {
-  const { guardToolContext } = await import("../src/server.ts");
+  const { guardToolContext } = await import("../src/gateway/server.ts");
   const turn = (n: number, extra: Record<string, unknown>) => {
     const messages: Record<string, unknown>[] = [{ role: "user", content: "go" }];
     for (let i = 0; i < n; i++) {
@@ -2342,7 +2342,7 @@ test("spaceSystem: blocks go after the lead's prompt and before the override lin
 });
 
 test("guardToolContext with trim shrinks old OpenAI tool results; without it, or over Anthropic format, the body is as before", async () => {
-  const { guardToolContext } = await import("../src/server.ts");
+  const { guardToolContext } = await import("../src/gateway/server.ts");
   const msgs = [{ role: "user", content: "go" }, ...[0, 1, 2].flatMap((i) => [
     { role: "assistant", content: null, tool_calls: [{ id: `c${i}`, type: "function", function: { name: "f", arguments: "{}" } }] },
     { role: "tool", tool_call_id: `c${i}`, content: "y".repeat(3000) },

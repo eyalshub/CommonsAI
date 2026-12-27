@@ -1,5 +1,5 @@
 import { test, expect } from "vitest";
-import { sseEvents } from "../src/sse.ts";
+import { sseEvents } from "../src/gateway/sse.ts";
 
 const stream = (chunks: string[]) =>
   new ReadableStream<Uint8Array>({

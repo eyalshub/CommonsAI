@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, test } from "vitest";
 import { Catalog } from "../src/models/catalog.ts";
-import { checkClient, RateWindow } from "../src/client-limits.ts";
+import { checkClient, RateWindow } from "../src/gateway/client-limits.ts";
 import type { ClientProfile, Config } from "../src/config.ts";
 import type { DatabaseSync } from "node:sqlite";
 import { openDb } from "../src/store/db.ts";

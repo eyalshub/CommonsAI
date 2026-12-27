@@ -1,14 +1,14 @@
-import type { Format, Resolved } from "./models/catalog.ts";
+import type { Format, Resolved } from "../models/catalog.ts";
 import { reasonOf, type Attempt } from "./fallback.ts";
-import { scanRequest, type Scan } from "./safety/pii.ts";
-import { redactCount, type SecretKind } from "./safety/redact.ts";
-import { hideSecrets, MarkerChanged, revealAnswer } from "./safety/secret-markers.ts";
-import type { TypedError, Usage } from "./store/record.ts";
+import { scanRequest, type Scan } from "../safety/pii.ts";
+import { redactCount, type SecretKind } from "../safety/redact.ts";
+import { hideSecrets, MarkerChanged, revealAnswer } from "../safety/secret-markers.ts";
+import type { TypedError, Usage } from "../store/record.ts";
 import { sseEvents } from "./sse.ts";
-import { toAnthropicError, toAnthropicMessage } from "./translate/anthropic.ts";
-import { toOpenAIRequest } from "./translate/openai.ts";
-import { anthropicStream } from "./translate/stream.ts";
-import type { ResponseSummary } from "./store/turns.ts";
+import { toAnthropicError, toAnthropicMessage } from "../translate/anthropic.ts";
+import { toOpenAIRequest } from "../translate/openai.ts";
+import { anthropicStream } from "../translate/stream.ts";
+import type { ResponseSummary } from "../store/turns.ts";
 
 /** Outbound hardening Stage A: what leaves for a provider. Absent on a request = off (hand-built requests in tests). */
 export type Outbound = { maskSecrets: boolean; piiDetect: boolean; piiMaxChars: number; ownSecrets: readonly string[] };

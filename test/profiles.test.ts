@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Config } from "../src/config.ts";
 import { openDb } from "../src/store/db.ts";
-import { APP_SESSION_HEADER, appProfile, appProfileState, matchProfile, ownSecrets } from "../src/profiles.ts";
+import { APP_SESSION_HEADER, appProfile, appProfileState, matchProfile, ownSecrets } from "../src/gateway/profiles.ts";
 import { RecordStore } from "../src/store/record.ts";
 
 const config = {

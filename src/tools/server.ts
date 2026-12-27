@@ -2,7 +2,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import type { Config } from "../config.ts";
 import { ApiError, parse, readJson, TOOLS_PREFIX } from "../core/http.ts";
 import type { EventInput } from "../store/events.ts";
-import { matchProfile } from "../profiles.ts";
+import { matchProfile } from "../gateway/profiles.ts";
 import type { Cookbook } from "./cookbook/cookbook.ts";
 import { handleMcp, MCP_PATH } from "./mcp.ts";
 import { createMounts, upstreamPaths, type MountedTool, type Mounts } from "./mcp-client/mount.ts";

@@ -9,7 +9,7 @@ import { requestShape } from "../src/store/shape.ts";
 import { LEGACY_RUN } from "../src/store/runs.ts";
 import { TurnTracker } from "../src/store/turns.ts";
 import { pickConversation } from "../src/memory/worker.ts";
-import type { Identity } from "../src/identity.ts";
+import type { Identity } from "../src/gateway/identity.ts";
 
 const identity: Identity = {
   conversationId: "cv_test0000000000000000",

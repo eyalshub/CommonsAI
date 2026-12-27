@@ -4,7 +4,7 @@ import { makeJudge, type Judge } from "../memory/save.ts";
 import type { EmbedOf } from "../memory/search.ts";
 import { logOf } from "../store/events.ts";
 import { todayIn } from "../time.ts";
-import { outboundOf } from "../profiles.ts";
+import { outboundOf } from "../gateway/profiles.ts";
 import type { DashboardDeps } from "./http.ts";
 import { checkSpend, DASHBOARD_CONVERSATION, DASHBOARD_PURPOSE, embedUsd, tokens } from "../models/spend.ts";
 

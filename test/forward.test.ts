@@ -1,7 +1,7 @@
 import { test, expect, beforeAll, afterAll } from "vitest";
 import { createServer, type IncomingMessage, type Server } from "node:http";
 import type { Resolved } from "../src/models/catalog.ts";
-import { forward, prepareBody, type Captured, type UpstreamRequest } from "../src/forward.ts";
+import { forward, prepareBody, type Captured, type UpstreamRequest } from "../src/gateway/forward.ts";
 import { toAnthropicError, toAnthropicMessage } from "../src/translate/anthropic.ts";
 import { toOpenAIRequest } from "../src/translate/openai.ts";
 
@@ -782,7 +782,7 @@ test("wave 3: retry — a 503 then a 200 on the same model after a 300–800 ms 
 });
 
 test("wave 3: retryDelay — no Retry-After → 300–800 ms; '1' → 1000 ms; '0' → the jitter; '2' or garbage → null (no retry, straight to the fallback)", async () => {
-  const { retryDelay } = await import("../src/forward.ts");
+  const { retryDelay } = await import("../src/gateway/forward.ts");
   expect(retryDelay(null, () => 0)).toBe(300);
   expect(retryDelay(null, () => 1)).toBe(800);
   expect(retryDelay("1", () => 0)).toBe(1000);

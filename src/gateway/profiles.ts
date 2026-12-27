@@ -1,7 +1,7 @@
 import { createHash, timingSafeEqual } from "node:crypto";
 import type { IncomingHttpHeaders } from "node:http";
-import type { Format } from "./models/catalog.ts";
-import type { ClientProfile, Config } from "./config.ts";
+import type { Format } from "../models/catalog.ts";
+import type { ClientProfile, Config } from "../config.ts";
 import type { Outbound } from "./forward.ts";
 
 export type Matched = { name: string; profile: ClientProfile };

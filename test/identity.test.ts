@@ -1,6 +1,6 @@
 import { test, expect } from "vitest";
-import { chatKey, conversationKey, identify } from "../src/identity.ts";
-import type { Matched } from "../src/profiles.ts";
+import { chatKey, conversationKey, identify } from "../src/gateway/identity.ts";
+import type { Matched } from "../src/gateway/profiles.ts";
 
 const UUID = "11111111-2222-3333-4444-555555555555";
 

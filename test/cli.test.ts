@@ -8,7 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { defaultConfigText } from "../src/config.ts";
 import { openDb } from "../src/store/db.ts";
-import type { Identity } from "../src/identity.ts";
+import type { Identity } from "../src/gateway/identity.ts";
 import { MemoryStore, UNASSIGNED } from "../src/memory/store.ts";
 import { RecordStore, type RequestRecord } from "../src/store/record.ts";
 import { TurnTracker } from "../src/store/turns.ts";
