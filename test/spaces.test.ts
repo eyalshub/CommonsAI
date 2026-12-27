@@ -139,7 +139,7 @@ test("a text that fails to parse is refused and the file is unchanged", () => {
 });
 
 // ---- Task 3: grants ----
-import { openDb } from "../src/db.ts";
+import { openDb } from "../src/store/db.ts";
 import { effectiveTools, SpaceGrants, type Space } from "../src/spaces.ts";
 
 test("SpaceGrants: idempotent grant, revoke, sorted, per space", () => {

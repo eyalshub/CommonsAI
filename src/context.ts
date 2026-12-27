@@ -4,9 +4,9 @@ import { embed, type OwnCallDeps } from "./models/llm.ts";
 import { escapeXml } from "./memory/prompts.ts";
 import { searchMemories, type EmbedOf, type MemoryHit } from "./memory/search.ts";
 import type { MemoryStore } from "./memory/store.ts";
-import type { TypedError } from "./record.ts";
+import type { TypedError } from "./store/record.ts";
 import { weekdayOf } from "./time.ts";
-import { personText, turnKey, type Delta } from "./turns.ts";
+import { personText, turnKey, type Delta } from "./store/turns.ts";
 
 export { turnKey };
 

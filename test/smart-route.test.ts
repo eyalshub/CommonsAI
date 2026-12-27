@@ -11,7 +11,7 @@ import {
   routeText,
 } from "../src/routing/classify.ts";
 import type { Config, ModelEntry } from "../src/config.ts";
-import { openDb } from "../src/db.ts";
+import { openDb } from "../src/store/db.ts";
 import { JEV_PROMPT_VERSION } from "../src/routing/jev.ts";
 import type { OwnCallDeps } from "../src/models/llm.ts";
 import {

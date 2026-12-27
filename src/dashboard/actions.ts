@@ -13,7 +13,7 @@ import { maintain, reflectNow } from "../memory/worker.ts";
 import { ChatStore } from "../chats.ts";
 import { asks } from "./ask.ts";
 import { ApiError, parse } from "../core/http.ts";
-import { logOf } from "../events.ts";
+import { logOf } from "../store/events.ts";
 import { PREVIEW, previewParts, spaceCall, spaceView, type Route } from "./api.ts";
 import { toolsState } from "../chat-tools.ts";
 import { complete } from "../models/llm.ts";

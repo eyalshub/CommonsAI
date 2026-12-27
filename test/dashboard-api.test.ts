@@ -3,7 +3,7 @@ import { mkdtempSync, readFileSync } from "node:fs";
 import { request } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { openDb } from "../src/db.ts";
+import { openDb } from "../src/store/db.ts";
 import { ChatStore } from "../src/chats.ts";
 import { redactCount } from "../src/safety/redact.ts";
 import { METRICS } from "../src/dashboard/metrics.ts";

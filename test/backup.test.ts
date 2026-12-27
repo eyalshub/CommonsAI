@@ -3,8 +3,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { expect, test } from "vitest";
-import { backupDb } from "../src/backup.ts";
-import { openDb } from "../src/db.ts";
+import { backupDb } from "../src/store/backup.ts";
+import { openDb } from "../src/store/db.ts";
 
 const live = () => {
   const dir = mkdtempSync(join(tmpdir(), "commons-live-"));

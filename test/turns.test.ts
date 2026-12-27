@@ -2,9 +2,9 @@ import { describe, test, expect } from "vitest";
 import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { openDb } from "../src/db.ts";
-import { RecordStore, type RequestRecord } from "../src/record.ts";
-import { deltaOf, latestUserMessage, personText, textError, turnKey, TurnTracker, type Delta, type ResponseSummary } from "../src/turns.ts";
+import { openDb } from "../src/store/db.ts";
+import { RecordStore, type RequestRecord } from "../src/store/record.ts";
+import { deltaOf, latestUserMessage, personText, textError, turnKey, TurnTracker, type Delta, type ResponseSummary } from "../src/store/turns.ts";
 import type { Identity } from "../src/identity.ts";
 
 const tool = { name: "read", input_schema: { type: "object" } };

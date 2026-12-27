@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { afterEach, expect, test } from "vitest";
 import { readRoutes } from "../src/dashboard/api.ts";
 import type { DashboardDeps } from "../src/dashboard/http.ts";
-import { openDb } from "../src/db.ts";
+import { openDb } from "../src/store/db.ts";
 import { startCommons } from "./helpers/mock-upstream.ts";
 import { capture, planViolations } from "./helpers/plans.ts";
 import { rebuildRequests, type FixtureLine } from "./helpers/replay.ts";

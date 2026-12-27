@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, test } from "vitest";
 import { allowSpend } from "../src/models/spend.ts";
-import type { EventInput } from "../src/events.ts";
+import type { EventInput } from "../src/store/events.ts";
 import { startCommons } from "./helpers/mock-upstream.ts";
 import type { FixtureLine } from "./helpers/replay.ts";
 

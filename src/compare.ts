@@ -3,7 +3,7 @@ import { type Catalog, CatalogError, type Format } from "./models/catalog.ts";
 import { priceRequests } from "./models/cost.ts";
 import type { Outbound } from "./forward.ts";
 import { COMMONS_CONVERSATION, complete, type Completion, type OwnCallDeps, send } from "./models/llm.ts";
-import type { RecordStore, RequestRow, TypedError } from "./record.ts";
+import type { RecordStore, RequestRow, TypedError } from "./store/record.ts";
 
 /** A recorded request's body as stored, or `body` in its place (the dashboard's rebuilt body with its memory blocks), or one prompt. */
 export type CompareSource = { requestId: string; body?: Record<string, unknown> } | { prompt: string };

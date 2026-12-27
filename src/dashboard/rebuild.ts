@@ -2,7 +2,7 @@ import type { DatabaseSync } from "node:sqlite";
 import { CatalogError, type Catalog, type Format } from "../models/catalog.ts";
 import { withStoredBlocks } from "../context.ts";
 import { prepareBody } from "../forward.ts";
-import { latestUserMessage } from "../turns.ts";
+import { latestUserMessage } from "../store/turns.ts";
 
 type Row = { at: string; endpoint: string; conversation_id: string; served_model: string; request_json: string | null; delta_json: string | null; translated: number | null };
 type Failed = { ok: false; reason: string };

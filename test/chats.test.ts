@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test, expect } from "vitest";
 import { DatabaseSync } from "node:sqlite";
-import { migrateTo, openDb } from "../src/db.ts";
+import { migrateTo, openDb } from "../src/store/db.ts";
 import { ChatStore, type Part } from "../src/chats.ts";
 import { redactCount } from "../src/safety/redact.ts";
 import { threadMessages, THREAD_BYTES } from "../src/dashboard/chat.ts";

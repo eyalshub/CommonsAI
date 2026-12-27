@@ -7,7 +7,7 @@ import { request } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Catalog } from "../src/models/catalog.ts";
-import { openDb } from "../src/db.ts";
+import { openDb } from "../src/store/db.ts";
 import { readRoutes } from "../src/dashboard/api.ts";
 import { compile, type DashboardDeps } from "../src/dashboard/http.ts";
 import { METRICS } from "../src/dashboard/metrics.ts";

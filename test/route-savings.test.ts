@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { openDb } from "../src/db.ts";
+import { openDb } from "../src/store/db.ts";
 import { classifierTable, graderAgreement, jevSummary, ladderTable, recentDecisions, REGRET_MIN, routeSavings } from "../src/dashboard/routing.ts";
 import { JEV_PROMPT_VERSION } from "../src/routing/jev.ts";
 import { recordDecision, recordJudgment, type Acted } from "../src/routing/router.ts";

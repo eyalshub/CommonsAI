@@ -1,7 +1,7 @@
 import type { DatabaseSync } from "node:sqlite";
 import { Catalog, type Format } from "./catalog.ts";
 import type { Config } from "../config.ts";
-import type { EventInput } from "../events.ts";
+import type { EventInput } from "../store/events.ts";
 import { priceRequests, type PricedRow } from "./cost.ts";
 import { todayIn } from "../time.ts";
 

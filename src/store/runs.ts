@@ -1,7 +1,7 @@
 import { createHash, randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 import type { DatabaseSync } from "node:sqlite";
-import type { Config, Price } from "./config.ts";
+import type { Config, Price } from "../config.ts";
 
 /** The engine run that owns every row written before M6 (created by migration 1). */
 export const LEGACY_RUN = "run_legacy";
@@ -37,7 +37,7 @@ export function addRunPrice(db: DatabaseSync, runId: string, model: string, pric
   );
 }
 
-const root = new URL("../", import.meta.url);
+const root = new URL("../../", import.meta.url);
 const read = (path: string): string | null => {
   try {
     return readFileSync(new URL(path, root), "utf8").trim();

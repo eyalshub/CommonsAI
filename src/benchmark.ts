@@ -6,7 +6,7 @@ import type { Measure } from "./dashboard/metrics.ts";
 import { estimateUsd } from "./models/spend.ts";
 import type { Catalog } from "./models/catalog.ts";
 import type { Config } from "./config.ts";
-import type { EventSink } from "./events.ts";
+import type { EventSink } from "./store/events.ts";
 import { trimTranscript } from "./judge.ts";
 import { complete, type OwnCallDeps } from "./models/llm.ts";
 import { namedIn } from "./tool-name.ts";

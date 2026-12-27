@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "
 import { join } from "node:path";
 import { z } from "zod";
 import type { Config, Price } from "../config.ts";
-import type { EventInput } from "../events.ts";
+import type { EventInput } from "../store/events.ts";
 
 /** One model of a provider's published list; `price` in USD per million tokens, a field absent when the provider gives none. */
 export type DiscoveredModel = { id: string; price: Price; context: number | null; tools: boolean; vision?: boolean }; // vision: takes image input

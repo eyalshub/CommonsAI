@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import type { Format } from "./models/catalog.ts";
 import type { Matched } from "./profiles.ts";
-import { personText } from "./turns.ts";
+import { personText } from "./store/turns.ts";
 
 // commons: own calls (M2); any other string is the name of the token-matched `clients:` profile (D4: openwebui, openclaw, hermes, app, eval, …)
 export type ClientName = "claude_code" | "codex" | "other" | "commons" | (string & {});

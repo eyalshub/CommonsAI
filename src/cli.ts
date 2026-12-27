@@ -23,8 +23,8 @@ import { DASHBOARD_PURPOSE } from "./models/spend.ts";
 import { admissionCases, admissionEval, benchmarkEstimate, retrievalEval, runEval } from "./eval.ts";
 import { runJudge } from "./judge.ts";
 import { type PriceOverride, priceRequests, renderCostTable } from "./models/cost.ts";
-import { openDb } from "./db.ts";
-import { eventSink, type EventSink } from "./events.ts";
+import { openDb } from "./store/db.ts";
+import { eventSink, type EventSink } from "./store/events.ts";
 import { COMMONS_CONVERSATION, embed, type OwnCallDeps } from "./models/llm.ts";
 import { askReflection, type ReflectionRun } from "./memory/reflect.ts";
 import { makeJudge, saveMemory, writeDecision, type DecisionRecord, type Judge } from "./memory/save.ts";
@@ -33,17 +33,17 @@ import { applyReadmit, readmit, type Readmitted } from "./memory/readmit.ts";
 import { MEMORY_KINDS, MEMORY_STATES, type MemoryKind, type MemoryRow, type MemoryState, MemoryStore, UNASSIGNED } from "./memory/store.ts";
 import { maintain, reflectNow, reflectQuiet, startWorker, type WorkerDeps } from "./memory/worker.ts";
 import { outboundOf, ownSecrets } from "./profiles.ts";
-import { RecordStore, type TypedError } from "./record.ts";
-import { startRun } from "./runs.ts";
+import { RecordStore, type TypedError } from "./store/record.ts";
+import { startRun } from "./store/runs.ts";
 import { Cooldowns } from "./fallback.ts";
-import { backupDb } from "./backup.ts";
+import { backupDb } from "./store/backup.ts";
 import { appChat, createServer, type ServerDeps } from "./server.ts";
 import { createTools } from "./tools/server.ts";
 import { ChatStore } from "./chats.ts";
 import { execFileRunner, serviceRunner } from "./tools/reach/reach.ts";
 import { openCookbook } from "./tools/cookbook/cookbook.ts";
 import { todayIn } from "./time.ts";
-import { TurnTracker } from "./turns.ts";
+import { TurnTracker } from "./store/turns.ts";
 
 /** The corpus, or the Error that says why not: serve still starts, and the tools answer 503 (chef §5.3). */
 const tryOpenCookbook = (db: string, maxChars: number) => {

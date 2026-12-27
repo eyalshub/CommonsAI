@@ -4,7 +4,7 @@ import type { Catalog, Format, Resolved } from "../models/catalog.ts";
 import type { Family, Rung } from "../config.ts";
 import type { JevResult } from "./jev.ts";
 import type { RouteTier } from "./route-rules.ts";
-import type { SwitchReason } from "../record.ts";
+import type { SwitchReason } from "../store/record.ts";
 
 export const AUTO_ALIAS = "commons-auto";
 export const BINDING_TTL_MS = 86_400_000;

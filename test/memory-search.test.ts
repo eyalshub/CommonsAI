@@ -1,5 +1,5 @@
 import { expect, test, vi } from "vitest";
-import { openDb } from "../src/db.ts";
+import { openDb } from "../src/store/db.ts";
 import { COSINE_FLOOR, DUP_COSINE, cosine, searchMemories, type EmbedOf } from "../src/memory/search.ts";
 import { MemoryStore, UNASSIGNED, type MemoryInput } from "../src/memory/store.ts";
 

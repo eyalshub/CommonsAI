@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { openDb } from "../src/db.ts";
+import { openDb } from "../src/store/db.ts";
 import { MemoryConflictError, MemoryStore, normalizeText, overlap, UNASSIGNED, wordSet, type MemoryInput } from "../src/memory/store.ts";
 import { redactSecrets } from "../src/safety/redact.ts";
 

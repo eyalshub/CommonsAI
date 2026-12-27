@@ -5,9 +5,9 @@ import { join } from "node:path";
 import { once } from "node:events";
 import { DatabaseSync } from "node:sqlite";
 import { Worker } from "node:worker_threads";
-import { migrateTo, openDb, SCHEMA_VERSION } from "../src/db.ts";
-import { addRunPrice, backfill, BACKFILL_KIND_SQL, configHash, LEGACY_RUN, priceSnapshot, startRun } from "../src/runs.ts";
-import { RecordStore } from "../src/record.ts";
+import { migrateTo, openDb, SCHEMA_VERSION } from "../src/store/db.ts";
+import { addRunPrice, backfill, BACKFILL_KIND_SQL, configHash, LEGACY_RUN, priceSnapshot, startRun } from "../src/store/runs.ts";
+import { RecordStore } from "../src/store/record.ts";
 import type { Config } from "../src/config.ts";
 
 type Obj = Record<string, any>;

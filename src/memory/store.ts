@@ -1,8 +1,8 @@
 import { randomBytes } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
-import type { RejectReason } from "../db.ts";
+import type { RejectReason } from "../store/db.ts";
 
-export { REJECT_REASONS, type RejectReason } from "../db.ts";
+export { REJECT_REASONS, type RejectReason } from "../store/db.ts";
 /** A space's project, `space:<id>` (`spaceProject` in spaces.ts builds it). */
 export const isSpaceProject = (p: string | null) => p !== null && p.startsWith("space:");
 export const MEMORY_KINDS = ["fact", "preference", "procedure", "contact", "identity", "project", "constraint"] as const;

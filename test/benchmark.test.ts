@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
 import { candidates, LONG_LOOP_MIN, parseReview, reviewCandidates, reviewEstimate, reviewInput } from "../src/benchmark.ts";
 import { Catalog } from "../src/models/catalog.ts";
-import { openDb } from "../src/db.ts";
+import { openDb } from "../src/store/db.ts";
 
 const MEASURE = { tool_result_warn_chars: 30000, search_tools: ["search_web"] };
 const MEASURE_CFG = { review_max_chars: 12000 } as never;

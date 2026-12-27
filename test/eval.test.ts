@@ -5,7 +5,7 @@ import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Catalog } from "../src/models/catalog.ts";
-import { openDb } from "../src/db.ts";
+import { openDb } from "../src/store/db.ts";
 import { admissionCases, admissionEval, benchmarkEstimate, exportAnnotations, parseJson, recordVerdict, runEval, type EvalDeps, dryRun } from "../src/eval.ts";
 import type { ReflectDeps } from "../src/memory/reflect.ts";
 import type { Judge } from "../src/memory/save.ts";

@@ -11,10 +11,10 @@ import { parseArgs } from "node:util";
 import { Catalog } from "../src/models/catalog.ts";
 import { routeText } from "../src/routing/classify.ts";
 import { loadConfig } from "../src/config.ts";
-import { openDb } from "../src/db.ts";
+import { openDb } from "../src/store/db.ts";
 import { complete, COMMONS_CONVERSATION, type OwnCallDeps } from "../src/models/llm.ts";
 import { ownSecrets } from "../src/profiles.ts";
-import { RecordStore } from "../src/record.ts";
+import { RecordStore } from "../src/store/record.ts";
 import { LABEL_SYSTEM, writeLabels, type Label, type SetItem } from "../src/route-set.ts";
 
 const { values: args, positionals } = parseArgs({

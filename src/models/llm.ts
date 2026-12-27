@@ -1,6 +1,6 @@
 import type { Catalog, Format, Resolved } from "./catalog.ts";
 import type { Provider } from "../config.ts";
-import type { RecordStore, RequestRecord, TypedError, Usage } from "../record.ts";
+import type { RecordStore, RequestRecord, TypedError, Usage } from "../store/record.ts";
 import { toOpenAIRequest } from "../translate/openai.ts";
 import { priceRequests, type PricedRow } from "./cost.ts";
 import type { Outbound } from "../forward.ts";

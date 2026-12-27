@@ -1,8 +1,8 @@
 import { test, expect } from "vitest";
-import { openDb } from "../src/db.ts";
-import { EVENT_CAP_PER_HOUR, eventSink } from "../src/events.ts";
+import { openDb } from "../src/store/db.ts";
+import { EVENT_CAP_PER_HOUR, eventSink } from "../src/store/events.ts";
 import { redactSecrets } from "../src/safety/redact.ts";
-import { LEGACY_RUN } from "../src/runs.ts";
+import { LEGACY_RUN } from "../src/store/runs.ts";
 
 type Obj = Record<string, any>;
 

@@ -29,7 +29,7 @@ The 529 and 429 rows are there on purpose: the provider overload path (Review Fo
 
 ## The `new` field
 
-`request.new` is the **delta**: what this request added since the previous request of the conversation, as the `Delta` type in `src/turns.ts`:
+`request.new` is the **delta**: what this request added since the previous request of the conversation, as the `Delta` type in `src/store/turns.ts`:
 
 - `{ "kind": "user_text", "text": "…" }`: the person typed something; starts a turn.
 - `{ "kind": "tool_results", "results": [{ "id", "content", "approxTokens" }] }`: the client returned tool results for the tool calls of the previous response; `id` matches a `tool_use` id (Anthropic) or `tool_call_id` (OpenAI) in the previous line's `response.content`.

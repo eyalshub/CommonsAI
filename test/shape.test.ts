@@ -1,5 +1,5 @@
 import { test, expect } from "vitest";
-import { requestShape } from "../src/shape.ts";
+import { requestShape } from "../src/store/shape.ts";
 
 const bytes = (v: unknown) => Buffer.byteLength(typeof v === "string" ? v : JSON.stringify(v), "utf8");
 

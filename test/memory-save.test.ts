@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { expect, test, vi } from "vitest";
-import { openDb } from "../src/db.ts";
+import { openDb } from "../src/store/db.ts";
 import { complete, type OwnCallDeps } from "../src/models/llm.ts";
 import { judgePrompt, readVerdict } from "../src/memory/prompts.ts";
 import { todayIn } from "../src/time.ts";

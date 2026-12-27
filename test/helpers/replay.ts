@@ -1,6 +1,6 @@
 import type { ClientName } from "../../src/identity.ts";
-import type { Usage } from "../../src/record.ts";
-import type { Delta } from "../../src/turns.ts";
+import type { Usage } from "../../src/store/record.ts";
+import type { Delta } from "../../src/store/turns.ts";
 
 /** One line of a fixture file: the §12 trajectory line plus the `turn` annotation. */
 export type FixtureLine = {

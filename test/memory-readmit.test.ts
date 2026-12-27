@@ -1,6 +1,6 @@
 import { DatabaseSync } from "node:sqlite";
 import { expect, test } from "vitest";
-import { openDb } from "../src/db.ts";
+import { openDb } from "../src/store/db.ts";
 import { applyReadmit, readmit } from "../src/memory/readmit.ts";
 import { MemoryStore, type MemoryInput } from "../src/memory/store.ts";
 import type { Judge } from "../src/memory/save.ts";

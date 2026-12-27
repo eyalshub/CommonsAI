@@ -1,7 +1,7 @@
 import type { DatabaseSync } from "node:sqlite";
-import type { EventInput } from "../events.ts";
+import type { EventInput } from "../store/events.ts";
 import { COMMONS_CONVERSATION } from "../models/llm.ts";
-import type { TypedError } from "../record.ts";
+import type { TypedError } from "../store/record.ts";
 import { sensorAlerts } from "../dashboard/sensors.ts";
 import { directOnce } from "./direct.ts";
 import { reflectConversation, type ReflectDeps, type ReflectionRun } from "./reflect.ts";

@@ -4,7 +4,7 @@ import { request } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Catalog } from "../src/models/catalog.ts";
-import { openDb } from "../src/db.ts";
+import { openDb } from "../src/store/db.ts";
 import { ApiError } from "../src/core/http.ts";
 import { Download, readRoutes } from "../src/dashboard/api.ts";
 import type { DashboardDeps } from "../src/dashboard/http.ts";

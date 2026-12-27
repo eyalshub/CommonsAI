@@ -2,7 +2,7 @@ import { test, expect, vi } from "vitest";
 import { createHash } from "node:crypto";
 import { mkdtempSync, readFileSync } from "node:fs";
 import type { DatabaseSync } from "node:sqlite";
-import { openDb } from "../src/db.ts";
+import { openDb } from "../src/store/db.ts";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Config } from "../src/config.ts";

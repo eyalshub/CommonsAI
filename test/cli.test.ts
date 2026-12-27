@@ -7,11 +7,11 @@ import { createServer as createNetServer, type AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { defaultConfigText } from "../src/config.ts";
-import { openDb } from "../src/db.ts";
+import { openDb } from "../src/store/db.ts";
 import type { Identity } from "../src/identity.ts";
 import { MemoryStore, UNASSIGNED } from "../src/memory/store.ts";
-import { RecordStore, type RequestRecord } from "../src/record.ts";
-import { TurnTracker } from "../src/turns.ts";
+import { RecordStore, type RequestRecord } from "../src/store/record.ts";
+import { TurnTracker } from "../src/store/turns.ts";
 
 const cli = join(process.cwd(), "src/cli.ts");
 const env = { PATH: process.env.PATH, SYSTEMROOT: process.env.SYSTEMROOT, NODE_NO_WARNINGS: "1" }; // no provider keys; no node:sqlite ExperimentalWarning on Node 22, so stderr is only the CLI's own

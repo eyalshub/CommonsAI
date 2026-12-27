@@ -1,7 +1,7 @@
 import { createHash, randomBytes } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import { complete, type OwnCallDeps } from "../models/llm.ts";
-import type { TypedError } from "../record.ts";
+import type { TypedError } from "../store/record.ts";
 import { redactSecrets } from "../safety/redact.ts";
 import { oneOffQuote } from "./admit.ts";
 import { judgePrompt, readVerdict, type Relationship, type Verdict } from "./prompts.ts";

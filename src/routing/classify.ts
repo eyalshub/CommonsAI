@@ -6,7 +6,7 @@ import {
 import { complete, type OwnCallDeps } from "../models/llm.ts";
 import type { RouteTier } from "./route-rules.ts";
 import { ladderHash, LADDER_VERSIONS } from "../route-prompts.ts";
-import { personText } from "../turns.ts";
+import { personText } from "../store/turns.ts";
 
 /** M11 §5.2: the classifier's instructions. Asks for one JSON object; Amendment A §10.1 adds `confidence`. */
 export const CLASSIFIER_SYSTEM = `You size a chat request so a gateway can pick a model. Read the user's message and answer with exactly one JSON object, nothing else:

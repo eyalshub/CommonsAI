@@ -6,10 +6,10 @@ import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, expect, test, vi } from "vitest";
 import { Catalog } from "../src/models/catalog.ts";
 import type { Config } from "../src/config.ts";
-import { openDb } from "../src/db.ts";
+import { openDb } from "../src/store/db.ts";
 import { classifyLadder } from "../src/routing/classify.ts";
 import { COMMONS_CONVERSATION, complete, embed, type OwnCallDeps, send } from "../src/models/llm.ts";
-import { RecordStore, type TypedError } from "../src/record.ts";
+import { RecordStore, type TypedError } from "../src/store/record.ts";
 import { toOpenAIRequest } from "../src/translate/openai.ts";
 
 type Obj = Record<string, any>;

@@ -10,7 +10,7 @@ import { APP_SESSION_HEADER, appProfile } from "../profiles.ts";
 import type { AppCall, DoneFact } from "../server.ts";
 import { AUTO_ALIAS, readAgentAsked } from "../routing/router.ts";
 import { ApiError, parse, SECURITY } from "../core/http.ts";
-import { logOf } from "../events.ts";
+import { logOf } from "../store/events.ts";
 import { asks, ASK_TIMEOUT_MS, withPing } from "./ask.ts";
 import { ARCHITECT_ID, effectiveTools, formatSpaceManifest, listSkills, loadSpace, readSkill, SPACE_ID, SpaceGrants, spacesRoot, spaceProject, type AgentFile, type Space, type SpaceDef } from "../spaces.ts";
 import { checkDocs } from "./files.ts";

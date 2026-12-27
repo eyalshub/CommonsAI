@@ -3,11 +3,11 @@ import { mkdtempSync, mkdirSync, readFileSync, existsSync, writeFileSync } from 
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { migrateTo, openDb } from "../src/db.ts";
-import { RecordStore, type RequestRecord } from "../src/record.ts";
-import { requestShape } from "../src/shape.ts";
-import { LEGACY_RUN } from "../src/runs.ts";
-import { TurnTracker } from "../src/turns.ts";
+import { migrateTo, openDb } from "../src/store/db.ts";
+import { RecordStore, type RequestRecord } from "../src/store/record.ts";
+import { requestShape } from "../src/store/shape.ts";
+import { LEGACY_RUN } from "../src/store/runs.ts";
+import { TurnTracker } from "../src/store/turns.ts";
 import { pickConversation } from "../src/memory/worker.ts";
 import type { Identity } from "../src/identity.ts";
 

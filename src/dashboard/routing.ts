@@ -5,7 +5,7 @@ import { priceRequests, type PricedRow } from "../models/cost.ts";
 import { jevVersionOfHash } from "../route-prompts.ts";
 import type { RouteTier } from "../routing/route-rules.ts";
 import { AUTO_ALIAS } from "../routing/router.ts";
-import { addRunPrice } from "../runs.ts";
+import { addRunPrice } from "../store/runs.ts";
 import { todayIn } from "../time.ts";
 import { percentile } from "./queries.ts";
 import { PRICED_COLUMNS, PRICED_JOINS, SNAPSHOT_ONLY } from "../models/spend.ts";

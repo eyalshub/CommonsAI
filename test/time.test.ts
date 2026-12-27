@@ -1,5 +1,5 @@
 import { test, expect } from "vitest";
-import { openDb } from "../src/db.ts";
+import { openDb } from "../src/store/db.ts";
 import { MemoryStore } from "../src/memory/store.ts";
 import { todayIn, weekdayOf } from "../src/time.ts";
 

@@ -3,9 +3,9 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Config } from "../src/config.ts";
-import { openDb } from "../src/db.ts";
+import { openDb } from "../src/store/db.ts";
 import { APP_SESSION_HEADER, appProfile, appProfileState, matchProfile, ownSecrets } from "../src/profiles.ts";
-import { RecordStore } from "../src/record.ts";
+import { RecordStore } from "../src/store/record.ts";
 
 const config = {
   providers: { anthropic: { kind: "anthropic", key: "sk-ant-provider-key-1" }, local: { kind: "openai", url: "http://localhost:11434/v1" } },

@@ -3,13 +3,13 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
-import { openDb } from "../src/db.ts";
+import { openDb } from "../src/store/db.ts";
 import { COMMONS_CONVERSATION, type Completion } from "../src/models/llm.ts";
 import { redactSecrets } from "../src/safety/redact.ts";
 import { PARK_AFTER, reflectConversation, type ReflectDeps } from "../src/memory/reflect.ts";
 import type { SaveDeps } from "../src/memory/save.ts";
 import { MemoryStore, type MemoryInput } from "../src/memory/store.ts";
-import type { EventInput } from "../src/events.ts";
+import type { EventInput } from "../src/store/events.ts";
 import { claim, maintain, pickConversation, reflectNow, reflectQuiet, release, startWorker, STALE_CLAIM_MS, type WorkerDeps } from "../src/memory/worker.ts";
 
 const TODAY = "2026-10-21";

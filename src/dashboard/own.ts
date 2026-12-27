@@ -2,7 +2,7 @@ import { REQUEST_EMBED_MS, type ContextDeps } from "../context.ts";
 import { embed, type OwnCallDeps } from "../models/llm.ts";
 import { makeJudge, type Judge } from "../memory/save.ts";
 import type { EmbedOf } from "../memory/search.ts";
-import { logOf } from "../events.ts";
+import { logOf } from "../store/events.ts";
 import { todayIn } from "../time.ts";
 import { outboundOf } from "../profiles.ts";
 import type { DashboardDeps } from "./http.ts";

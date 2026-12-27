@@ -1,6 +1,6 @@
 import { test, expect } from "vitest";
 import type { DatabaseSync } from "node:sqlite";
-import { openDb } from "../src/db.ts";
+import { openDb } from "../src/store/db.ts";
 import { DIRECT_PREFIXES, directOnce, directText } from "../src/memory/direct.ts";
 import type { ReflectDeps } from "../src/memory/reflect.ts";
 import { judgePrompt, readVerdict, type Verdict } from "../src/memory/prompts.ts";

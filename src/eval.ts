@@ -14,7 +14,7 @@ import { buildTranscript, parseReflection, reflectConversation, type Parsed, typ
 import { cosine, DUP_COSINE, type MemoryHit } from "./memory/search.ts";
 import type { DecisionRecord } from "./memory/save.ts";
 import { MemoryStore, type MemoryInput, type MemoryRow, type RejectReason } from "./memory/store.ts";
-import { openDb } from "./db.ts";
+import { openDb } from "./store/db.ts";
 
 export type EvalDeps = { db: DatabaseSync; context: ContextDeps; reflect: ReflectDeps; compare: CompareDeps; runId: string };
 type Annotation = { id: string; target_kind: string; target_id: string; label: string; ref_id: string | null; note: string | null; compare_group: string | null; status: string; created_at: string };

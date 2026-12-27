@@ -108,7 +108,7 @@ test("client: a server that is down rejects; a JSON-RPC error carries its messag
 
 // ---- mounted on /tools and /tools/mcp ----
 import { createTools } from "../src/tools/server.ts";
-import type { EventInput } from "../src/events.ts";
+import type { EventInput } from "../src/store/events.ts";
 
 const TOK = { a: "a".repeat(16), b: "b".repeat(16) };
 const AUTH = (who: "a" | "b") => ({ authorization: `Bearer ${TOK[who]}`, "content-type": "application/json" });
