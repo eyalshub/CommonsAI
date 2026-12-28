@@ -283,6 +283,7 @@ export async function chatRoute(deps: DashboardDeps, req: IncomingMessage, res: 
       matched,
       headers: { "content-type": "application/json", accept: "text/event-stream", [matched.profile.session_header ?? APP_SESSION_HEADER]: b.chat_id },
       body: JSON.stringify({ model: b.model, messages: msgs, stream: true, ...(defs ? { tools: defs } : {}), ...(final ? { tool_choice: "none" } : {}) }),
+      ...(space ? { tier: space.lead.model === "strong" ? "deep" : "fast" } : {}),
       ...(agentRun ? { detach: true, deadlineMs: (deps.config.routing.read_agent_timeout_s ?? 900) * 1000 } : {}),
       sink: {
         // the provider's status and content type are not passed on: the page always gets a 200 event stream

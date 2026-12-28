@@ -2325,6 +2325,47 @@ test("space budget: an unpriced model counts as the cap reached and is named; wi
   expect(free.done.budget).toEqual({ reason: "steps" });
 });
 
+const TIERS = {
+  models: [
+    { name: "m-bal", provider: "openai", tier: "balanced" as const, price: { in: 1, out: 4 } },
+    { name: "m-fast", provider: "openai", tier: "fast" as const, price: { in: 0.1, out: 0.4 } },
+    { name: "m-fast2", provider: "openai", tier: "fast" as const, price: { in: 0.1, out: 0.4 } },
+    { name: "m-deep", provider: "openai", tier: "deep" as const, price: { in: 3, out: 15 } },
+  ],
+  aliases: { "commons-auto": { pick: "balanced" as const } },
+};
+const leadModel = (model: string | null) => {
+  mkSpace();
+  writeFileSync(join(spacesRoot(c.config), "cook", "agents", "lead.md"), `---\nname: lead\n${model ? `model: ${model}\n` : ""}---\nCook well.\n`);
+};
+
+test("space model: on commons-auto the lead's model picks the tier, cheap by default; a picked model and a General chat are untouched", async () => {
+  for (const [lead, model, space, served] of [
+    ["cheap", "commons-auto", true, "m-fast"],
+    [null, "commons-auto", true, "m-fast"],
+    ["strong", "commons-auto", true, "m-deep"],
+    ["strong", "m-bal", true, "m-bal"],
+    ["strong", "commons-auto", false, "m-bal"],
+  ] as const) {
+    const chat = await startApp(TIERS);
+    leadModel(lead);
+    const evs = await appEvents(await chat({ ...APP_BODY, model, ...(space ? { space_id: "cook" } : {}) }));
+    expect(named(evs, "commons.done")).toMatchObject({ served_model: served, error: null });
+    if (space && model === "commons-auto") expect(named(evs, "commons.route")).toMatchObject({ model: served, requested: "commons-auto", tier: served.slice(2) });
+  }
+});
+
+test("space model: the fallback stays in the lead's tier; a tier with no model routes as before; over daily_cap_usd strong goes cheap", async () => {
+  const doneOf = async (lead: string, opts: Partial<typeof TIERS> & Pick<NonNullable<Parameters<typeof startApp>[0]>, "statusByModel" | "routing">) => {
+    const chat = await startApp({ ...TIERS, ...opts });
+    leadModel(lead);
+    return named(await appEvents(await chat({ ...APP_BODY, model: "commons-auto", space_id: "cook" })), "commons.done");
+  };
+  expect(await doneOf("cheap", { statusByModel: { "m-fast": { status: 529 }, "m-fast2": { status: 200 } } })).toMatchObject({ served_model: "m-fast2", fallback: { from: "m-fast", to: "m-fast2" }, error: null });
+  expect(await doneOf("strong", { models: TIERS.models.slice(0, 3) })).toMatchObject({ served_model: "m-bal", error: null });
+  expect(await doneOf("strong", { routing: { fallback: true, daily_cap_usd: 0 } })).toMatchObject({ served_model: "m-fast", error: null });
+});
+
 test("spaceSystem: the base, a blank line, the lead's prompt, the override line", () => {
   expect(spaceSystem({ name: "l", description: "", model: "cheap", tools: [], skills: [], max_turns: null, prompt: "Be brief." }, "BASE")).toBe("BASE\n\nBe brief.\nInstructions of this space override general preferences.");
 });

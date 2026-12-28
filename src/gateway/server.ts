@@ -134,6 +134,7 @@ export type AppCall = {
   facts: { route(f: RouteFact): void; memory(f: MemoryFact): void; done(f: DoneFact): void };
   detach?: boolean; // an @read run: the page leaving does not abort the upstream call; the reply is stored when it ends (§10a)
   deadlineMs?: number; // the upstream call is aborted after this long whatever the page does (a detached call has no other end)
+  tier?: RouteTier; // a space's lead model: on commons-auto this tier's first model answers, in place of smart routing
 };
 export type AppChat = (req: IncomingMessage, res: ServerResponse, call: AppCall) => Promise<void>;
 
@@ -788,6 +789,12 @@ async function handle(
       try {
         const at = new Date(t0).toISOString();
         deps.store.ensureConversation(identity, at);
+        const cap = deps.config.routing.daily_cap_usd;
+        const overCap = () =>
+          cap != null &&
+          spentTodayAll(deps.store.db, deps.config.timezone, new Date(at), deps.catalog) >= cap;
+        const leadTier = app?.tier && app.tier !== "fast" && overCap() ? "fast" : app?.tier; // over the cap a space goes cheap too
+        const lead = leadTier && deps.catalog.ofTier(leadTier, format)[0]; // no model in the tier: today's routing
         const readAgent = deps.config.routing.read_agent;
         if (
           readAgent &&
@@ -802,6 +809,9 @@ async function handle(
             requested: AUTO_ALIAS,
           };
           agentRouted = true;
+        } else if (lead) {
+          resolved = { ...lead, requested: AUTO_ALIAS };
+          smartTier = leadTier;
         } else if (smartOn(deps.config, !!chat, body.model)) {
           // M11: the chat's tier from its first message (classifier, rules, cap), one upgrade later; fails open inside
           const own = {
@@ -850,11 +860,7 @@ async function handle(
           ));
         // an image for a text-only pick (any router): this request goes to a vision model of the same tier; the binding stays
         if (resolved && hasImage(body) && !deps.catalog.sees(resolved.model)) {
-          const cap = deps.config.routing.daily_cap_usd;
-          const capped =
-            cap != null &&
-            spentTodayAll(deps.store.db, deps.config.timezone, new Date(at), deps.catalog) >=
-              cap; // over the cap: no stronger model than the pick's own tier or rung
+          const capped = overCap(); // over the cap: no stronger model than the pick's own tier or rung
           const sees = deps.catalog.seeing(format, {
             tier: smartTier ?? deps.catalog.aliasPick(AUTO_ALIAS),
             family: smartLadder?.family,
