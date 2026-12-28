@@ -27,6 +27,7 @@ import { appWarning, displayPath, footerModel, httpHref, langOf, newChatId, repl
 
 export const FLAG_LABELS = ["bad_answer", "wrong_model", "slow", "too_expensive", "good_example", "other"];
 
+const PICKED_MAX = 10; // the server takes 12 tools a message (`src/app/chat.ts`); Search is two of them
 const SEARCH_KEY = "commons.search"; // Search outlives a reload, like the rail's labels
 const savedSearch = () => { try { return localStorage.getItem(SEARCH_KEY) === "1"; } catch { return false; } };
 const toggleSearch = () => {
@@ -785,7 +786,7 @@ export class Chat extends Component {
           ${hasSearch ? html`<button type="button" class="btn btn-ghost" aria-pressed=${String(thread.search)} title=${t("chat.searchTitle")} onClick=${toggleSearch}>${t("chat.search")}</button>` : thread.spaceId && thread.toolList ? html`<a class="muted" href=${link("spaces", thread.spaceId)}>${t("chat.searchNotInSpace")}</a>` : null}
           ${picker.length
             ? html`<details class="tools-picker"><summary>${t("chat.tools")}${pickedHere ? ` (${pickedHere})` : ""}</summary>
-                <div class="tools-menu">${picker.map((x) => html`<label key=${x.name} title=${x.description}><input type="checkbox" checked=${thread.picked.has(x.name)} onChange=${() => { thread.picked.has(x.name) ? thread.picked.delete(x.name) : thread.picked.add(x.name); notify(); }} /> <span dir="ltr">${x.name}</span></label>`)}</div>
+                <div class="tools-menu">${picker.map((x) => html`<label key=${x.name} title=${x.description}><input type="checkbox" checked=${thread.picked.has(x.name)} disabled=${pickedHere >= PICKED_MAX && !thread.picked.has(x.name)} onChange=${() => { thread.picked.has(x.name) ? thread.picked.delete(x.name) : thread.picked.add(x.name); notify(); }} /> <span dir="ltr">${x.name}</span></label>`)}${pickedHere >= PICKED_MAX ? html`<p class="muted" role="status">${t("chat.toolsFull", { n: PICKED_MAX })}</p>` : null}</div>
               </details>`
             : null}
           ${spaceControl()}

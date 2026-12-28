@@ -711,6 +711,7 @@ export const EN = {
   "chat.searchNotInSpace": "No web search in this space",
   "chat.searchUnused": "Search was on, not used",
   "chat.tools": "Tools",
+  "chat.toolsFull": "Up to {n} tools a message. Clear one to pick another.",
   "chat.toolsNone": "No tools are available.",
   "chat.searchDown": "Web search is not answering: {what}. A reply will go on without it.",
   "chat.searchDownBoth": "SearXNG and the page reader",

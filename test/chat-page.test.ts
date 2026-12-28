@@ -188,6 +188,21 @@ test("a space without web search says so instead of dropping the button, and Too
   expect(node((n) => n.type === "a" && textOf(n) === "No web search in this space").props.href).toBe("#/spaces/cook");
 });
 
+test("the picker locks at 10, so a message never asks for more than the 12 tools the server takes", async () => {
+  tools.space = ["search_web", ...Array.from({ length: 13 }, (_, i) => `tool_${i}`)];
+  await open("#/chat/chat_in_space", "chat_in_space");
+  await tick(20);
+  const box = (i: number) => node((n) => n.type === "label" && textOf(n).trim() === `tool_${i}`).props.children.flat().find((c: any) => c?.type === "input").props;
+  for (let i = 0; i < 9; i++) box(i).onChange();
+  expect(box(9).disabled).toBe(false);
+  expect(shown()).not.toContain("Up to 10 tools");
+  box(9).onChange();
+  expect(box(10).disabled).toBe(true);
+  expect(box(0).disabled).toBe(false); // a picked one can still be taken off
+  expect(shown()).toContain("Up to 10 tools");
+  for (let i = 0; i < 10; i++) box(i).onChange();
+});
+
 test("Search stays on after a reload of the page", async () => {
   const store = new Map<string, string>();
   vi.stubGlobal("localStorage", { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => void store.set(k, v) });
