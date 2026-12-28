@@ -1972,6 +1972,7 @@ test("app chat tools: the loop stops at max_tool_rounds + 1 requests and the las
   expect((c.mock.calls[2]!.body as Obj).tools).toBeUndefined(); // the pipeline cut the tools
   expect(providerText(evs)).toContain("final text");
   expect(evs.filter((e) => e.event === "commons.tool" && JSON.parse(e.data).status === "running")).toHaveLength(2);
+  expect(named(evs, "commons.done")).not.toHaveProperty("budget"); // General has no budget
 });
 
 test("app chat tools: a result over max_chars is cut and the total fed back per reply is capped", async () => {
@@ -2276,6 +2277,52 @@ test("space chat: an @read message never starts an agent run in a space", async 
   mkSpace();
   await appEvents(await chat({ ...READ_BODY, space_id: "cook" }));
   expect(runs()).toHaveLength(0);
+});
+
+const budgetSpace = (budget: string) => {
+  mkSpace();
+  writeFileSync(join(spacesRoot(c.config), "cook", "space.yaml"), `id: cook\nname: Cooking\nlead: lead\nagents: [lead]\nbudget: ${budget}\n`);
+};
+/** Asks for a tool in every round that still offers them. */
+const keepsAsking = (body: Obj) =>
+  body.tool_choice === "none" || (!Array.isArray(body.tools) && (body.messages as Obj[]).some((m) => m.role === "tool")) ? answers("from what I have") : !Array.isArray(body.tools) ? undefined : asksFor(callOf(`c${(body.messages as Obj[]).length}`, "propose_space_change", { path: "x", text: "y" }));
+const toolRequests = () => c.mock.calls.map((x) => x.body as Obj).filter((b) => Array.isArray(b.tools));
+const toolSummaries = (evs: AppEvent[]) => evs.filter((e) => e.event === "commons.tool").map((e) => JSON.parse(e.data)).filter((d) => d.status !== "running").map((d) => d.summary as string);
+const budgetRun = async (budget: string, o: { model?: string; rounds?: number } = {}) => {
+  const chat = await startApp({ reply: keepsAsking, routing: { fallback: true, ...(o.rounds ? { max_tool_rounds: o.rounds } : {}) }, statusByModel: { "gpt-5-codex": { status: 200 }, "mystery-model": { status: 200 } } });
+  budgetSpace(budget);
+  const evs = await appEvents(await chat({ ...APP_BODY, ...(o.model ? { model: o.model } : {}), space_id: "cook" }));
+  return { evs, done: named(evs, "commons.done") };
+};
+
+test("space budget: rounds are min(max_steps, max_tool_rounds); at the cap one last round with tools off, and done says so", async () => {
+  for (const [budget, rounds] of [["{ max_steps: 1 }", 6], ["{ max_steps: 12 }", 1]] as const) {
+    const { evs, done } = await budgetRun(budget, { rounds });
+    expect(c.mock.calls).toHaveLength(2);
+    const last = c.mock.calls[1]!.body as Obj;
+    expect([last.tool_choice, !!last.tools]).toEqual(rounds === 1 ? [undefined, false] : ["none", true]); // at the global cap the gateway strips both: a provider refuses tool_choice without tools
+    expect(toolSummaries(evs)).toHaveLength(1);
+    expect(providerText(evs)).toContain("from what I have");
+    expect(done).toMatchObject({ error: null, budget: { reason: "steps" } });
+  }
+});
+
+test("space budget: per_reply_usd reached stops the calls before they run and asks for the final answer", async () => {
+  const { evs, done } = await budgetRun("{ per_reply_usd: 0.000000001 }");
+  expect(toolSummaries(evs)).toEqual(["budget reached"]);
+  expect(toolRequests().map((b) => b.tool_choice)).toEqual([undefined, "none"]);
+  expect(toolMsgs(1)[0]).toContain("budget");
+  expect(done).toMatchObject({ error: null, budget: { reason: "cost" } });
+});
+
+test("space budget: an unpriced model counts as the cap reached and is named; without per_reply_usd cost is ignored", async () => {
+  const capped = await budgetRun("{ per_reply_usd: 5 }", { model: "mystery-model" });
+  expect(toolSummaries(capped.evs)).toEqual(["budget reached"]);
+  expect(capped.done.budget).toEqual({ reason: "unknown_cost", model: "mystery-model" });
+  const free = await budgetRun("{ max_steps: 2 }", { model: "mystery-model" });
+  expect(toolSummaries(free.evs)).toHaveLength(2);
+  expect(toolSummaries(free.evs)).not.toContain("budget reached");
+  expect(free.done.budget).toEqual({ reason: "steps" });
 });
 
 test("spaceSystem: the base, a blank line, the lead's prompt, the override line", () => {

@@ -80,6 +80,7 @@ export function footerModel(r) {
   if (n) items.push(n === 1 ? t("chat.memory") : t("chat.memories", { n }));
   if (typeof done?.duration_ms === "number") items.push(t("chat.seconds", { s: (done.duration_ms / 1000).toFixed(1) }));
   if (r.searchOn && r.status === "done" && !r.tools.some((c) => SEARCH_TOOLS.includes(c.name))) items.push(t("chat.searchUnused"));
+  if (done?.budget) items.push(done.budget.reason === "unknown_cost" ? t("chat.budgetUnknown", { model: done.budget.model }) : t("chat.budget"));
   if (done?.fallback) items.push(t("chat.fallback", { from: done.fallback.from }));
   return { items, recordHref: done?.conversation_id ? link("conversations", done.conversation_id) : null };
 }

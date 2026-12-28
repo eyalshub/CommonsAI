@@ -261,7 +261,7 @@ export async function chatRoute(deps: DashboardDeps, req: IncomingMessage, res: 
     runId = null;
   };
 
-  const round = async (msgs: Record<string, unknown>[], defs: unknown[] | null, n: number): Promise<RoundResult> => {
+  const round = async (msgs: Record<string, unknown>[], defs: unknown[] | null, n: number, final: boolean): Promise<RoundResult> => {
     const filter = new ToolFrameFilter();
     let fact: DoneFact | null = null;
     let swallow = false; // the provider answered something other than a 2xx event stream
@@ -271,7 +271,7 @@ export async function chatRoute(deps: DashboardDeps, req: IncomingMessage, res: 
     const call: AppCall = {
       matched,
       headers: { "content-type": "application/json", accept: "text/event-stream", [matched.profile.session_header ?? APP_SESSION_HEADER]: b.chat_id },
-      body: JSON.stringify({ model: b.model, messages: msgs, stream: true, ...(defs ? { tools: defs } : {}) }),
+      body: JSON.stringify({ model: b.model, messages: msgs, stream: true, ...(defs ? { tools: defs } : {}), ...(final ? { tool_choice: "none" } : {}) }),
       ...(agentRun ? { detach: true, deadlineMs: (deps.config.routing.read_agent_timeout_s ?? 900) * 1000 } : {}),
       sink: {
         // the provider's status and content type are not passed on: the page always gets a 200 event stream
@@ -322,7 +322,8 @@ export async function chatRoute(deps: DashboardDeps, req: IncomingMessage, res: 
     const result = await runRounds({
       messages: [{ role: "system", content: space ? spaceSystem(space.lead, chatSystem({ search: tools.some((x) => x.group === "search"), now: new Date(), docs: docIds.length > 0 }), [manifest, skillsBlock(skills)]) : chatSystem({ search: tools.some((x) => x.group === "search"), now: new Date(), docs: docIds.length > 0 }) }, ...messages],
       tools,
-      maxRounds: deps.config.routing.max_tool_rounds ?? 6,
+      maxRounds: Math.min(deps.config.routing.max_tool_rounds ?? 6, space?.def.budget.max_steps ?? Infinity),
+      ...(space ? { budget: { perReplyUsd: space.def.budget.per_reply_usd } } : {}),
       client: matched.name,
       chatId: b.chat_id,
       spaceId,
@@ -377,7 +378,7 @@ export async function chatRoute(deps: DashboardDeps, req: IncomingMessage, res: 
     }
     if (!live()) return; // the page left: nobody to tell
     const { text: _text, tool_calls: _calls, ...page } = f; // the reply text and the tool calls are the store's, never the page's
-    write(sseFrame("commons.done", { ...page, error, user_message_id: userMessageId, message_id: messageId }));
+    write(sseFrame("commons.done", { ...page, error, ...(result.budget ? { budget: result.budget } : {}), user_message_id: userMessageId, message_id: messageId }));
     res.end();
   } finally {
     endRun("failed", "the request ended without a reply", null); // a throw before the reply was stored; no-op once the run is closed

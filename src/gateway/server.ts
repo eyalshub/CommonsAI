@@ -573,7 +573,11 @@ export function guardToolContext(
     ...body,
     ...(changed ? { messages: msgs } : {}),
   };
-  if (stripTools) delete out.tools;
+  if (stripTools) {
+    delete out.tools;
+    delete out.tool_choice; // a provider refuses either of these without tools
+    delete out.parallel_tool_calls;
+  }
   return out;
 }
 

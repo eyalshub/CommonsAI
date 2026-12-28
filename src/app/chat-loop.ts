@@ -8,6 +8,8 @@ export type Refusal = { status: number; code: string; message: string };
 /** What one round came to: its done fact, or the refusal the pipeline answered with before it streamed anything. */
 export type RoundResult = { done: DoneFact | null; refusal: Refusal | null };
 export type ToolPart = Extract<Part, { type: "tool" }>;
+/** The cap a space reply hit; `model` is the one whose cost is unknown. */
+export type BudgetHit = { reason: "steps" | "cost" } | { reason: "unknown_cost"; model: string };
 
 /** The most characters of tool output fed back to the model in one reply, over every round. */
 export const FEED_MAX = 48_000;
@@ -68,18 +70,19 @@ function isToolCallEvent(event: string): boolean {
 export type LoopOpts = {
   messages: Msg[];
   tools: ChatTool[]; // the ones the user turned on, already checked against the registry
-  maxRounds: number; // routing.max_tool_rounds
+  maxRounds: number; // routing.max_tool_rounds, or a space's max_steps when lower
+  budget?: { perReplyUsd: number | null }; // Agent Spaces: set for a space chat only
   client: string;
   chatId: string; // the chat being answered
   spaceId: string | null; // its space: search_chats and view_chat stay inside it
   ask(question: string, options: string[]): Promise<string>; // ask_user: the question to the page, the answer back
   signal: AbortSignal; // the page left
   mask(text: string): string;
-  round(messages: Msg[], tools: ReturnType<typeof toolDefinitions> | null, n: number): Promise<RoundResult>;
+  round(messages: Msg[], tools: ReturnType<typeof toolDefinitions> | null, n: number, final: boolean): Promise<RoundResult>; // final: a cap is hit, no more tool calls
   emit(event: string, data: unknown): void; // a commons.* frame to the page
   separate(): void; // a blank line between the text of two rounds
 };
-export type LoopResult = { done: DoneFact | null; refusal: Refusal | null; parts: Part[]; text: string };
+export type LoopResult = { done: DoneFact | null; refusal: Refusal | null; parts: Part[]; text: string; budget: BudgetHit | null };
 
 /** Runs rounds until a round asks for no tool, the cap, a refusal or an error, or the page leaves. */
 export async function runRounds(o: LoopOpts): Promise<LoopResult> {
@@ -94,6 +97,7 @@ export async function runRounds(o: LoopOpts): Promise<LoopResult> {
   let fed = 0;
   let calls = 0;
   let sources = 0;
+  let budget: BudgetHit | null = null;
   const ctx = { signal: o.signal, client: o.client, chatId: o.chatId, spaceId: o.spaceId, ask: o.ask, nextSource: () => ++sources };
   for (let n = 1; n <= o.maxRounds + 1; n++) {
     if (o.signal.aborted) {
@@ -101,7 +105,7 @@ export async function runRounds(o: LoopOpts): Promise<LoopResult> {
       break;
     }
     if (n > 1 && texts.at(-1)) o.separate();
-    const r = await o.round(messages, defs, n);
+    const r = await o.round(messages, defs, n, budget !== null);
     if (r.refusal) {
       refusal = r.refusal;
       break;
@@ -111,7 +115,13 @@ export async function runRounds(o: LoopOpts): Promise<LoopResult> {
     rounds.push(done);
     texts.push(done.text);
     if (done.error || !done.tool_calls.length || !defs) break;
-    if (n === o.maxRounds + 1) break; // still asking after the cap: the text so far is the answer
+    if (budget || n === o.maxRounds + 1) break; // still asking after the cap: the text so far is the answer
+    // checked before the round's tools run. An unpriced round cannot be counted against a money cap, so it counts as reaching it
+    const limit = o.budget?.perReplyUsd ?? null;
+    const unpriced = limit === null ? undefined : rounds.find((x) => x.cost_usd === null);
+    if (unpriced) budget = { reason: "unknown_cost", model: unpriced.served_model };
+    else if (limit !== null && rounds.reduce((c, x) => c + x.cost_usd!, 0) >= limit) budget = { reason: "cost" };
+    const spent = budget !== null;
     messages.push({ role: "assistant", content: done.text || null, tool_calls: done.tool_calls.map((c) => ({ id: c.id, type: "function", function: { name: c.name, arguments: c.arguments } })) });
     for (const call of done.tool_calls) {
       if (o.signal.aborted) {
@@ -124,7 +134,9 @@ export async function runRounds(o: LoopOpts): Promise<LoopResult> {
       const args = o.mask(call.arguments).slice(0, ARGS_MAX);
       o.emit("commons.tool", { id, name, status: "running" });
       const t0 = performance.now();
-      const out = ++calls > CALLS_MAX
+      const out = spent
+        ? { ok: false, text: "Error: not run, the budget of this reply is reached; answer with what you have.", summary: "budget reached" }
+        : ++calls > CALLS_MAX
         ? { ok: false, text: `Error: more than ${CALLS_MAX} tool calls in one reply; answer with what you have.`, summary: "too many tool calls" }
         : await runOne(byName.get(call.name), name, call.arguments, ctx);
       const ms = Math.round(performance.now() - t0);
@@ -137,8 +149,9 @@ export async function runRounds(o: LoopOpts): Promise<LoopResult> {
       messages.push({ role: "tool", tool_call_id: call.id, content: DATA_PREFIX + text });
     }
     if (aborted) break;
+    if (o.budget && n === o.maxRounds) budget ??= { reason: "steps" };
   }
-  return { done: combine(rounds, aborted), refusal, parts, text: texts.filter(Boolean).join("\n\n") };
+  return { done: combine(rounds, aborted), refusal, parts, text: texts.filter(Boolean).join("\n\n"), budget };
 }
 
 async function runOne(tool: ChatTool | undefined, name: string, raw: string, ctx: Parameters<ChatTool["run"]>[1]): Promise<ToolOutcome> {

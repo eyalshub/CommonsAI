@@ -1408,6 +1408,12 @@ describe("chat view", () => {
     expect(dayGroups([chats[0]!], now).map((g) => g.label)).toEqual(["today"]); // empty groups are left out
   });
 
+  test("footerModel: a cap that was hit, naming an unpriced model", () => {
+    expect(footerModel(reply({ done: { budget: { reason: "steps" } } }) as any).items).toEqual(["budget reached"]);
+    expect(footerModel(reply({ done: { budget: { reason: "cost" } } }) as any).items).toEqual(["budget reached"]);
+    expect(footerModel(reply({ done: { budget: { reason: "unknown_cost", model: "m-x" } } }) as any).items).toEqual(["budget reached: cost of m-x unknown"]);
+  });
+
   test("footerModel: a full reply, a reply with no done, tier and fallback", () => {
     expect(footerModel(reply({ route, memory, done }) as any)).toEqual({ items: ["gpt-x", "chat rung 1 · model", "short", "$0.003", "2 memories", "1.8 s"], recordHref: "#/conversations/cv_1" });
     const open = footerModel(reply({ status: "stopped", route, memory }) as any);

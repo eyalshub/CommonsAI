@@ -562,6 +562,8 @@ export const HE = {
   "chat.failed": "התשובה נכשלה: {message}",
   "chat.rung": "{family} דרגה {rung}",
   "chat.costUnknown": "עלות לא ידועה",
+  "chat.budget": "התקציב נוצל",
+  "chat.budgetUnknown": "התקציב נוצל: העלות של {model} לא ידועה",
   "chat.memory": "זיכרון אחד",
   "chat.memories": "{n} זיכרונות",
   "chat.seconds": "{s} שנ׳",

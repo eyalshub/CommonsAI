@@ -784,6 +784,8 @@ export const EN = {
   "chat.failed": "Reply failed: {message}",
   "chat.rung": "{family} rung {rung}",
   "chat.costUnknown": "cost unknown",
+  "chat.budget": "budget reached",
+  "chat.budgetUnknown": "budget reached: cost of {model} unknown",
   "chat.memory": "1 memory",
   "chat.memories": "{n} memories",
   "chat.seconds": "{s} s",
