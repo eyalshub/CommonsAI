@@ -62,7 +62,7 @@ export function runView(run, leaf, now) {
 /** The model that answered: the served one, else the routed one. @param {Reply} r @returns {string | null} */
 export const servedModel = (r) => r.done?.served_model ?? r.route?.model ?? null;
 
-/** The footer under a reply: model, route, cost, memories, duration, fallback; and the record link once the reply is done. @param {Reply} r */
+/** The footer under a reply: model, route, cost, memories, duration, a Search left unused, fallback; and the record link once the reply is done. @param {Reply} r */
 export function footerModel(r) {
   const { route, memory, done } = r;
   /** @type {string[]} */
@@ -79,6 +79,7 @@ export function footerModel(r) {
   const n = memory?.items?.length ?? 0;
   if (n) items.push(n === 1 ? t("chat.memory") : t("chat.memories", { n }));
   if (typeof done?.duration_ms === "number") items.push(t("chat.seconds", { s: (done.duration_ms / 1000).toFixed(1) }));
+  if (r.searchOn && r.status === "done" && !r.tools.some((c) => SEARCH_TOOLS.includes(c.name))) items.push(t("chat.searchUnused"));
   if (done?.fallback) items.push(t("chat.fallback", { from: done.fallback.from }));
   return { items, recordHref: done?.conversation_id ? link("conversations", done.conversation_id) : null };
 }

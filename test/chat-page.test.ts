@@ -10,6 +10,7 @@ let messages: Stored[];
 let sent: any[];
 let reply: (body: any, signal: AbortSignal) => Response;
 let page: any;
+let tools: { general: string[]; space: string[] }; // what GET chat/tools offers
 const row = (id: string, parent_id: string | null, role: string, text: string, status = "done"): Stored => ({ id, parent_id, role, parts: [{ type: "text", text }], model: null, status, redact_count: 0, request_id: null });
 const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
 const tick = (ms = 0) => vi.advanceTimersByTimeAsync(ms);
@@ -31,6 +32,7 @@ beforeEach(async () => {
   vi.useFakeTimers();
   messages = [row("u1", null, "user", "first question"), row("a1", "u1", "assistant", "first answer")];
   sent = [];
+  tools = { general: [], space: [] };
   vi.stubGlobal("location", { hash: "" });
   vi.stubGlobal("history", { replaceState: (_: unknown, __: string, h: string) => void ((location as any).hash = h) });
   vi.stubGlobal("document", { documentElement: { scrollHeight: 0 }, activeElement: null, body: null });
@@ -44,7 +46,8 @@ beforeEach(async () => {
     }
     if (path === "chats/chat_aaaaaaaa") return json(200, { chat: { conversation_id: "cv", title: "A", space_id: null }, messages: [...messages], run: null, tasks: [], files: [] });
     if (path === "models") return json(200, { catalog: [{ name: "x/y" }] });
-    if (path === "chat/tools") return json(200, { tools: [], web: { searxng: true, extract: true } });
+    if (path === "chats/chat_in_space") return json(200, { chat: { conversation_id: "cv2", title: "S", space_id: "cook" }, messages: [], run: null, tasks: [], files: [] });
+    if (path.startsWith("chat/tools")) return json(200, { tools: (path.includes("space=") ? tools.space : tools.general).map((name) => ({ name, description: "", group: name === "search_web" ? "search" : "tools" })), web: { searxng: true, extract: true } });
     if (path.startsWith("chats/")) return json(404, { error: "chat not found" });
     return json(200, { items: [] });
   });
@@ -58,6 +61,13 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
+/** The first vnode of the page that `is` accepts. */
+const node = (is: (n: any) => boolean) => (function find(n: any): any {
+  if (Array.isArray(n)) return n.map(find).find(Boolean);
+  if (!n || typeof n !== "object") return undefined;
+  return is(n) ? n : find(n.props?.children);
+})(page.render());
+const button = (label: string) => node((n) => n.type === "button" && textOf(n) === label);
 const refuse = () => json(429, { error: { message: "spend cap reached", type: "invalid_request_error", code: "client_spend_cap" } });
 
 test("a refused message stays on screen with its reason, and its text goes back to the composer", async () => {
@@ -83,12 +93,7 @@ test("a refusal does not overwrite what was typed meanwhile", async () => {
 
 test("a refused regenerate keeps the old reply, and the next message follows it", async () => {
   reply = refuse;
-  const regen = (function find(n: any): any {
-    if (Array.isArray(n)) return n.map(find).find(Boolean);
-    if (!n || typeof n !== "object") return undefined;
-    return n.type === "button" && textOf(n) === "Regenerate" ? n : find(n.props?.children);
-  })(page.render());
-  regen.props.onClick();
+  button("Regenerate").props.onClick();
   await tick(20);
   expect(shown()).toContain("first answer");
   expect(shown()).toContain("spend cap reached");
@@ -142,4 +147,59 @@ test("ToolFrameFilter: the same text at every byte split, with \\n and \\r\\n; a
       expect(f.flush()).toBe("");
     }
   }
+});
+
+const answer = (...frames: string[]) => new Response(frames.join(""), { headers: { "content-type": "text/event-stream" } });
+const toolFrame = 'event: commons.tool\ndata: {"id":"c1","name":"search_web","status":"ok","summary":"1 results"}\n\n';
+const doneFrame = 'event: commons.done\ndata: {"message_id":"a2","conversation_id":"cv"}\n\n';
+
+test("Search on and not used is said under the reply; used, or Search off, says nothing", async () => {
+  tools.general = ["search_web"];
+  await open("#/chat/chat_aaaaaaaa", "chat_aaaaaaaa");
+  const ask = async (...frames: string[]) => {
+    messages = messages.slice(0, 2);
+    reply = () => (messages.push(row("u2", "a1", "user", "q"), row("a2", "u2", "assistant", "ok")), answer(...frames, doneFrame));
+    send("q");
+    await tick(20);
+    const text = shown();
+    messages = messages.slice(0, 2);
+    await open("#/chat?new=1", null);
+    await open("#/chat/chat_aaaaaaaa", "chat_aaaaaaaa");
+    return text;
+  };
+  expect(await ask()).not.toContain("Search was on, not used");
+  button("Search").props.onClick();
+  expect(await ask()).toContain("Search was on, not used");
+  expect(await ask(toolFrame)).not.toContain("Search was on, not used");
+  button("Search").props.onClick();
+});
+
+test("a space without web search says so instead of dropping the button, and Tools counts only what the space offers", async () => {
+  tools = { general: ["search_web", "wikipedia_lookup", "view_chat"], space: ["view_chat"] };
+  await open("#/chat/chat_aaaaaaaa", "chat_aaaaaaaa");
+  const summary = () => textOf(node((n) => n.type === "details" && n.props.class === "tools-picker").props.children).slice(0, 9);
+  const pick = (name: string) => node((n) => n.type === "label" && textOf(n).trim() === name).props.children.flat().find((c: any) => c?.type === "input").props.onChange();
+  pick("wikipedia_lookup");
+  expect(summary()).toBe("Tools (1)");
+  expect(shown()).not.toContain("No web search in this space");
+  await open("#/chat/chat_in_space", "chat_in_space");
+  await tick(20);
+  expect(summary()).not.toContain("(");
+  expect(node((n) => n.type === "a" && textOf(n) === "No web search in this space").props.href).toBe("#/spaces/cook");
+});
+
+test("Search stays on after a reload of the page", async () => {
+  const store = new Map<string, string>();
+  vi.stubGlobal("localStorage", { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => void store.set(k, v) });
+  tools.general = ["search_web"];
+  await open("#/chat/chat_aaaaaaaa", "chat_aaaaaaaa");
+  button("Search").props.onClick();
+  vi.resetModules();
+  const fresh: any = new (await import("../ui/pages/chat.js")).Chat({ id: null, state: {}, tz: "UTC" } as never);
+  page.componentWillUnmount();
+  page = fresh;
+  page.setState = (s: object) => Object.assign(page.state, s);
+  page.componentDidMount();
+  await tick(20);
+  expect(button("Search").props["aria-pressed"]).toBe("true");
 });

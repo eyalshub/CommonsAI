@@ -708,6 +708,8 @@ export const EN = {
   "chat.secretHidden": "secret hidden ({n})",
   "chat.search": "Search",
   "chat.searchTitle": "Let the model search the web and read pages",
+  "chat.searchNotInSpace": "No web search in this space",
+  "chat.searchUnused": "Search was on, not used",
   "chat.tools": "Tools",
   "chat.toolsNone": "No tools are available.",
   "chat.searchDown": "Web search is not answering: {what}. A reply will go on without it.",

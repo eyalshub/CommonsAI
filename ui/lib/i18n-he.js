@@ -486,6 +486,8 @@ export const HE = {
   "chat.secretHidden": "סוד הוסתר ({n})",
   "chat.search": "חיפוש",
   "chat.searchTitle": "לאפשר למודל לחפש ברשת ולקרוא עמודים",
+  "chat.searchNotInSpace": "אין חיפוש ברשת במרחב הזה",
+  "chat.searchUnused": "החיפוש היה דלוק, המודל לא השתמש בו",
   "chat.tools": "כלים",
   "chat.toolsNone": "אין כלים זמינים.",
   "chat.searchDown": "חיפוש ברשת לא עונה: {what}. התשובה תמשיך בלעדיו.",

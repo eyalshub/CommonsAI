@@ -27,6 +27,14 @@ import { appWarning, displayPath, footerModel, httpHref, langOf, newChatId, repl
 
 export const FLAG_LABELS = ["bad_answer", "wrong_model", "slow", "too_expensive", "good_example", "other"];
 
+const SEARCH_KEY = "commons.search"; // Search outlives a reload, like the rail's labels
+const savedSearch = () => { try { return localStorage.getItem(SEARCH_KEY) === "1"; } catch { return false; } };
+const toggleSearch = () => {
+  thread.search = !thread.search;
+  try { localStorage.setItem(SEARCH_KEY, thread.search ? "1" : "0"); } catch { /* storage blocked: lasts for this page */ }
+  notify();
+};
+
 // The chat is a tree kept by the server (`GET chats/:id`): `stored` is all of it, `leaf` the end of the branch shown, `pending` the
 // message(s) being streamed that the store does not have yet. After a reply ends the page reads the chat back and follows the newest branch.
 const thread = {
@@ -52,7 +60,7 @@ const thread = {
   loading: false,
   /** @type {string | null} */ loadError: null,
   model: "commons-auto",
-  /** Search is on for the next messages */ search: false,
+  /** Search is on for the next messages */ search: savedSearch(),
   /** @type {Set<string>} the picked tools beyond Search */ picked: new Set(),
   /** @type {{ tools: { name: string, description: string, group: string }[], web: { searxng: boolean, extract: boolean } } | null} what GET chat/tools said */ toolList: null,
   /** @type {string | null} the chat's space (Agent Spaces): chosen before the first message, then fixed; null is General */ spaceId: null,
@@ -175,12 +183,12 @@ async function openChat(chatId) {
 async function run({ parentId, parts }) {
   const chatId = (thread.chatId ??= newChatId());
   if (route(location.hash).id !== chatId) history.replaceState(null, "", link("chat", chatId));
-  const reply = /** @type {Msg & { role: "assistant" }} */ ({ id: `live${++seq}`, role: "assistant", reply: emptyReply() });
+  const names = toolsFor({ search: thread.search, picked: thread.picked }).filter((n) => thread.toolList?.tools.some((x) => x.name === n));
+  const reply = /** @type {Msg & { role: "assistant" }} */ ({ id: `live${++seq}`, role: "assistant", reply: { ...emptyReply(), searchOn: names.includes("search_web") } });
   thread.editing = null;
   const before = thread.leaf;
   thread.leaf = parentId;
   thread.pending = [...(parts ? [/** @type {Msg} */ ({ id: `live${++seq}`, role: "user", text: parts.map((p) => (p.type === "text" ? p.text : "")).join(""), images: parts.flatMap((p) => (p.type === "image" ? [p.data_url] : [])), docs: parts.flatMap((p) => (p.type === "doc" ? [{ name: thread.fileNames.get(p.file_id) ?? p.file_id }] : [])) })] : []), reply];
-  const names = toolsFor({ search: thread.search, picked: thread.picked }).filter((n) => thread.toolList?.tools.some((x) => x.name === n));
   const body = { chat_id: chatId, model: thread.model, parent_id: parentId, ...(parts ? { parts } : {}), ...(thread.spaceId ? { space_id: thread.spaceId } : {}), ...(names.length ? { tools: names } : {}) };
   const ctrl = (thread.ctrl = new AbortController());
   notify();
@@ -737,6 +745,7 @@ export class Chat extends Component {
     const agent = busy() ? null : runView(thread.run, shown.at(-1)?.id ?? null, Date.now());
     const hasSearch = !!thread.toolList?.tools.some((x) => x.group === "search");
     const picker = thread.toolList?.tools.filter((x) => x.group === "tools") ?? [];
+    const pickedHere = picker.filter((x) => thread.picked.has(x.name)).length; // a pick made elsewhere may not be offered in this space
     const searchWarn = searchWarning(thread.search && hasSearch, thread.toolList?.web);
     const choices = this.state.models.includes(model) ? this.state.models : [model, ...this.state.models];
     // Signal Stage 2b: New chat and the chat history are a side column of this page (they left the rail); under 64rem a collapsible block above the thread
@@ -773,9 +782,9 @@ export class Chat extends Component {
         ${thread.imageError ? html`<p class="error" role="alert">${thread.imageError}</p>` : null}
         <div class="composer-bar">
           <label class="btn btn-ghost attach"><input type="file" class="sr-only" accept=${docAccept} multiple onChange=${this.onPick} />${t("chat.attach")}</label>
-          ${hasSearch ? html`<button type="button" class="btn btn-ghost" aria-pressed=${String(thread.search)} title=${t("chat.searchTitle")} onClick=${() => { thread.search = !thread.search; notify(); }}>${t("chat.search")}</button>` : null}
+          ${hasSearch ? html`<button type="button" class="btn btn-ghost" aria-pressed=${String(thread.search)} title=${t("chat.searchTitle")} onClick=${toggleSearch}>${t("chat.search")}</button>` : thread.spaceId && thread.toolList ? html`<a class="muted" href=${link("spaces", thread.spaceId)}>${t("chat.searchNotInSpace")}</a>` : null}
           ${picker.length
-            ? html`<details class="tools-picker"><summary>${t("chat.tools")}${thread.picked.size ? ` (${thread.picked.size})` : ""}</summary>
+            ? html`<details class="tools-picker"><summary>${t("chat.tools")}${pickedHere ? ` (${pickedHere})` : ""}</summary>
                 <div class="tools-menu">${picker.map((x) => html`<label key=${x.name} title=${x.description}><input type="checkbox" checked=${thread.picked.has(x.name)} onChange=${() => { thread.picked.has(x.name) ? thread.picked.delete(x.name) : thread.picked.add(x.name); notify(); }} /> <span dir="ltr">${x.name}</span></label>`)}</div>
               </details>`
             : null}

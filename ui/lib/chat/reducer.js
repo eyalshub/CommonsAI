@@ -5,7 +5,7 @@
 /** @typedef {{ n: number, url: string, title: string }} Source */
 /** @typedef {{ id: string, name: string, status: "running" | "ok" | "error", args?: string, summary?: string, ms?: number, sources?: Source[] }} ToolCall */
 /** @typedef {{ id: string, question: string, options: string[] }} Ask an ask_user question the reply is waiting on */
-/** @typedef {{ status: "streaming" | "done" | "error" | "stopped", parts: Part[], route: any, memory: any, done: any, tools: ToolCall[], sources: Source[], ask: Ask | null }} Reply */
+/** @typedef {{ status: "streaming" | "done" | "error" | "stopped", parts: Part[], route: any, memory: any, done: any, tools: ToolCall[], sources: Source[], ask: Ask | null, searchOn?: boolean }} Reply searchOn: the web search was offered to the model (this tab's replies only) */
 
 /** @returns {Reply} */
 export const emptyReply = () => ({ status: "streaming", parts: [], route: null, memory: null, done: null, tools: [], sources: [], ask: null });
