@@ -55,6 +55,14 @@ test("linkedin: profile search keeps only /in/ urls, splits the title, drops dup
   expect(splitTitle("\u200eAvi Levi – CTO – Acme | LinkedIn")).toEqual({ name: "Avi Levi", headline: "CTO - Acme" });
 });
 
+test("linkedin: search engines blocked and DuckDuckGo empty stops after one query", async () => {
+  const seen: string[] = [];
+  const routes: [RegExp, () => Response][] = [[/searx-blocked/, () => json({ results: [], unresponsive_engines: [["brave", "too many requests"]] })], [/duckduckgo/, () => new Response("", { status: 202 })]];
+  const r = await searchProfiles({ ...WEB, searxng_url: "http://searx-blocked.test" }, "Dana", 5, signal, { fetch: net(routes, seen) });
+  expect(r).toMatchObject({ results: [], note: expect.stringMatching(/rate-limited/) });
+  expect(seen).toHaveLength(2); // one SearXNG call, one DuckDuckGo call
+});
+
 test("linkedin: a profile url must be linkedin.com/in (no other host is ever requested); a 429 is filled from search", async () => {
   const seen: string[] = [];
   expect(await getProfile(WEB, "https://evil.com/in/x", signal, { fetch: net([], seen) })).toHaveProperty("error");

@@ -2165,8 +2165,8 @@ test("app chat tools: at most CALLS_MAX calls run per reply; the model's ids and
   const longName = callOf("x".repeat(200), `${SECRET}${"n".repeat(100)}`, {});
   const chat = await startApp({ web: { searxng_url: searxng.url }, routing: { fallback: true, tool_result_max_chars: 50_000 }, reply: loopReply(asksFor(...many, longName)) });
   const evs = await appEvents(await chat({ ...APP_BODY, ...SEARCH_ON }));
-  expect(searxng.hits).toBe(20);
-  expect(toolMsgs(1)[20]).toMatch(/more than 20 tool calls in one reply/);
+  expect(searxng.hits).toBe(12);
+  expect(toolMsgs(1)[12]).toMatch(/more than 12 tool calls in one reply/);
   const frames = evs.filter((e) => e.event === "commons.tool").map((e) => JSON.parse(e.data) as Obj);
   const last = frames.at(-1)!;
   expect(last.id.length).toBeLessThanOrEqual(64);

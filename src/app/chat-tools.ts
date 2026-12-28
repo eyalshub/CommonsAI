@@ -27,11 +27,11 @@ export type ChatToolDeps = { config: Config; tools?: Tools; web?: WebDeps & { lo
 
 const SUMMARY_MAX = 300;
 const WEB_SCHEMAS = {
-  search_web: z.object({ query: z.string().min(1).max(300), limit: z.number().int().min(1).max(10).default(8) }).strict(),
+  search_web: z.object({ query: z.string().min(1).max(300), limit: z.number().int().min(1).max(10).default(8), language: z.enum(["he", "en"]).optional(), time_range: z.enum(["day", "month", "year"]).optional() }).strict(),
   fetch_url: z.object({ url: z.string().min(1).max(2048) }).strict(),
 };
 const WEB_PARAMETERS = {
-  search_web: { type: "object", properties: { query: { type: "string", maxLength: 300, description: "What to search for." }, limit: { type: "integer", minimum: 1, maximum: 10, description: "How many results (default 8)." } }, required: ["query"], additionalProperties: false },
+  search_web: { type: "object", properties: { query: { type: "string", maxLength: 300, description: "What to search for." }, limit: { type: "integer", minimum: 1, maximum: 10, description: "How many results (default 8)." }, language: { type: "string", enum: ["he", "en"], description: "Prefer results in this language." }, time_range: { type: "string", enum: ["day", "month", "year"], description: "Only results from the last day, month or year. Leave out unless the question needs fresh results." } }, required: ["query"], additionalProperties: false },
   fetch_url: { type: "object", properties: { url: { type: "string", maxLength: 2048, description: "An http(s) page URL on the public internet." } }, required: ["url"], additionalProperties: false },
 };
 const CHAT_SCHEMAS = {
@@ -50,6 +50,8 @@ const CHAT_PARAMETERS = {
 };
 /** The most characters of one chat view_chat returns. */
 const VIEW_CHARS = 8000;
+/** The query without its phrase quotes; a quote inside a word stays (צה"ל). */
+const unquoted = (q: string) => q.replace(/(^|[\s(:-])["“”]+|["“”]+(?=[\s),.]|$)/g, "$1").trim();
 const cut = (s: string, n: number) => (s.length > n ? `${s.slice(0, n)}…` : s);
 const failure = (message: string): ToolOutcome => ({ ok: false, text: `Error: ${message}`, summary: cut(message, SUMMARY_MAX) });
 
@@ -240,11 +242,15 @@ export function chatTools(deps: ChatToolDeps): ChatTool[] {
           return failure((e as Error).message);
         }
         try {
-          const hits = await searchWeb(web, a.query, a.limit, ctx.signal, deps.web);
+          const ask = (q: string) => searchWeb(web, q, a.limit, ctx.signal, deps.web, a);
+          const plain = unquoted(a.query);
+          let hits = await ask(a.query);
+          const loosened = !hits.length && plain !== a.query && plain !== "";
+          if (loosened) hits = await ask(plain);
           if (!hits.length) return { ok: true, text: "No results.", summary: "no results" };
           const sources = hits.map((h) => ({ n: ctx.nextSource(), url: h.url, title: h.title }));
           const text = sources.map((s, i) => `[${s.n}] ${s.title}\n${s.url}\n${hits[i]!.snippet}`).join("\n\n");
-          return { ok: true, text: cut(text, web.max_chars), summary: `${hits.length} results`, sources };
+          return { ok: true, text: cut(loosened ? `[Nothing matched the quoted query; these are for it without the quotes.]\n\n${text}` : text, web.max_chars), summary: `${hits.length} results`, sources };
         } catch (e) {
           return failure((e as Error).message);
         }
