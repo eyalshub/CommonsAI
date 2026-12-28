@@ -4,7 +4,7 @@
 /** @typedef {{ type: "text", text: string } | { type: "reasoning", text: string } | { type: "error", code: string, message: string }} Part */
 /** @typedef {{ n: number, url: string, title: string }} Source */
 /** @typedef {{ id: string, name: string, status: "running" | "ok" | "error", args?: string, summary?: string, ms?: number, sources?: Source[] }} ToolCall */
-/** @typedef {{ id: string, question: string, options: string[] }} Ask an ask_user question the reply is waiting on */
+/** @typedef {{ id: string, question: string, options: string[], kind?: "url" }} Ask a question the reply is waiting on: ask_user, or (kind url) may this address be opened */
 /** @typedef {{ status: "streaming" | "done" | "error" | "stopped", parts: Part[], route: any, memory: any, done: any, tools: ToolCall[], sources: Source[], ask: Ask | null, searchOn?: boolean }} Reply searchOn: the web search was offered to the model (this tab's replies only) */
 
 /** @returns {Reply} */
@@ -39,7 +39,7 @@ export function reduceReply(r, ev) {
   if (ev.event === "commons.route") return { ...r, route: d };
   if (ev.event === "commons.memory") return { ...r, memory: d };
   if (ev.event === "commons.tool") return d.status === "ok" || d.status === "error" ? { ...withTool(r, d), ask: null } : withTool(r, d); // a tool that finished ends its question
-  if (ev.event === "commons.ask") return typeof d.id === "string" && typeof d.question === "string" ? { ...r, ask: { id: d.id, question: d.question, options: Array.isArray(d.options) ? d.options.filter((/** @type {any} */ o) => typeof o === "string") : [] } } : r;
+  if (ev.event === "commons.ask") return typeof d.id === "string" && typeof d.question === "string" ? { ...r, ask: { id: d.id, question: d.question, options: Array.isArray(d.options) ? d.options.filter((/** @type {any} */ o) => typeof o === "string") : [], ...(d.kind === "url" ? { kind: "url" } : {}) } } : r;
   if (ev.event === "commons.done") {
     if (!d.error) return { ...r, ask: null, done: d, status: "done" };
     const e = d.error; // an object { code?, message? } or a bare string

@@ -306,6 +306,17 @@ async function answerAsk(askId, text) {
 function askCard(ask) {
   if (!ask) return null;
   const sent = thread.answered.get(ask.id);
+  // the engine's own question: the address as it will be opened, and two fixed answers, no free text
+  if (ask.kind === "url") {
+    const label = (/** @type {string} */ o) => t(o === "allow" ? "chat.url.allow" : "chat.url.deny");
+    return html`<div class="ask-card" role="group" aria-label=${t("chat.url.title")}>
+      <p class="muted">${t("chat.url.title")}</p>
+      <p dir="ltr" class="ask-question ask-url"><code>${ask.question}</code></p>
+      ${sent !== undefined
+        ? html`<p class="muted">${t("chat.ask.sent")} <span>${label(sent)}</span></p>`
+        : html`<div class="ask-options">${["deny", "allow"].map((o) => html`<button key=${o} type="button" class="btn" onClick=${() => void answerAsk(ask.id, o)}>${label(o)}</button>`)}</div>`}
+    </div>`;
+  }
   return html`<div class="ask-card" role="group" aria-label=${t("chat.ask.title")}>
     <p class="muted">${t("chat.ask.title")}</p>
     <p dir="auto" class="ask-question">${ask.question}</p>

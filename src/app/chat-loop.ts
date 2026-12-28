@@ -1,5 +1,6 @@
 import { toolDefinitions, type ChatTool, type Source, type ToolOutcome } from "./chat-tools.ts";
 import type { Part } from "./chats.ts";
+import type { UrlOrigins } from "./url-origin.ts";
 import type { DoneFact } from "../gateway/server.ts";
 
 /** The app chat's tool loop (G4): model → tool calls → run → feed back, round after round, each round one recorded /v1 request. */
@@ -75,7 +76,8 @@ export type LoopOpts = {
   client: string;
   chatId: string; // the chat being answered
   spaceId: string | null; // its space: search_chats and view_chat stay inside it
-  ask(question: string, options: string[]): Promise<string>; // ask_user: the question to the page, the answer back
+  ask(question: string, options: string[], kind?: "url"): Promise<string>; // ask_user (and the address card): the question to the page, the answer back
+  urls?: UrlOrigins; // set for a space chat only: a page tool asks before it opens an address the model built
   signal: AbortSignal; // the page left
   mask(text: string): string;
   round(messages: Msg[], tools: ReturnType<typeof toolDefinitions> | null, n: number, final: boolean): Promise<RoundResult>; // final: a cap is hit, no more tool calls
@@ -138,7 +140,7 @@ export async function runRounds(o: LoopOpts): Promise<LoopResult> {
         ? { ok: false, text: "Error: not run, the budget of this reply is reached; answer with what you have.", summary: "budget reached" }
         : ++calls > CALLS_MAX
         ? { ok: false, text: `Error: more than ${CALLS_MAX} tool calls in one reply; answer with what you have.`, summary: "too many tool calls" }
-        : await runOne(byName.get(call.name), name, call.arguments, ctx);
+        : await runOne(byName.get(call.name), name, call.arguments, ctx, o.urls);
       const ms = Math.round(performance.now() - t0);
       const text = fed + out.text.length > FEED_MAX ? "Error: too much tool output in this reply already; answer with what you have." : out.text;
       fed += text.length;
@@ -146,6 +148,7 @@ export async function runRounds(o: LoopOpts): Promise<LoopResult> {
       const part: ToolPart = { type: "tool", id, name, args, ok: out.ok, summary: o.mask(out.summary), ms, ...(sources?.length ? { sources } : {}) };
       parts.push(part);
       o.emit("commons.tool", { id: part.id, name: part.name, status: part.ok ? "ok" : "error", args: part.args, summary: part.summary, ms, ...(part.sources ? { sources: part.sources } : {}) });
+      o.urls?.ran(call.name, call.arguments, out.ok ? text : null);
       messages.push({ role: "tool", tool_call_id: call.id, content: DATA_PREFIX + text });
     }
     if (aborted) break;
@@ -154,7 +157,7 @@ export async function runRounds(o: LoopOpts): Promise<LoopResult> {
   return { done: combine(rounds, aborted), refusal, parts, text: texts.filter(Boolean).join("\n\n"), budget };
 }
 
-async function runOne(tool: ChatTool | undefined, name: string, raw: string, ctx: Parameters<ChatTool["run"]>[1]): Promise<ToolOutcome> {
+async function runOne(tool: ChatTool | undefined, name: string, raw: string, ctx: Parameters<ChatTool["run"]>[1], urls?: UrlOrigins): Promise<ToolOutcome> {
   const fail = (m: string): ToolOutcome => ({ ok: false, text: `Error: ${m}`, summary: m });
   if (!tool) return fail(`the tool ${name} is not available in this chat`);
   let args: unknown;
@@ -164,8 +167,16 @@ async function runOne(tool: ChatTool | undefined, name: string, raw: string, ctx
     return fail("the arguments are not valid JSON");
   }
   if (!args || typeof args !== "object" || Array.isArray(args)) return fail("the arguments must be a JSON object");
+  const input = args as Record<string, unknown>;
   try {
-    return await tool.run(args as Record<string, unknown>, ctx);
+    const gate = urls?.check(tool.name, input) ?? "ok";
+    if (gate === "secret") return fail("not run: the address holds a secret");
+    if (gate === "ask") {
+      input.url = new URL(input.url as string).href; // what the card shows is what runs
+      const answer = await ctx.ask(input.url as string, ["allow", "deny"], "url"); // rejects on no answer: not run
+      if (answer !== "allow" || ctx.signal.aborted) return fail("not run: the user did not allow this address. Do not retry it or build another like it");
+    }
+    return await tool.run(input, ctx);
   } catch (e) {
     return fail(e instanceof Error ? e.message : String(e));
   }

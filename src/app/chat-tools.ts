@@ -15,7 +15,7 @@ import { wikiLookup, wikiSearch } from "../tools/web/wikipedia.ts";
 /** The tools a user may turn on in the app chat (G4): the two web tools and the mounted `/tools` families, one list the loop and the picker share. */
 export type Source = { n: number; url: string; title: string };
 export type ToolOutcome = { ok: boolean; text: string; summary: string; sources?: Source[] };
-export type ToolCtx = { signal: AbortSignal; client: string; chatId: string; spaceId: string | null; nextSource(): number; ask(question: string, options: string[]): Promise<string> };
+export type ToolCtx = { signal: AbortSignal; client: string; chatId: string; spaceId: string | null; nextSource(): number; ask(question: string, options: string[], kind?: "url"): Promise<string> };
 export type ChatTool = {
   name: string;
   description: string;

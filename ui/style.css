@@ -193,3 +193,4 @@ section.inbox h2 .count { color: var(--c-muted); font-weight: 400; }
 .palette-list { margin-block-start: var(--sp-2); max-block-size: 50vh; overflow-y: auto; padding: var(--sp-1); list-style: none; }
 .palette-list > li { cursor: pointer; display: flex; justify-content: space-between; gap: var(--sp-3); }
 .palette-hint { color: var(--c-muted); font-size: 0.85em; }
+.ask-url { overflow-wrap: anywhere; }

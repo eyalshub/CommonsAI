@@ -159,6 +159,11 @@ export class RecordStore {
     return this.maskCount(text).text;
   }
 
+  /** A secret in `text`, whether or not masking is on: it decides what may leave, not what is stored. */
+  hasSecret(text: string): boolean {
+    return redactCount(text, this.opts.ownSecrets).count > 0;
+  }
+
   /** `mask` with the number of secrets it hid (the chat store's badge, D1). */
   maskCount(text: string): { text: string; count: number } {
     return this.opts.maskSecrets ? redactCount(text, this.opts.ownSecrets) : { text, count: 0 };

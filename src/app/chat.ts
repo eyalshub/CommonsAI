@@ -14,6 +14,7 @@ import { logOf } from "../store/events.ts";
 import { asks, ASK_TIMEOUT_MS, withPing } from "./ask.ts";
 import { ARCHITECT_ID, effectiveTools, formatSpaceManifest, listSkills, loadSpace, readSkill, SPACE_ID, SpaceGrants, spacesRoot, spaceProject, type AgentFile, type Space, type SpaceDef } from "./spaces.ts";
 import { checkDocs } from "./files.ts";
+import { UrlOrigins } from "./url-origin.ts";
 import { chatSystem, runRounds, ToolFrameFilter, type Refusal, type RoundResult } from "./chat-loop.ts";
 import type { DashboardDeps } from "../dashboard/http.ts";
 
@@ -211,7 +212,17 @@ export async function chatRoute(deps: DashboardDeps, req: IncomingMessage, res: 
   checkDocs(deps, chats, b.chat_id, b.parts);
   const branch = parent ? chats.branch(parent.id) : [];
   const docIds = [...branch.flatMap((m) => m.parts), ...(b.parts ?? [])].flatMap((p) => (p.type === "doc" ? [p.file_id] : []));
-  const messages = threadMessages(branch, b.parts, chats.filesOf(b.chat_id, docIds));
+  const files = chats.filesOf(b.chat_id, docIds);
+  const messages = threadMessages(branch, b.parts, files);
+  let urls: UrlOrigins | undefined;
+  if (space) {
+    urls = new UrlOrigins((t) => deps.store.hasSecret(t));
+    urls.earlier(branch.flatMap((m) => m.parts));
+    for (const p of [...branch.flatMap((m) => (m.role === "user" ? m.parts : [])), ...(b.parts ?? [])]) {
+      if (p.type === "text") urls.user(p.text);
+      else if (p.type === "doc") urls.user(files.get(p.file_id)?.text ?? "");
+    }
+  }
   // an @read message goes to the agent (the router's own test), which has its own tools and a run record (§10a)
   const readAgent = deps.config.routing.read_agent;
   const agentRun = !space && b.model === AUTO_ALIAS && !!readAgent && deps.catalog.has(readAgent) && readAgentAsked({ messages });
@@ -327,11 +338,12 @@ export async function chatRoute(deps: DashboardDeps, req: IncomingMessage, res: 
       client: matched.name,
       chatId: b.chat_id,
       spaceId,
-      ask: async (question, options) => {
+      ...(urls ? { urls } : {}),
+      ask: async (question, options, kind) => {
         const q = deps.store.mask(question);
         const opts = options.map((x) => deps.store.mask(x));
         const { id, answer } = asks.open(b.chat_id, q, opts, left.signal, ASK_TIMEOUT_MS);
-        write(sseFrame("commons.ask", { id, question: q, options: opts }));
+        write(sseFrame("commons.ask", { id, question: q, options: opts, ...(kind ? { kind } : {}) }));
         return withPing(answer, () => void (live() && res.write(": ping\n\n"))); // an SSE comment: no event reaches the page's reader
       },
       signal: left.signal,

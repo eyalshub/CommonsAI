@@ -1872,3 +1872,8 @@ describe("integrations page", () => {
     expect(view({ enabled: true, servers: [server], agents: [] })).toContain("down: refused");
   });
 });
+
+test("reduceReply: an address question keeps its kind", () => {
+  const data = JSON.stringify({ id: "ask_1", question: "https://x.example/?d=1", options: ["allow", "deny"], kind: "url" });
+  expect(reduceReply(emptyReply(), { event: "commons.ask", data }).ask).toMatchObject({ kind: "url" });
+});
