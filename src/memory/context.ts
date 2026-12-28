@@ -3,7 +3,7 @@ import type { Format } from "../models/catalog.ts";
 import { embed, type OwnCallDeps } from "../models/llm.ts";
 import { escapeXml } from "./prompts.ts";
 import { searchMemories, type EmbedOf, type MemoryHit } from "./search.ts";
-import type { MemoryStore } from "./store.ts";
+import { MemoryStore, type MemoryRow } from "./store.ts";
 import type { TypedError } from "../store/record.ts";
 import { weekdayOf } from "../core/time.ts";
 import { personText, turnKey, type Delta } from "../store/turns.ts";
@@ -19,9 +19,13 @@ export type ContextCandidate = { memoryId: string; rank: number; score: number; 
 export type ContextResult = {
   body: Record<string, unknown>; header: string; status: ContextStatus; items: string[]; contextMs: number; embedMs: number | null;
   candidates: ContextCandidate[]; lostRace: boolean;
+  /** A stored block was read or written for this body, whatever it renders to now. */
+  hasBlocks?: boolean;
+  /** One of them reads differently from its stored row. */
+  blocksChanged?: boolean;
 };
-type Decided = Omit<ContextResult, "contextMs" | "embedMs" | "candidates" | "lostRace">;
-type Evidence = Pick<ContextResult, "candidates" | "lostRace">;
+type Decided = Omit<ContextResult, "contextMs" | "embedMs" | "candidates" | "lostRace" | "hasBlocks" | "blocksChanged">;
+type Evidence = Pick<ContextResult, "candidates" | "lostRace"> & { hasBlocks: boolean; blocksChanged: boolean };
 
 type Message = { role?: string; content?: unknown };
 
@@ -39,15 +43,39 @@ const QUERY_CHARS = 1000;
 
 const DATE_NOTE = `${NOTE} The date above is today's date; trust it over your training data.`;
 
+function itemLine(m: MemoryRow, today: string): string {
+  const future = m.state === "scheduled" && m.valid_from > today;
+  const tags = [m.kind, ...(future ? [] : [`since ${m.valid_from}`]), ...(m.recorded_by ? [`shared by ${escapeXml(m.recorded_by)}`] : [])];
+  return `- [${tags.join(", ")}] ${escapeXml(`${m.title}: ${m.content}`.slice(0, ITEM_CHARS))}${future ? ` (from ${m.valid_from})` : ""}`;
+}
+
 /** The spec §9.4 block; each item cut to 300 characters, then XML-escaped. With a `header` (chat mode, M7 §6) the tag carries today, weekday and timezone; without one, the M6 bytes. */
-export function renderBlock(items: MemoryHit[], today: string, header?: DateHeader): string {
+export function renderBlock(items: (MemoryRow | MemoryHit)[], today: string, header?: DateHeader): string {
   const open = header ? `<commons_memory today="${header.today}" weekday="${header.weekday}" timezone="${escapeXml(header.timezone)}" note="${DATE_NOTE}">` : `<commons_memory note="${NOTE}">`;
-  const lines = items.map((m) => {
-    const future = m.state === "scheduled" && m.valid_from > today;
-    const tags = [m.kind, ...(future ? [] : [`since ${m.valid_from}`]), ...(m.recorded_by ? [`shared by ${escapeXml(m.recorded_by)}`] : [])];
-    return `- [${tags.join(", ")}] ${escapeXml(`${m.title}: ${m.content}`.slice(0, ITEM_CHARS))}${future ? ` (from ${m.valid_from})` : ""}`;
-  });
-  return [open, ...lines, "</commons_memory>"].join("\n");
+  return [open, ...items.map((m) => itemLine(m, today)), "</commons_memory>"].join("\n");
+}
+
+export type StoredBlock = { block: string; item_ids: string; created_at: string };
+
+/** A stored block as it reads now: its own opening tag, then the current line of each of its ids that `visible` still has. The stored row is never written. */
+export function currentBlock(row: StoredBlock, visible: ReadonlyMap<string, MemoryRow>): StoredBlock {
+  if (!row.block) return row;
+  const ids = JSON.parse(row.item_ids) as string[];
+  const kept = ids.flatMap((id) => visible.get(id) ?? []);
+  const open = row.block.split("\n", 1)[0]!;
+  const dated = /^<commons_memory today="([^"]+)"/.exec(open)?.[1];
+  const render = (day: string) => (kept.length || dated ? [open, ...kept.map((m) => itemLine(m, day)), "</commons_memory>"].join("\n") : "");
+  // the date header carries the day; without one, try every future/present split the rows' own dates allow (no clock, so no guessing)
+  const days = dated ? [dated] : ["", ...kept.map((m) => m.valid_from)];
+  if (kept.length === ids.length && days.some((d) => render(d) === row.block)) return row;
+  const day = dated ?? new Date(Date.parse(row.created_at) || 0).toISOString().slice(0, 10); // an unreadable date must not fail the request
+  return { block: render(day), item_ids: JSON.stringify(kept.map((m) => m.id)), created_at: row.created_at };
+}
+
+/** `currentBlock` for one conversation's project; the rows are read once, when the first block needs them. */
+export function blockReader(store: MemoryStore, project: string | null): (row: StoredBlock) => StoredBlock {
+  let visible: Map<string, MemoryRow> | undefined;
+  return (row) => currentBlock(row, (visible ??= new Map(store.visible(project).map((m) => [m.id, m]))));
 }
 
 /** The UTF-8 bytes of a block's item lines (M7 §7): the lines between the tags; the opening tag with its date header and the closing tag count 0. */
@@ -116,11 +144,11 @@ export async function applyContext(deps: ContextDeps, args: Args): Promise<Conte
     embedMs = Math.round(performance.now() - start);
     return v;
   });
-  const evidence: Evidence = { candidates: [], lostRace: false };
+  const evidence: Evidence = { candidates: [], lostRace: false, hasBlocks: false, blocksChanged: false };
   const r = await decide({ ...deps, embedOf: timed }, args, evidence);
   // non-enumerable: timings and evidence are measurements, not part of what context decided, and M2's tests compare the decision whole
   return Object.defineProperties(r, {
-    contextMs: { value: Math.round(performance.now() - t0) }, embedMs: { value: embedMs }, candidates: { value: evidence.candidates }, lostRace: { value: evidence.lostRace },
+    contextMs: { value: Math.round(performance.now() - t0) }, embedMs: { value: embedMs }, candidates: { value: evidence.candidates }, lostRace: { value: evidence.lostRace }, hasBlocks: { value: evidence.hasBlocks }, blocksChanged: { value: evidence.blocksChanged },
   }) as ContextResult;
 }
 
@@ -129,8 +157,15 @@ async function decide(deps: ContextDeps, args: Args, evidence: Evidence): Promis
   const { format, conversationId, delta } = args;
   let body = args.body;
   try {
-    const stored = (key: string) =>
-      db.prepare("select block, item_ids from context_blocks where conversation_id = ? and turn_key = ?").get(conversationId, key) as { block: string; item_ids: string } | undefined;
+    const read = blockReader(deps.store, args.project);
+    const stored = (key: string) => {
+      const row = db.prepare("select block, item_ids, created_at from context_blocks where conversation_id = ? and turn_key = ?").get(conversationId, key) as StoredBlock | undefined;
+      if (!row) return row;
+      const now = read(row);
+      if (row.block) evidence.hasBlocks = true;
+      if (now !== row) evidence.blocksChanged = true;
+      return now;
+    };
     // 1. history, always: the prefix the provider cached must come back byte for byte
     const messages = (Array.isArray(body.messages) ? body.messages : []) as Message[];
     const present: { block: string; item_ids: string }[] = []; // the blocks this request carries, for the no-repeat and budget rules below

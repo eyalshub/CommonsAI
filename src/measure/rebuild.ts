@@ -1,6 +1,7 @@
 import type { DatabaseSync } from "node:sqlite";
 import { CatalogError, type Catalog, type Format } from "../models/catalog.ts";
-import { withStoredBlocks } from "../memory/context.ts";
+import { blockReader, withStoredBlocks, type StoredBlock } from "../memory/context.ts";
+import { MemoryStore } from "../memory/store.ts";
 import { prepareBody } from "../gateway/forward.ts";
 import { latestUserMessage } from "../store/turns.ts";
 
@@ -29,10 +30,12 @@ export function rebuildClientBody(db: DatabaseSync, requestId: string): ClientBo
   if (context) {
     // applyContext ran (memory on, not a side call): the person's newest message's key, as deltaOf and applyContext find it
     const ownKey = own ? (latestUserMessage(Array.isArray(body.messages) ? body.messages : [], format)?.key ?? null) : null;
+    const project = (db.prepare("select project from conversations where id = ?").get(row.conversation_id) as { project: string | null } | undefined)?.project ?? null;
+    const read = blockReader(new MemoryStore(db, (t) => t), project);
     const blocks = new Map(
-      (db.prepare("select turn_key, block, item_ids, created_at from context_blocks where conversation_id = ?").all(row.conversation_id) as { turn_key: string; block: string; item_ids: string; created_at: string }[])
+      (db.prepare("select turn_key, block, item_ids, created_at from context_blocks where conversation_id = ?").all(row.conversation_id) as (StoredBlock & { turn_key: string })[])
         .filter((b) => b.created_at <= row.at || b.turn_key === ownKey)
-        .map((b) => [b.turn_key, b]),
+        .map((b) => [b.turn_key, read(b)]),
     );
     body = withStoredBlocks(body, format, (key) => {
       const b = blocks.get(key);

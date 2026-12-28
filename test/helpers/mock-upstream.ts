@@ -31,7 +31,7 @@ export type MockOptions = {
   onRequest?: ServerDeps["onRequest"];
   frames?: (frames: string[]) => string[]; // rewrites a streamed answer's frames (M6: a frame Commons cannot parse)
   statusByModel?: Record<string, { status: number; headers?: Record<string, string> }>; // M7: this model answers that status instead of the line's; read per call
-  reply?: (body: Obj) => { content?: unknown[]; delayMs?: number } | undefined; // M11: answers chosen by the request body (the classifier), after an optional delay
+  reply?: (body: Obj) => { content?: unknown[]; delayMs?: number; extra?: Obj } | undefined; // M11: answers chosen by the request body (the classifier), after an optional delay
 };
 
 const JSON_HDR = { "content-type": "application/json" };
@@ -124,7 +124,7 @@ export async function startMockUpstream(fixture: FixtureLine[], opts: MockOption
           JSON.stringify(
             openai
               ? { id: "chatcmpl_mock", object: "chat.completion", created: 1760000000, model: body.model, choices: [{ index: 0, message, finish_reason: stopReason }], usage }
-              : { id: "msg_mock", type: "message", role: "assistant", model: body.model, content, stop_reason: stopReason, stop_sequence: null, usage },
+              : { id: "msg_mock", type: "message", role: "assistant", model: body.model, content, stop_reason: stopReason, stop_sequence: null, usage, ...own?.extra },
           ),
         );
         return res.end();

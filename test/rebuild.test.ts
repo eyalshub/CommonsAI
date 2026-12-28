@@ -124,3 +124,16 @@ test("rebuilds the forwarded body of a Skills-shape request", async () => {
   expect(out.ok).toBe(true);
   expect(JSON.stringify((out as { body: Obj }).body)).toBe(JSON.stringify(sent.body));
 });
+
+test("rebuild re-renders stored blocks from current rows", async () => {
+  const { c, rows } = await replay(fixture, { memory: { enabled: true, seed: SEED } });
+  const id = (c.db.prepare("select id from memories where title = 'Deploy target'").get() as Obj).id as string;
+  const last = rows.at(-1)!.id;
+  const before = rebuildClientBody(c.db, last) as Extract<ReturnType<typeof rebuildClientBody>, { ok: true }>;
+  expect(before.memoryIds).toContain(id);
+  c.memories.remove(id, "cli", "cli");
+  const after = rebuildClientBody(c.db, last) as typeof before;
+  expect(JSON.stringify(after.body)).not.toContain("rsync deploys ./build/");
+  expect(JSON.stringify(after.body)).toContain("set -euo pipefail");
+  expect(after.memoryIds).toEqual(before.memoryIds.filter((m) => m !== id));
+});

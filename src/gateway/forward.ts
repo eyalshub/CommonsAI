@@ -27,6 +27,7 @@ export type UpstreamRequest = {
   headersTimeoutMs?: number; // default HEADERS_TIMEOUT_MS; tests set it short
   nonStreamTimeoutMs?: number; // Wave 3: default NON_STREAM_TIMEOUT_MS; the whole non-stream answer, headers and body
   outbound?: Outbound;
+  memoryBlocks?: boolean; // the body carries stored memory blocks, which may render differently than when a thinking block was produced
 };
 
 /** A stream request with no response headers by then is aborted as upstream.unreachable (a fallback-class failure). */
@@ -69,6 +70,36 @@ const translating = (req: UpstreamRequest): boolean => req.format === "anthropic
 /** What prepareBody hid: occurrences, marker → value for the way back, and the distinct secrets by kind. */
 type Sent = { masked: number; markers?: ReadonlyMap<string, string>; found?: ReadonlyMap<string, SecretKind> };
 
+/** Claude models that check a thinking block against everything before it (preserved thinking). */
+const PRESERVED = /^claude-(fable-5-[12]|mythos-5-[12]|opus-5-[56]|sonnet-5-[56]|haiku-5-5)(?!\d)/;
+const BINDING_BETA = "thinking-binding-controls-2026-08-01";
+const isThinking = (b: unknown) => ["thinking", "redacted_thinking"].includes((b as Obj | null)?.type);
+const messagesOf = (body: Obj): Obj[] => (Array.isArray(body.messages) ? body.messages : []);
+
+/** Whether this attempt asks the API to drop, not refuse, thinking blocks whose prefix a re-rendered memory block changed. */
+function bindsThinking(req: UpstreamRequest): boolean {
+  const type = (req.body.thinking as Obj | undefined)?.type;
+  return !!req.memoryBlocks && req.resolved.provider.kind === "anthropic" && PRESERVED.test(req.resolved.model) && (type === undefined || type === "adaptive") &&
+    messagesOf(req.body).some((m) => Array.isArray(m.content) && m.content.some(isThinking));
+}
+
+/** For a replay (compare, eval): no thinking block, and no assistant message left empty. */
+export function withoutThinking(body: Record<string, unknown>): Record<string, unknown> {
+  if (!Array.isArray(body.messages)) return body;
+  const messages = messagesOf(body).flatMap((m) => {
+    if (!Array.isArray(m.content)) return [m];
+    const content = m.content.filter((b: unknown) => !isThinking(b));
+    return content.length ? [{ ...m, content }] : [];
+  });
+  return { ...body, messages };
+}
+
+/** What the API says it dropped, or let through although its prefix changed (`input_transformations`, sent with the binding beta). */
+export function thinkingDrops(responseBody: unknown): { type: string; path: string; reason: string }[] {
+  const list = (responseBody as Obj | null)?.input_transformations;
+  return Array.isArray(list) ? list : [];
+}
+
 /** The body as sent upstream: translated when the formats differ (what was dropped goes to `dropped`), then the plan's allowed edits only; the input is not touched. */
 export function prepareBody(req: UpstreamRequest, dropped?: string[], sent?: Sent): Record<string, unknown> {
   const out: Record<string, unknown> = { ...(translating(req) ? toOpenAIRequest(req.body, dropped) : req.body), model: req.resolved.model };
@@ -84,6 +115,10 @@ export function prepareBody(req: UpstreamRequest, dropped?: string[], sent?: Sen
     if (Array.isArray(out.tools) && out.tools.length && out.reasoning_effort === undefined) out.reasoning_effort = "none";
     // it also rejects any temperature but the default 1 (7 commons-auto 400s, 2026-12-16): drop it and say so.
     if (out.temperature !== undefined && out.temperature !== 1) { delete out.temperature; dropped?.push("temperature"); }
+  }
+  if (bindsThinking(req)) {
+    const thinking = (out.thinking ?? { type: "adaptive" }) as Obj;
+    out.thinking = { ...thinking, block_binding: { prefix_mismatch_behavior: "drop_block", ...thinking.block_binding } }; // the client's own choice wins
   }
   if (!req.outbound?.maskSecrets) return out;
   const h = hideSecrets(out, req.outbound.ownSecrets); // tool results too: `attempt` puts the values back in the answer; the body shape is the one just built
@@ -128,7 +163,9 @@ function upstreamHeaders(req: UpstreamRequest): Record<string, string> {
   const h: Record<string, string> = { "content-type": req.headers["content-type"] ?? "application/json", accept: req.headers.accept ?? "*/*" };
   if (kind === "anthropic") {
     h["anthropic-version"] = req.headers["anthropic-version"] ?? "2023-06-01";
-    if (req.headers["anthropic-beta"]) h["anthropic-beta"] = req.headers["anthropic-beta"];
+    const beta = req.headers["anthropic-beta"];
+    const betas = bindsThinking(req) && !beta?.includes(BINDING_BETA) ? [beta, BINDING_BETA].filter(Boolean).join(",") : beta;
+    if (betas) h["anthropic-beta"] = betas;
     if (key) h["x-api-key"] = key;
   } else if (key) h.authorization = `Bearer ${key}`;
   return h;

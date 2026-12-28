@@ -1,7 +1,7 @@
 import { test, expect, beforeAll, afterAll } from "vitest";
 import { createServer, type IncomingMessage, type Server } from "node:http";
 import type { Resolved } from "../src/models/catalog.ts";
-import { forward, prepareBody, type Captured, type UpstreamRequest } from "../src/gateway/forward.ts";
+import { forward, prepareBody, withoutThinking, type Captured, type UpstreamRequest } from "../src/gateway/forward.ts";
 import { toAnthropicError, toAnthropicMessage } from "../src/translate/anthropic.ts";
 import { toOpenAIRequest } from "../src/translate/openai.ts";
 
@@ -1000,4 +1000,40 @@ test("reveal: with no secret in the request the stream passes byte for byte", as
   const s = sink();
   await forward(req({ body: { model: "x", stream: true, messages: [{ role: "user", content: "hi" }] }, outbound: OUT }), s);
   expect(s.text()).toBe([": ping\n\n", ...anthropicScript].join(""));
+});
+
+const past = { role: "assistant", content: [{ type: "thinking", thinking: "", signature: "S" }, { type: "tool_use", id: "t", name: "n", input: {} }] };
+const chat = { messages: [{ role: "user", content: "q" }, past] };
+const sentTo = (model: string, body: Record<string, unknown>, memoryBlocks: boolean, kind = "anthropic") =>
+  prepareBody({ resolved: { model, provider: { kind } }, format: "anthropic", body, memoryBlocks, headers: {} } as any) as any;
+
+test("memory blocks + thinking history: a preserved-thinking model is told to drop mismatched blocks; the client's own choice wins", () => {
+  expect(sentTo("claude-sonnet-5-6", chat, true).thinking).toEqual({ type: "adaptive", block_binding: { prefix_mismatch_behavior: "drop_block" } });
+  const own = { ...chat, thinking: { type: "adaptive", block_binding: { prefix_mismatch_behavior: "error" } } };
+  expect(sentTo("claude-sonnet-5-6", own, true).thinking.block_binding.prefix_mismatch_behavior).toBe("error");
+});
+
+test("no drop_block without a stored block, without thinking in the history, on an older model, with thinking disabled, or translated", () => {
+  expect(sentTo("claude-sonnet-5-6", chat, false).thinking).toBeUndefined();
+  expect(sentTo("claude-sonnet-5-6", { messages: [chat.messages[0]] }, true).thinking).toBeUndefined();
+  expect(sentTo("claude-sonnet-4-6", chat, true).thinking).toBeUndefined();
+  expect(sentTo("claude-sonnet-5-6", { ...chat, thinking: { type: "disabled" } }, true).thinking).toEqual({ type: "disabled" });
+  expect(JSON.stringify(sentTo("claude-sonnet-5-6", chat, true, "openai"))).not.toContain("block_binding");
+});
+
+test("withoutThinking: every thinking block goes, an emptied assistant message goes, the input is not mutated", () => {
+  const body = { messages: [...chat.messages, { role: "assistant", content: [{ type: "redacted_thinking", data: "D" }] }] };
+  const before = JSON.stringify(body);
+  expect((withoutThinking(body) as any).messages).toEqual([chat.messages[0], { role: "assistant", content: [past.content[1]] }]);
+  expect(JSON.stringify(body)).toBe(before);
+});
+
+test("drop_block adds its beta beside the client's own, once", async () => {
+  script = { body: JSON.stringify({ type: "message", role: "assistant", content: [], usage: { input_tokens: 1, output_tokens: 1 } }) };
+  const send = async (beta: string) => {
+    await forward(req({ body: { model: "x", ...chat }, resolved: { ...resolved("anthropic"), model: "claude-sonnet-5-6" }, memoryBlocks: true, headers: { "anthropic-beta": beta } }), sink());
+    return received!.headers["anthropic-beta"];
+  };
+  expect(await send("context-1m-2025-08-07")).toBe("context-1m-2025-08-07,thinking-binding-controls-2026-08-01");
+  expect(await send("thinking-binding-controls-2026-08-01")).toBe("thinking-binding-controls-2026-08-01");
 });

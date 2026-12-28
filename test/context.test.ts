@@ -523,3 +523,123 @@ test("an embedder answering in 700 ms is used", async () => {
     vi.useRealTimers();
   }
 });
+
+const ASK = "when is the deploy window?";
+type Deps = ReturnType<typeof setup>["deps"];
+/** One request of the turn `ASK`: the first stores the block, a later one is a tool round that re-reads it. */
+const ask = (deps: Deps, over: Obj = {}) => call(deps, { tools: TOOLS, messages: [user(ASK)] }, userText(ASK), over);
+const sentBlock = (r: { body: Obj }) => r.body.messages[0].content[1]?.text as string | undefined;
+const two = (store: MemoryStore) => [store.insert(mem("Deploy window", "Monday before noon"), null), store.insert(mem("Deploy owner", "the deploy window belongs to Dana"), null)] as const;
+
+test("stored block, unchanged rows: the same bytes and ids, also after the date moves on (scheduled line included)", async () => {
+  let today = TODAY;
+  const { store, deps } = setup(null, { today: () => today });
+  const [a] = two(store);
+  store.schedule(a.id, mem("Deploy window", "the deploy window moves to Friday", "p1", { valid_from: "2026-11-30" }), null, "conflict");
+  const first = await ask(deps);
+  expect(first.items).toHaveLength(3);
+  // the line says what the request path rendered on `today`, whatever the wall clock is
+  expect(sentBlock(first)).toContain("the deploy window moves to Friday (from 2026-11-30)");
+  today = "2026-12-01";
+  const again = await ask(deps);
+  expect(JSON.stringify(again.body)).toBe(JSON.stringify(first.body));
+  expect(again.items).toEqual(first.items);
+});
+
+test("stored block, delete with a valid neighbour: only the deleted line goes; undelete brings the first bytes back; the row is never written", async () => {
+  const { db, store, deps } = setup();
+  const [a, b] = two(store);
+  const first = await ask(deps);
+  const row = blocksOf(db);
+  store.remove(a.id, "test");
+  const second = await ask(deps);
+  expect(sentBlock(second)).toBe(renderBlock([{ ...store.get(b.id)!, score: 1, cosine: null }], TODAY));
+  expect(second.items).toEqual([b.id]);
+  expect(blocksOf(db)).toEqual(row);
+  store.undelete(a.id);
+  expect((await ask(deps)).body).toEqual(first.body);
+});
+
+test.each([
+  ["correct", (s: MemoryStore, id: string) => void s.correct(id, { content: "Friday only" }, null, TODAY)],
+  ["supersede", (s: MemoryStore, id: string) => void s.supersede(id, mem("Deploy window", "Friday only"), null, "conflict")],
+  ["merge", (s: MemoryStore, id: string) => void s.merge(id, { content: "Friday only", confidenceDelta: 5, material: true }, "same")],
+])("stored block, %s: the new value replaces the old in place, the neighbour stays", async (_, change) => {
+  const { store, deps } = setup();
+  const [a, b] = two(store);
+  await ask(deps);
+  change(store, a.id);
+  const second = await ask(deps);
+  expect(sentBlock(second)).toContain("Friday only");
+  expect(sentBlock(second)).not.toContain("Monday before noon");
+  expect(sentBlock(second)).toContain("belongs to Dana");
+  expect([...second.items].sort()).toEqual([a.id, b.id].sort());
+});
+
+test("stored block, restore: the restored value is the one sent", async () => {
+  const { store, deps } = setup();
+  const [a] = two(store);
+  const { superseded } = store.supersede(a.id, mem("Deploy window", "Friday only"), null, "conflict");
+  await ask(deps);
+  store.restore(superseded.id);
+  const block = sentBlock(await ask(deps))!;
+  expect(block).toContain("Monday before noon");
+  expect(block).not.toContain("Friday only");
+});
+
+test.each([
+  ["withdraw", (s: MemoryStore, id: string) => void s.withdraw(id, "other")],
+  ["move", (s: MemoryStore, id: string) => void s.move(id, "p2")],
+])("stored block, %s: the line and its id go, the neighbour stays, a later turn keeps them out", async (_, change) => {
+  const { store, deps } = setup();
+  const [a, b] = two(store);
+  await ask(deps);
+  change(store, a.id);
+  const second = await ask(deps);
+  expect(sentBlock(second)).not.toContain("Monday before noon");
+  expect(sentBlock(second)).toContain("belongs to Dana");
+  expect(second.items).toEqual([b.id]);
+  const messages = [user(ASK), { role: "assistant", content: "x" }, user("and the deploy window again?")];
+  const later = await call(deps, { tools: TOOLS, messages }, userText("and the deploy window again?"));
+  expect(JSON.stringify(later.body)).not.toContain("Monday before noon");
+});
+
+test("stored block, multi-line content: unchanged bytes while it lives, the whole item goes when deleted", async () => {
+  const { store, deps } = setup();
+  const [, b] = two(store);
+  const long = store.insert(mem("Deploy steps", "deploy window steps:\nfirst FREEZEMAIN\nthen TAGRELEASE"), null);
+  const first = await ask(deps);
+  expect((await ask(deps)).body).toEqual(first.body);
+  store.remove(long.id, "test");
+  const block = sentBlock(await ask(deps))!;
+  expect(block).not.toMatch(/FREEZEMAIN|TAGRELEASE/);
+  expect(block).toContain("belongs to Dana");
+  expect(block).toContain(b.title);
+});
+
+test("stored block, chat mode: the stored date header stays byte for byte on a later day; with every item gone, header and closing tag remain", async () => {
+  let today = TODAY;
+  const { store, deps } = setup(null, { today: () => today, timezone: "Asia/Jerusalem" });
+  const [a, b] = two(store);
+  const first = await ask(deps, { chat: true });
+  const header = sentBlock(first)!.split("\n")[0]!;
+  today = "2026-11-30";
+  expect((await ask(deps, { chat: true })).body).toEqual(first.body);
+  store.remove(a.id, "test");
+  expect(sentBlock(await ask(deps, { chat: true }))!.split("\n")[0]).toBe(header);
+  store.remove(b.id, "test");
+  const empty = await ask(deps, { chat: true });
+  expect(sentBlock(empty)).toBe(`${header}\n</commons_memory>`);
+  expect(empty.items).toEqual([]);
+});
+
+test("stored block, no date header and every item gone: nothing is inserted", async () => {
+  const { store, deps } = setup();
+  const [a, b] = two(store);
+  await ask(deps);
+  store.remove(a.id, "test");
+  store.remove(b.id, "test");
+  const r = await ask(deps);
+  expect(r.body.messages).toEqual([user(ASK)]);
+  expect(r.items).toEqual([]);
+});

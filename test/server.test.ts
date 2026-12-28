@@ -2472,3 +2472,36 @@ test("space urls: General is unchanged", async () => {
   expect(asked).toEqual([]);
   expect(fetched).toEqual([BUILT]);
 });
+
+const DROPS = [{ type: "thinking_dropped", path: "messages.1.content.0", reason: "prefix_binding_mismatch" }];
+const thinkingEvents = () => c.events().filter((e) => e.code === "thinking.dropped").map((e) => JSON.parse(e.json as string) as Obj);
+const rowDeltas = () => (c.db.prepare("select delta_json from requests where origin = 'client' order by rowid").all() as Obj[]).map((r) => JSON.parse(r.delta_json as string) as Obj);
+const ASKED = [{ role: "user", content: [{ type: "text", text: "when is the deploy window?" }] }];
+const DEPLOY = { memory: { enabled: true, seed: [{ kind: "preference" as const, title: "Deploy window", content: "Mon-Wed before 14:00 UTC", project: null }] } };
+
+test("a dropped thinking block is logged: an event and delta.thinkingDropped, stream and non-stream", async () => {
+  await c.close();
+  const inStart = (frames: string[]) => [frames[0]!.replace('"content":[]', `"content":[],"input_transformations":${JSON.stringify(DROPS)}`), ...frames.slice(1)];
+  c = await startCommons(script, { ...DEPLOY, reply: () => ({ extra: { input_transformations: DROPS } }), frames: inStart });
+  await (await post("/v1/messages", JSON.stringify(body({ messages: ASKED })))).text();
+  const id = (c.db.prepare("select id from memories").get() as Obj).id as string;
+  c.memories.remove(id, "cli", "cli");
+  await (await post("/v1/messages", JSON.stringify(body({ messages: ASKED, stream: true })))).text();
+  expect(thinkingEvents()).toEqual([
+    { model: "claude-sonnet-4-5", memory_changed: false, entries: DROPS },
+    { model: "claude-sonnet-4-5", memory_changed: true, entries: DROPS },
+  ]);
+  expect(rowDeltas().map((d) => d.thinkingDropped)).toEqual([DROPS, DROPS]);
+  expect(JSON.stringify(c.events().filter((e) => e.code === "thinking.dropped"))).not.toContain("deploy window");
+});
+
+test("no thinking log when input_transformations is absent or empty", async () => {
+  await c.close();
+  let extra: Obj | undefined;
+  c = await startCommons(script, { reply: () => ({ extra }) });
+  await (await post("/v1/messages", JSON.stringify(body()))).text();
+  extra = { input_transformations: [] };
+  await (await post("/v1/messages", JSON.stringify(body()))).text();
+  expect(thinkingEvents()).toEqual([]);
+  expect(rowDeltas().map((d) => "thinkingDropped" in d)).toEqual([false, false]);
+});

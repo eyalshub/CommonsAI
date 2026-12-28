@@ -32,7 +32,7 @@ import { errorBody } from "../core/errors.ts";
 import type { EventInput } from "../store/events.ts";
 import { Cooldowns, pickFallbacks, type Attempt } from "./fallback.ts";
 import { trimOldToolResults, type ToolTrim } from "../core/tool-trim.ts";
-import { forward, MAX_HOPS, type Captured, type Sink } from "./forward.ts";
+import { forward, MAX_HOPS, thinkingDrops, type Captured, type Sink } from "./forward.ts";
 import type { SecretKind } from "../safety/redact.ts";
 import { sensePassive } from "../guardrails/passive.ts";
 import {
@@ -1009,6 +1009,7 @@ async function handle(
       format,
       body: forwardBody,
       headers,
+      memoryBlocks: ctx?.hasBlocks,
       signal: ac.signal,
       endpoint: endpoint === "count_tokens" ? "count_tokens" : "messages",
       fallback,
@@ -1024,6 +1025,7 @@ async function handle(
     app?.sink ?? res,
   );
   const served = fallback.find((r) => r.model === captured.servedModel) ?? resolved; // the attempt that answered
+  const dropped = thinkingDrops(captured.responseBody); // never silent: drop_block would hide a prefix broken by something else
   const scan = await captured.piiScan; // started when forward began; the answer took far longer, so this is already settled
   // a bound commons-auto model that answered 400/401/402/403/404 would fail every turn of this chat for 24 h: drop the binding
   const failedStatus = captured.error?.status;
@@ -1062,9 +1064,10 @@ async function handle(
       stream: captured.stream,
       requestBody: body,
       responseBody: captured.responseBody,
-      delta: ctx
-        ? { ...recorded, context: { status: ctx.status, items: ctx.items } }
-        : recorded,
+      delta: {
+        ...(ctx ? { ...recorded, context: { status: ctx.status, items: ctx.items } } : recorded),
+        ...(dropped.length ? { thinkingDropped: dropped } : {}),
+      },
       usage: captured.usage,
       costUsd: captured.costUsd,
       firstByteMs: captured.firstByteMs,
@@ -1175,6 +1178,7 @@ async function handle(
         },
       });
     }
+    if (dropped.length) deps.event?.({ kind: "route", code: "thinking.dropped", owner: "commons", message: `${dropped.length} thinking block(s) reported by the API`, ...ids, json: { model: captured.servedModel, memory_changed: ctx?.blocksChanged ?? false, entries: dropped } });
     if (captured.error) log(captured.error, ids);
     if (captured.parseFault) log(captured.parseFault, ids);
 

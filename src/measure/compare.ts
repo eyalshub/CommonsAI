@@ -1,4 +1,5 @@
 import { randomBytes } from "node:crypto";
+import { withoutThinking } from "../gateway/forward.ts";
 import { type Catalog, CatalogError, type Format } from "../models/catalog.ts";
 import { priceRequests } from "../models/cost.ts";
 import type { Outbound } from "../gateway/forward.ts";
@@ -53,7 +54,7 @@ export async function runCompare(deps: CompareDeps, req: { models: string[]; sou
     const mismatched = models.filter((m) => resolve(m, format).provider.kind === "anthropic" && format === "openai");
     if (mismatched.length) throw new CompareError(`${mismatched.join(", ")}: served by an anthropic provider; OpenAI bodies are not translated`);
     conversationId = row.conversation_id;
-    const body = source.body ?? (JSON.parse(row.request_json) as Record<string, unknown>);
+    const body = withoutThinking(source.body ?? (JSON.parse(row.request_json) as Record<string, unknown>));
     call = (own, model) => send(own, { model, format, body, purpose: "compare", timeoutMs, compareGroup: group });
   } else {
     for (const m of models) resolve(m, "anthropic"); // complete's own resolve: a CatalogError there would reject without a code

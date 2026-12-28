@@ -6,6 +6,7 @@ import { runCompare, type CompareDeps } from "./compare.ts";
 import { previewSearch, type ContextDeps } from "../memory/context.ts";
 import { priceRequests, type PricedRow } from "../models/cost.ts";
 import { rebuildClientBody } from "./rebuild.ts";
+import { withoutThinking } from "../gateway/forward.ts";
 import { estimateUsd } from "../models/spend.ts";
 import { send } from "../models/llm.ts";
 import { admission } from "../memory/admit.ts";
@@ -199,7 +200,7 @@ async function arm(deps: EvalDeps, conversationId: string, model: string, format
   const own = { catalog: deps.compare.catalog, store: deps.compare.store, conversationId, log: deps.compare.log, ...(deps.compare.purposePrefix ? { purposePrefix: deps.compare.purposePrefix } : {}), ...(deps.compare.outbound ? { outbound: deps.compare.outbound } : {}) };
   // the arm's own row, as send wrote it (none when it refuses first), so GETs can hide it until the verdict; never a concurrent own call's
   try {
-    const c = await send(own, { model, format, body, purpose: "eval", timeoutMs: deps.compare.timeoutMs ?? CALL_MS });
+    const c = await send(own, { model, format, body: withoutThinking(body), purpose: "eval", timeoutMs: deps.compare.timeoutMs ?? CALL_MS });
     const row = { endpoint: "messages", origin: "commons", purpose: "eval", served_model: c.model, cost_usd: c.costUsd, usage_input: c.usage.input, usage_output: c.usage.output, cache_read: c.usage.cache_read, cache_write: c.usage.cache_write, price_json: null } as unknown as PricedRow;
     const line = priceRequests([row], deps.compare.catalog).lines[0]!;
     const usage = { request_id: c.requestId ?? null, usage_input: c.usage.input, usage_output: c.usage.output, cache_read: c.usage.cache_read, cache_write: c.usage.cache_write, cost: line.unknown ? null : (line.reported ?? line.computed), ms: c.ms, tool_calls: c.toolCalls ?? null, error: null };
