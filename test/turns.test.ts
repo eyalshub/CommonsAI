@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { openDb } from "../src/store/db.ts";
 import { RecordStore, type RequestRecord } from "../src/store/record.ts";
-import { deltaOf, latestUserMessage, personText, textError, turnKey, TurnTracker, type Delta, type ResponseSummary } from "../src/store/turns.ts";
+import { deltaOf, latestUserMessage, personText, textError, TOOL_DATA_LABEL, turnKey, TurnTracker, type Delta, type ResponseSummary } from "../src/store/turns.ts";
 import type { Identity } from "../src/gateway/identity.ts";
 
 const tool = { name: "read", input_schema: { type: "object" } };
@@ -309,6 +309,12 @@ test("an OpenAI tool result starting with Error is flagged 1", () => {
   expect(answer(false, openaiResult("Error: 404 Not Found"), "openai").result_error).toBe(1);
   expect(textError("  error while fetching")).toBe(1);
   expect(textError("ERROR")).toBe(1);
+});
+
+test("a failed tool of the app chat is flagged behind its data label", () => {
+  expect(answer(false, openaiResult(`${TOOL_DATA_LABEL}Error: more than 12 tool calls in one reply`), "openai").result_error).toBe(1);
+  expect(textError(`${TOOL_DATA_LABEL}{"error": "timeout"}`)).toBe(1);
+  expect(textError(`${TOOL_DATA_LABEL}No results.`)).toBe(0);
 });
 
 test("an OpenAI tool result that is a JSON object with a truthy top-level error is flagged 1", () => {
