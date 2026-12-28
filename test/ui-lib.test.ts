@@ -16,7 +16,8 @@ import { table } from "../ui/lib/view.js";
 import { ICON_NAMES, icon } from "../ui/lib/icons.js";
 import { bar, line, scale, sparkline, stackedBar } from "../ui/lib/chart.js";
 import { textOf, walk } from "./helpers/vnodes.ts";
-import { newSpaceIdOf, proposalIdOf, toolCards } from "../ui/pages/chat.js";
+import { newSpaceIdOf, ProposalCard, proposalIdOf, toolCards } from "../ui/pages/chat.js";
+import { DIFF_CELLS_MAX, diffHunks, lineDiff } from "../ui/lib/chat/diff.js";
 import { DOC_EXTENSIONS, docAccept, docChip, isDocFile, refusalText } from "../ui/lib/chat/doc.js";
 import { createBody, defaultWizardModel, grantRows, modelChoices, proposalModel, skillNameOf, skillRows, skillTemplate, slugOf, spaceListModel } from "../ui/pages/spaces.js";
 import { parseSkillFile } from "../src/app/spaces.ts";
@@ -1804,6 +1805,55 @@ test("proposalIdOf reads the id from a propose_space_change summary and nothing 
   expect(proposalIdOf(`proposal ${id}: agents/lead.md`)).toBe(id);
   expect(proposalIdOf("skill cook")).toBeNull();
   expect(proposalIdOf(undefined)).toBeNull();
+});
+
+describe("proposal diff", () => {
+  const signs = (a: string, b: string) => lineDiff(a, b)!.map((r) => r.op + r.line);
+  const many = (p: string) => Array.from({ length: Math.ceil(Math.sqrt(DIFF_CELLS_MAX)) + 1 }, (_, i) => p + i).join("\n");
+
+  test("lineDiff: added, removed and changed lines; the removed one comes first", () => {
+    expect(signs("a\nb\nc", "a\nb\nx\nc")).toEqual([" a", " b", "+x", " c"]);
+    expect(signs("a\nb\nc", "a\nc")).toEqual([" a", "-b", " c"]);
+    expect(signs("a\nb\nc", "a\nB\nc")).toEqual([" a", "-b", "+B", " c"]);
+    expect(signs("a\nb\na\nc", "b\na\nd\nc")).toEqual(["-a", " b", " a", "+d", " c"]);
+  });
+
+  test("lineDiff: an empty file, line endings alone, and a middle too large to compare", () => {
+    expect(signs("", "a\nb")).toEqual(["+a", "+b"]);
+    expect(signs("a\r\nb\r\n", "a\nb\n")).toEqual([" a", " b"]);
+    expect(lineDiff(many("a"), many("b"))).toBeNull();
+    expect(lineDiff(many("a"), many("a") + "\nend")!.at(-1)).toEqual({ op: "+", line: "end" }); // only the part that differs counts
+  });
+
+  test("diffHunks keeps three lines around a change and marks what it left out", () => {
+    const old = Array.from({ length: 20 }, (_, i) => `l${i}`);
+    const now = old.map((l, i) => (i === 10 ? "new" : l));
+    const rows = diffHunks(lineDiff(old.join("\n"), now.join("\n"))!).map((r) => r.op + r.line);
+    expect(rows).toEqual(["…", " l7", " l8", " l9", "-l10", "+new", " l11", " l12", " l13", "…"]);
+    expect(diffHunks(lineDiff("a\nb", "a\nb")!)).toEqual([]);
+  });
+
+  const card = (over: object) => {
+    const c = new ProposalCard({ spaceId: "cook", pid: "p" });
+    c.state = { ...c.state, p: { path: "agents/lead.md", text: "one\nTWO", current: "one\ntwo", expect: null, check: { warnings: [] }, ...over } } as any;
+    return walk(c.render());
+  };
+
+  test("ProposalCard shows removed and added lines, with the full new text folded", () => {
+    const nodes = card({});
+    expect(nodes.filter((n) => n.type === "del").map(textOf)).toEqual(["- two\n"]);
+    expect(nodes.filter((n) => n.type === "ins").map(textOf)).toEqual(["+ TWO\n"]);
+    expect(textOf(nodes.find((n) => n.type === "details"))).toContain("one\nTWO");
+  });
+
+  test("ProposalCard: a new file and a diff too large show the text itself; no changed line is said", () => {
+    const fresh = card({ current: null });
+    expect(textOf(fresh[0])).toContain("New file");
+    expect(textOf(fresh[0])).toContain("one\nTWO");
+    expect(fresh.some((n) => n.type === "details" || n.type === "ins")).toBe(false);
+    expect(textOf(card({ current: "one\r\nTWO" })[0])).toContain("No line differs");
+    expect(textOf(card({ current: many("a"), text: many("b") })[0])).toContain("too large to compare");
+  });
 });
 
 test("newSpaceIdOf reads the id from a propose_new_space summary and nothing else", () => {

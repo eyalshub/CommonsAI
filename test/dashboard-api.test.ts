@@ -709,7 +709,9 @@ test("GET /spaces/:id/proposal/:pid returns a stored proposal to its own space o
   const c = await start();
   const check = { ok: true, errors: [], warnings: [], requestedTools: { space: [], byAgent: {} } };
   const pid = proposals.add({ spaceId: "cook", path: "space.yaml", text: "t", expect: null, check });
-  expect((await c.api(`/spaces/cook/proposal/${pid}`)).body).toEqual({ path: "space.yaml", text: "t", expect: null, check });
+  expect((await c.api(`/spaces/cook/proposal/${pid}`)).body).toEqual({ path: "space.yaml", text: "t", current: null, expect: null, check }); // no such file yet
+  createSpace(spacesRoot(c.config), { id: "cook", name: "Cooking", description: "", template: "blank" });
+  expect((await c.api(`/spaces/cook/proposal/${pid}`)).body.current).toContain("name: Cooking"); // what the card compares with
   expect((await c.api(`/spaces/other/proposal/${pid}`)).status).toBe(404);
   expect((await c.api("/spaces/cook/proposal/prop_nope")).status).toBe(404);
 });

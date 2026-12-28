@@ -17,6 +17,7 @@ import { leafFrom } from "../lib/chat/tree.js";
 import { IMAGES_MAX, readImage, safeImage } from "../lib/chat/image.js";
 import { DOC_MAX, docAccept, docChips, docChipView, isDocFile } from "../lib/chat/doc.js";
 import { chatsChanged } from "../lib/chat/history.js";
+import { diffHunks, lineDiff } from "../lib/chat/diff.js";
 import { appWarning, displayPath, footerModel, httpHref, langOf, newChatId, replyText, runView, searchWarning, servedModel, stopKey, toolsFor, toolSummary } from "../lib/chat/view.js";
 
 /** @typedef {import("../lib/chat/view.js").Msg} Msg */
@@ -375,14 +376,27 @@ const secretBadge = (n) => html`<p><span class="badge">${t("chat.secretHidden", 
 /** The images of a message as thumbnails; only data:image sources are drawn. @param {string[] | undefined} urls */
 const thumbs = (urls) => (urls?.some(safeImage) ? html`<div class="msg-images">${urls.filter(safeImage).map((u, i) => html`<img key=${i} class="msg-img" src=${u} alt=${t("chat.imageAlt", { n: i + 1 })} />`)}</div>` : null);
 
-/** @typedef {{ path: string, text: string, expect: { mtime: number, hash: string } | null, check: { warnings: string[] } }} Proposal */
+/** @typedef {{ path: string, text: string, current: string | null, expect: { mtime: number, hash: string } | null, check: { warnings: string[] } }} Proposal */
 
 /** The proposal id in a propose_space_change summary ("proposal prop_<uuid>: <path>"), or null. @param {string | undefined} summary */
 export function proposalIdOf(summary) {
   return /^proposal (prop_[0-9a-f-]{36}): /.exec(summary ?? "")?.[1] ?? null;
 }
 
-/** A change the lead proposed to its space: the checked text, and "Approve & write" (POST spaces/:id/file with the stamp the check read, so a file changed since is refused). All text children. @extends {Component<{ spaceId: string, pid: string }, { p: Proposal | null, error: string, busy: boolean, done: boolean, stale: boolean }>} */
+/** What a proposal changes: the differing lines and the full text folded; the text alone for a new file or a diff too large. @param {Proposal} p */
+function proposalDiff(p) {
+  const text = html`<pre dir="ltr"><code>${p.text}</code></pre>`;
+  if (p.current === null) return html`<p class="muted">${t("chat.proposal.newFile")}</p>${text}`;
+  const diff = lineDiff(p.current, p.text);
+  if (!diff) return html`<p class="muted">${t("chat.proposal.tooLarge")}</p>${text}`;
+  const rows = diffHunks(diff);
+  return html`${rows.length
+      ? html`<pre class="diff" dir="ltr">${rows.map((r) => (r.op === "-" ? html`<del>${`- ${r.line}\n`}</del>` : r.op === "+" ? html`<ins>${`+ ${r.line}\n`}</ins>` : `${r.op} ${r.line}\n`))}</pre>`
+      : html`<p class="muted">${t("chat.proposal.same")}</p>`}
+    <details><summary>${t("chat.proposal.full")}</summary>${text}</details>`;
+}
+
+/** A change the lead proposed to its space: its diff against the file now, and "Approve & write" (POST spaces/:id/file with the stamp the check read, so a file changed since is refused). All text children. @extends {Component<{ spaceId: string, pid: string }, { p: Proposal | null, error: string, busy: boolean, done: boolean, stale: boolean }>} */
 export class ProposalCard extends Component {
   /** @param {{ spaceId: string, pid: string }} props */
   constructor(props) {
@@ -417,7 +431,7 @@ export class ProposalCard extends Component {
     return html`<div class="proposal-card" role="group" aria-label=${t("chat.proposal.title")}>
       <p class="muted">${t("chat.proposal.title")}${p ? html`: <code dir="ltr">${p.path}</code>` : null}</p>
       ${p?.check.warnings.map((w) => html`<p class="muted" dir="auto">${w}</p>`)}
-      ${p ? html`<pre dir="ltr"><code>${p.text}</code></pre>` : null}
+      ${p ? proposalDiff(p) : null}
       ${error ? html`<p class="error" role="alert" dir="auto">${error}</p>` : null}
       ${stale ? html`<p class="error" role="alert">${t("spaces.changed")} ${t("chat.proposal.restale")}</p>` : null}
       ${done ? html`<p class="muted">${t("chat.proposal.written")}</p>` : p && !stale ? html`<button type="button" class="btn" disabled=${busy} onClick=${this.approve}>${t("chat.proposal.approve")}</button>` : null}

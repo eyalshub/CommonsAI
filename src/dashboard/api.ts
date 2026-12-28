@@ -270,7 +270,13 @@ export function readRoutes(deps: DashboardDeps): Route[] {
     get("/spaces/:id/proposal/:pid", ({ id, pid }) => {
       const p = proposals.get(pid!);
       if (!p || p.spaceId !== id) throw new ApiError(404, `proposal ${pid}`);
-      return { path: p.path, text: p.text, expect: p.expect, check: p.check };
+      let current: string | null = null; // the file now, for the card's diff; null when there is none
+      try {
+        current = readSpaceFile(spacesRoot(deps.config), id!, p.path).text;
+      } catch (e) {
+        if (!(e instanceof SpaceError && e.status === 404)) throw e;
+      }
+      return { path: p.path, text: p.text, current, expect: p.expect, check: p.check };
     }),
     get("/chat/tools", (_, query) => {
       const p = parse(z.object({ space: z.string().max(40).optional() }), query);

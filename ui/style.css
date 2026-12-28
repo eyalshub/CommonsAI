@@ -194,3 +194,9 @@ section.inbox h2 .count { color: var(--c-muted); font-weight: 400; }
 .palette-list > li { cursor: pointer; display: flex; justify-content: space-between; gap: var(--sp-3); }
 .palette-hint { color: var(--c-muted); font-size: 0.85em; }
 .ask-url { overflow-wrap: anywhere; }
+
+/* the proposal card's line diff: the sign carries the meaning, the colour repeats it */
+.diff { white-space: pre-wrap; overflow-wrap: anywhere; }
+.diff ins, .diff del { display: block; text-decoration: none; }
+.diff ins { background: var(--c-ok-bg); color: var(--c-ok-fg); }
+.diff del { background: var(--c-err-bg); color: var(--c-err-fg); }
