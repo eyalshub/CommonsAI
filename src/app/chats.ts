@@ -1,5 +1,6 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
+import type { Source } from "../research/evidence.ts";
 
 /** One part of a chat message (spec G3, G8): text, or an image as a data URL. */
 export type Part =
@@ -7,7 +8,9 @@ export type Part =
   | { type: "image"; data_url: string }
   | { type: "doc"; file_id: string } // a file attached in this chat (schema 16); its text lives in chat_files
   // a tool call the engine ran for this reply (written by the engine only; the result text is not kept, just a summary and the sources)
-  | { type: "tool"; id: string; name: string; args: string; ok: boolean; summary: string; ms: number; sources?: { n: number; url: string; title: string }[] };
+  | { type: "tool"; id: string; name: string; args: string; ok: boolean; summary: string; ms: number; sources?: Source[]; leads?: { url: string; title: string }[] }
+  // what the reply's citations came to (src/research/verify.ts), written by the engine when it used the web; `earlier`: cited pages an earlier reply opened
+  | { type: "cites"; pages: number; sites: number; earlier: Source[]; unknown: number[]; missing: { n: number[]; values: string[] }[] };
 /** One @read run of the agent (schema 10). */
 export type RunRow = { id: string; parent_id: string | null; request_id: string | null; status: "running" | "done" | "failed"; started_at: string; finished_at: string | null; error: string | null };
 /** One task of a chat (schema 11). */

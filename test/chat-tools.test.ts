@@ -9,6 +9,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Config } from "../src/core/config.ts";
 import { openapiDocument, type Tools } from "../src/tools/server.ts";
+import { SourceBook } from "../src/research/evidence.ts";
 import { checkUrl } from "../src/tools/web/web.ts";
 
 const servers: Server[] = [];
@@ -32,8 +33,7 @@ async function serve(handler: (url: string, body: string) => { status?: number; 
 const WEB = { enabled: true, searxng_url: "http://127.0.0.1:1", extract_url: "http://127.0.0.1:1", timeout_ms: 2000, max_chars: 300 };
 const config = (web: Partial<typeof WEB> = {}) => ({ tools: { web: { ...WEB, ...web } } }) as unknown as Config;
 const ctx = (): ToolCtx => {
-  let n = 0;
-  return { signal: new AbortController().signal, client: "app", chatId: "c1", spaceId: null, ask: async () => "yes", nextSource: () => ++n };
+  return { signal: new AbortController().signal, client: "app", chatId: "c1", spaceId: null, ask: async () => "yes", book: new SourceBook(), topic: "" };
 };
 const PUBLIC = async () => ["93.184.216.34"]; // a DNS answer for tests: no lookup leaves the machine
 
@@ -49,20 +49,25 @@ test("checkUrl refuses loopback, private, link-local, metadata, IPv6, IPv4-mappe
   expect((await checkUrl("https://example.com/x", PUBLIC)).hostname).toBe("example.com");
 });
 
-test("search_web numbers results from the shared counter and cuts the text; fetch_url is one numbered source", async () => {
+test("search_web gives leads with no number and drops a hit that does not fit; fetch_url is one numbered source, the same number when read again", async () => {
   const searxng = await serve(() => ({ body: JSON.stringify({ results: [{ title: "A", url: "https://a.example/", content: "x".repeat(400) }, { title: "B", url: "javascript:alert(1)", content: "bad" }, { title: "C", url: "https://c.example/", content: "c" }] }) }));
   const extract = await serve((_, body) => ({ body: JSON.stringify([{ page_content: "page text ".repeat(100), metadata: { title: "The page", source: JSON.parse(body).urls[0] } }]) }));
-  const tools = chatTools({ config: config({ searxng_url: searxng, extract_url: extract }), web: { lookup: PUBLIC } });
+  const tools = chatTools({ config: config({ searxng_url: searxng, extract_url: extract, max_chars: 600 }), web: { lookup: PUBLIC } });
   const search = tools.find((t) => t.name === "search_web")!;
   const c = ctx();
   const r = await search.run({ query: "hello" }, c);
   expect(r.ok).toBe(true);
-  expect(r.sources).toEqual([{ n: 1, url: "https://a.example/", title: "A" }, { n: 2, url: "https://c.example/", title: "C" }]); // the javascript: hit is dropped
-  expect(r.text.startsWith("[1] A\nhttps://a.example/")).toBe(true);
-  expect(r.text.length).toBeLessThanOrEqual(301);
+  expect(r.sources).toBeUndefined();
+  expect(r.leads).toEqual([{ url: "https://a.example/", title: "A" }, { url: "https://c.example/", title: "C" }]); // the javascript: hit is dropped
+  expect(r.text).toMatch(/Leads only/);
+  expect(r.text).toContain("- A\nhttps://a.example/");
+  expect(r.text).not.toMatch(/\[\d+\]/);
   const page = await tools.find((t) => t.name === "fetch_url")!.run({ url: "https://example.com/p" }, c);
-  expect(page).toMatchObject({ ok: true, summary: "The page", sources: [{ n: 3, url: "https://example.com/p", title: "The page" }] });
-  expect(page.text.length).toBeLessThanOrEqual(301);
+  expect(page).toMatchObject({ ok: true, summary: "The page", sources: [{ n: 1, url: "https://example.com/p", title: "The page" }] });
+  expect(page.text.length).toBeLessThanOrEqual(601);
+  expect((await tools.find((t) => t.name === "fetch_url")!.run({ url: "https://example.com/p#x" }, c)).sources![0]!.n).toBe(1);
+  const small = chatTools({ config: config({ searxng_url: searxng, max_chars: 200 }) }).find((t) => t.name === "search_web")!;
+  expect((await small.run({ query: "hello" }, ctx())).leads).toEqual([]); // the first hit is over the room
 });
 
 test("fetch_url refuses a private address before any request is made", async () => {
@@ -112,7 +117,78 @@ test("search_web: no hits and a blocked engine is an error that names the engine
 test("search_web: no hits with every engine answering is No results; hits with a blocked engine are returned; a garbled engine list is ignored", async () => {
   expect(await blockable([{ unresponsive_engines: [] }]).search()).toMatchObject({ ok: true, text: "No results." });
   expect(await blockable([{ unresponsive_engines: "x" }]).search()).toMatchObject({ ok: true, text: "No results." });
-  expect(await blockable([{ results: [HIT], unresponsive_engines: DEAD }]).search()).toMatchObject({ ok: true, summary: "1 results" });
+  expect(await blockable([{ results: [HIT], unresponsive_engines: DEAD }]).search()).toMatchObject({ ok: true, summary: "1 results (no answer from brave, duckduckgo)" });
+});
+
+test("search_web: hits while some engines refuse say the coverage is partial, also from the cache", async () => {
+  const s = blockable([{ results: [{ ...HIT, publishedDate: "2026-12-01T10:00:00", url: "https://www.gov.il/x" }], unresponsive_engines: DEAD }]);
+  for (let i = 0; i < 2; i++) {
+    const r = await s.search();
+    expect(r.text).toMatch(/Partial coverage: brave, duckduckgo did not answer/);
+    expect(r.text).toContain("(government or academic, 2026-12-01)");
+  }
+  expect(s.calls()).toBe(1);
+  expect((await blockable([{ results: [HIT] }]).search()).text).not.toMatch(/Partial/);
+});
+
+const READABLE = "A sentence with enough words to be a page. ".repeat(10);
+/** fetch_url over fake extract answers by URL; `scrape` is the second reader, absent = off. */
+function reader(pages: Record<string, unknown>, scrape?: object) {
+  const seen = { extract: 0, scrape: [] as Record<string, unknown>[] };
+  const fake = (async (_: unknown, init: RequestInit) => {
+    seen.extract++;
+    const url = JSON.parse(String(init.body)).urls[0] as string;
+    const p = pages[url];
+    return new Response(JSON.stringify([typeof p === "string" ? { page_content: p, metadata: { title: "T" } } : p]));
+  }) as typeof fetch;
+  const tools = scrape ? ({ mounted: { scrape: true }, callTool: async (_t: string, input: Record<string, unknown>) => (seen.scrape.push(input), { status: 200, body: scrape }) } as unknown as Tools) : undefined;
+  const list = chatTools({ config: config({ extract_url: `http://extract-${Math.random()}.test`, max_chars: 1200 }), web: { fetch: fake, lookup: PUBLIC }, ...(tools ? { tools } : {}) });
+  return { seen, read: (args: Record<string, unknown>, c = ctx()) => list.find((t) => t.name === "fetch_url")!.run(args, c) };
+}
+const URL1 = "https://example.com/1";
+
+test("fetch_url: a failed, empty or robot-check page is an error with no source", async () => {
+  for (const text of ["[Page not available: HTTP 403. Use another source.]", "", "Enter the characters seen in the image", `Checking your browser ${"x ".repeat(200)}`]) {
+    const r = await reader({ [URL1]: text }).read({ url: URL1 });
+    expect(r.ok, text).toBe(false);
+    expect(r.sources).toBeUndefined();
+    expect(r.text).toMatch(/not a source/);
+  }
+  expect((await reader({ [URL1]: `How CAPTCHA works. ${READABLE.repeat(8)}` }).read({ url: URL1 })).ok).toBe(true); // a long page about them
+});
+
+test("fetch_url: a blocked page goes once to the second reader; a 404, a space chat and a useless second answer do not become sources", async () => {
+  const blocked = { [URL1]: "[Page not available: HTTP 403. Use another source.]" };
+  const good = { ok: true, title: "Second", markdown: READABLE };
+  const r = reader(blocked, good);
+  expect(await r.read({ url: URL1, query: "price" })).toMatchObject({ ok: true, sources: [{ n: 1, url: URL1, title: "Second" }] });
+  expect(r.seen.scrape).toEqual([{ url: URL1, query: "price" }]);
+  const gone = reader({ [URL1]: "[Page not available: HTTP 404. Use another source.]" }, good);
+  expect((await gone.read({ url: URL1 })).ok).toBe(false);
+  expect(gone.seen.scrape).toEqual([]);
+  const space = reader(blocked, good);
+  expect((await space.read({ url: URL1 }, { ...ctx(), spaceId: "cook" })).ok).toBe(false); // geo_scrape was not granted there
+  expect(space.seen.scrape).toEqual([]);
+  expect((await reader(blocked, { ok: true, markdown: "captcha" }).read({ url: URL1 })).ok).toBe(false);
+});
+
+test("fetch_url: the part that matches the query is returned, the topic of the reply stands in for a missing query, and the page is fetched once", async () => {
+  const long = [...Array.from({ length: 60 }, (_, i) => `Filler paragraph ${i} about gardens and the weather today.`), "The battery warranty is 96 months.", ...Array.from({ length: 60 }, () => "More filler about gardens.")].join("\n\n");
+  const r = reader({ [URL1]: { page_content: long, metadata: { title: "T", date: "2026-11-02" } } });
+  const one = await r.read({ url: URL1, query: "battery warranty" });
+  expect(one.text).toContain("96 months");
+  expect(one.text).toContain("Published: 2026-11-02");
+  expect(one.text.length).toBeLessThanOrEqual(1200);
+  expect((await r.read({ url: URL1 }, { ...ctx(), topic: "how long is the battery warranty" })).text).toContain("96 months");
+  expect(r.seen.extract).toBe(1);
+});
+
+test("fetch_url: a page that repeats one already read is marked as the same source", async () => {
+  const story = Array.from({ length: 120 }, (_, i) => `word${i}`).join(" ");
+  const r = reader({ [URL1]: story, "https://other.example/2": `Our headline. ${story}` });
+  const c = ctx();
+  expect((await r.read({ url: URL1 }, c)).text).not.toMatch(/one source/);
+  expect((await r.read({ url: "https://other.example/2" }, c)).text).toMatch(/also in \[1\]\. They are one source/);
 });
 
 test("search_web: two blocked answers in a row pause SearXNG for 60 seconds, then it is asked again", async () => {
@@ -137,8 +213,8 @@ test("search_web: a search with hits between two blocked ones resets the count",
 
 test("search_web: the same query within 10 minutes asks SearXNG once, whatever its case, spacing or limit; another filter asks again", async () => {
   const s = blockable([{ results: [HIT, { ...HIT, url: "https://b.example/" }] }]);
-  expect((await s.search({ query: "SQLite  WAL", limit: 1 })).sources).toHaveLength(1);
-  expect((await s.search({ query: " sqlite wal " })).sources).toHaveLength(2);
+  expect((await s.search({ query: "SQLite  WAL", limit: 1 })).leads).toHaveLength(1);
+  expect((await s.search({ query: " sqlite wal " })).leads).toHaveLength(2);
   expect(s.calls()).toBe(1);
   await s.search({ query: "sqlite wal", time_range: "month" });
   await s.search({ query: "sqlite wal", language: "he" });
@@ -182,7 +258,7 @@ test("search_web: an empty quoted query is tried once without its quotes and say
   const r = await s.search({ query: '"דובר צה"ל" “press release”' });
   expect(s.asked.map((p) => p.get("q"))).toEqual(['"דובר צה"ל" “press release”', 'דובר צה"ל press release']);
   expect(r.ok).toBe(true);
-  expect(r.text).toMatch(/^\[Nothing matched the quoted query/);
+  expect(r.text).toMatch(/\n\[Nothing matched the quoted query/);
   const plain = blockable([{}]);
   expect(await plain.search({ query: 'צה"ל' })).toMatchObject({ ok: true, text: "No results." });
   expect(plain.calls()).toBe(1);

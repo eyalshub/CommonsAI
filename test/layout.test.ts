@@ -4,7 +4,7 @@ import ts from "typescript";
 import { expect, it } from "vitest";
 
 /** The parts of src/, earliest first: a file may import values only from its own part or an earlier one. `import type` is free: it is gone at run time (`import { type A }` is not: the file still loads). */
-const ORDER = ["core", "translate", "safety", "store", "models", "guardrails", "routing", "memory", "gateway", "tools", "measure", "app", "dashboard", "cli"];
+const ORDER = ["core", "translate", "safety", "store", "models", "guardrails", "routing", "memory", "gateway", "research", "tools", "measure", "app", "dashboard", "cli"];
 /** Files that do not sit in a folder named after their part. */
 const LOOSE: Record<string, string> = {
   cli: "cli",

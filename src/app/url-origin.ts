@@ -64,7 +64,7 @@ export class UrlOrigins {
     for (const p of parts) {
       if (p.type !== "tool") continue;
       for (const u of addresses(unescaped(p.args))) this.sent.add(u);
-      if (p.name === "search_web") for (const s of p.sources ?? []) this.found(s.url);
+      if (p.name === "search_web") for (const s of p.leads ?? p.sources ?? []) this.found(s.url); // sources: chats stored before leads
     }
   }
 

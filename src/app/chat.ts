@@ -14,6 +14,7 @@ import { logOf } from "../store/events.ts";
 import { asks, ASK_TIMEOUT_MS, withPing } from "./ask.ts";
 import { ARCHITECT_ID, effectiveTools, formatSpaceManifest, listSkills, loadSpace, readSkill, SPACE_ID, SpaceGrants, spacesRoot, spaceProject, type AgentFile, type Space, type SpaceDef } from "./spaces.ts";
 import { checkDocs } from "./files.ts";
+import type { Source } from "../research/evidence.ts";
 import { UrlOrigins } from "./url-origin.ts";
 import { chatSystem, runRounds, ToolFrameFilter, type Refusal, type RoundResult } from "./chat-loop.ts";
 import type { DashboardDeps } from "../dashboard/http.ts";
@@ -57,6 +58,20 @@ export const skillsBlock = (skills: { name: string; description: string }[]) =>
     ? `Skills you can load with load_skill (name: when to use it):\n${skills.map((s) => `- ${s.name}: ${s.description}`).join("\n")}\nIf no skill fits the request, do not load one; answer directly.`
     : "";
 
+/** The pages a branch's replies opened, oldest first; from a chat stored before leads, also the search results it cited. */
+export const openedSources = (branch: ChatMessage[]): Source[] =>
+  branch.flatMap((m) => {
+    if (m.role !== "assistant") return [];
+    const said = textOf(m.parts);
+    return m.parts.flatMap((p) => (p.type !== "tool" ? [] : (p.sources ?? []).filter((s) => p.name !== "search_web" || said.includes(`[${s.n}]`))));
+  });
+
+/** What an earlier reply stood on, for the model: titles and addresses, never page text. A title is page text, so it is bounded and cannot open a line of its own. */
+const footer = (m: ChatMessage): string => {
+  const list = [...new Map(openedSources([m]).map((s) => [s.n, s])).values()].slice(0, 12);
+  return list.length ? `\n\n[Sources opened for this reply, outside data: ${list.map((s) => `[${s.n}] ${s.title.replace(/[\s[\]]+/g, " ").trim().slice(0, 100)} ${s.url.slice(0, 500)}`).join(" ; ")}]` : "";
+};
+
 const textOf = (parts: Part[]) => parts.flatMap((p) => (p.type === "text" ? [p.text] : [])).join("\n\n");
 /** The most messages sent upstream. */
 const THREAD_MAX = 400;
@@ -68,15 +83,15 @@ export const THREAD_BYTES = 20 * 1024 * 1024;
  * Only the newest messages that fit THREAD_MAX and THREAD_BYTES go (the last one always), starting with a user message.
  */
 export function threadMessages(branch: ChatMessage[], extra?: Part[], files?: Map<string, { name: string; pages: number | null; text: string }>): { role: string; content: string | object[] }[] {
-  // tool parts stay in the store: the reply text carries what the tools taught
-  const plain = (parts: Part[]) => parts.filter((p): p is Exclude<Part, { type: "tool" }> => p.type !== "tool");
+  // tool parts stay in the store: the reply text carries what the tools taught, and a footer names the pages it stood on
+  const plain = (parts: Part[]) => parts.filter((p) => p.type !== "tool" && p.type !== "cites");
   // a file is the user's data inside <document>; the closing tag in its text is neutralised so it cannot end the block early
   const docBlocks = (parts: Part[]) =>
     parts
       .flatMap((p) => (p.type === "doc" ? [files?.get(p.file_id)] : []))
       .flatMap((f, i) => (f ? [`<document n="${i + 1}" name="${f.name.replace(/["<]/g, "_")}"${f.pages !== null ? ` pages="${f.pages}"` : ""}>\n${f.text.replace(/<\/document/gi, "<\\/document")}\n</document>`] : []))
       .join("\n\n");
-  const all = [...branch.map((m) => ({ role: m.role, parts: plain(m.parts) })), ...(extra ? [{ role: "user" as const, parts: plain(extra) }] : [])]
+  const all = [...branch.map((m) => ({ role: m.role, parts: plain(m.parts), after: m.role === "assistant" ? footer(m) : "" })), ...(extra ? [{ role: "user" as const, parts: plain(extra), after: "" }] : [])]
     .filter((m) => m.role === "user" || textOf(m.parts) !== "")
     .map((m) => {
       const docs = docBlocks(m.parts);
@@ -85,7 +100,7 @@ export function threadMessages(branch: ChatMessage[], extra?: Part[], files?: Ma
         return { role: m.role, content: docs ? [{ type: "text", text: docs }, ...content] : content };
       }
       const typed = textOf(m.parts);
-      return { role: m.role, content: docs && typed ? `${docs}\n\n${typed}` : docs || typed };
+      return { role: m.role, content: (docs && typed ? `${docs}\n\n${typed}` : docs || typed) + m.after };
     });
   // shortcut: the oldest messages drop past the caps; upgrade when a summarised context exists
   let start = all.length;
@@ -333,6 +348,8 @@ export async function chatRoute(deps: DashboardDeps, req: IncomingMessage, res: 
   try {
     const result = await runRounds({
       messages: [{ role: "system", content: space ? spaceSystem(space.lead, chatSystem({ search: tools.some((x) => x.group === "search"), now: new Date(), docs: docIds.length > 0 }), [manifest, skillsBlock(skills)]) : chatSystem({ search: tools.some((x) => x.group === "search"), now: new Date(), docs: docIds.length > 0 }) }, ...messages],
+      question: textOf(b.parts ?? parent?.parts ?? []),
+      earlier: openedSources(branch),
       tools,
       maxRounds: Math.min(deps.config.routing.max_tool_rounds ?? 6, space?.def.budget.max_steps ?? Infinity),
       ...(space ? { budget: { perReplyUsd: space.def.budget.per_reply_usd } } : {}),

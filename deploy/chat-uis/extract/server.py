@@ -54,39 +54,44 @@ urllib3_connection.create_connection = guarded_connection
 
 
 def fetch(url):
-    """(status, body bytes) following redirects by hand; (reason, None) when a hop is refused or the request fails."""
+    """(status, body bytes, content type) following redirects by hand; (reason, None, "") when a hop is refused or the request fails."""
     for _ in range(MAX_HOPS + 1):
         parts = urlsplit(url)
         if parts.scheme not in ("http", "https") or not parts.hostname or parts.username or parts.password:
-            return "refused URL", None
+            return "refused URL", None, ""
         if not public_host(parts.hostname):
-            return "refused: not a public address", None
+            return "refused: not a public address", None, ""
         try:
             resp = http.request("GET", url, redirect=False, preload_content=False)
         except Exception as e:  # urllib3 and socket errors alike: the model only needs the reason
-            return type(e).__name__, None
+            return type(e).__name__, None, ""
         try:
             location = resp.headers.get("Location")
             if resp.status in REDIRECTS and location:
                 url = urljoin(url, location)
                 continue
-            return resp.status, resp.read(MAX_BYTES) if resp.status == 200 else None
+            kind = (resp.headers.get("Content-Type") or "").split(";")[0].strip().lower()
+            if resp.status == 200 and kind == "application/pdf":
+                return "a PDF is not readable here", None, kind
+            return resp.status, resp.read(MAX_BYTES) if resp.status == 200 else None, kind
         finally:
             resp.release_conn()
-    return "too many redirects", None
+    return "too many redirects", None, ""
 
 
 def load(url):
-    status, html = fetch(url)
+    status, html, kind = fetch(url)
     if not html:
         # A short note instead of "": the model moves on to another source rather than refetching.
         why = f"HTTP {status}" if isinstance(status, int) else status
         return {"page_content": f"[Page not available: {why}. Use another source.]", "metadata": {"source": url}}
+    if kind in ("application/json", "text/plain", "text/markdown", "text/csv") or kind.endswith("+json"):
+        return {"page_content": html.decode("utf-8", "replace"), "metadata": {"source": url, "title": url}}
     text = trafilatura.extract(html, output_format="markdown", include_comments=False) or trafilatura.extract(
         html, output_format="markdown", favor_recall=True
     )
     meta = trafilatura.extract_metadata(html)
-    return {"page_content": text or "", "metadata": {"source": url, "title": (meta.title if meta else None) or url}}
+    return {"page_content": text or "", "metadata": {"source": url, "title": (meta.title if meta else None) or url, "date": meta.date if meta else None}}
 
 
 class Handler(BaseHTTPRequestHandler):

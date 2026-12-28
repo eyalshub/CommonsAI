@@ -9,13 +9,16 @@ import { previewSpaceChange, SPACE_ID, SpaceError, validateProposedSpace } from 
 import { isMounted, openapiDocument, SCHEMAS, type Tool, type Tools } from "../tools/server.ts";
 import type { Lookup } from "../tools/scrape/scrape.ts";
 import { getProfile, searchJobs, searchProfiles } from "../tools/web/linkedin.ts";
-import { fetchUrl, searchWeb, type WebDeps } from "../tools/web/web.ts";
+import { sourceKind, type Source, type SourceBook } from "../research/evidence.ts";
+import { packPassages } from "../research/passages.ts";
+import { checkUrl, fetchUrl, PageUnreadable, searchWeb, unreadable, type Page, type WebDeps } from "../tools/web/web.ts";
 import { wikiLookup, wikiSearch } from "../tools/web/wikipedia.ts";
 
 /** The tools a user may turn on in the app chat (G4): the two web tools and the mounted `/tools` families, one list the loop and the picker share. */
-export type Source = { n: number; url: string; title: string };
-export type ToolOutcome = { ok: boolean; text: string; summary: string; sources?: Source[] };
-export type ToolCtx = { signal: AbortSignal; client: string; chatId: string; spaceId: string | null; nextSource(): number; ask(question: string, options: string[], kind?: "url"): Promise<string> };
+export type { Source };
+/** `sources`: pages whose text is in `text`, citable by number. `leads`: pages a search only pointed at. */
+export type ToolOutcome = { ok: boolean; text: string; summary: string; sources?: Source[]; leads?: { url: string; title: string }[] };
+export type ToolCtx = { signal: AbortSignal; client: string; chatId: string; spaceId: string | null; book: SourceBook; topic: string; ask(question: string, options: string[], kind?: "url"): Promise<string> };
 export type ChatTool = {
   name: string;
   description: string;
@@ -28,11 +31,11 @@ export type ChatToolDeps = { config: Config; tools?: Tools; web?: WebDeps & { lo
 const SUMMARY_MAX = 300;
 const WEB_SCHEMAS = {
   search_web: z.object({ query: z.string().min(1).max(300), limit: z.number().int().min(1).max(10).default(8), language: z.enum(["he", "en"]).optional(), time_range: z.enum(["day", "month", "year"]).optional() }).strict(),
-  fetch_url: z.object({ url: z.string().min(1).max(2048) }).strict(),
+  fetch_url: z.object({ url: z.string().min(1).max(2048), query: z.string().min(1).max(300).optional() }).strict(),
 };
 const WEB_PARAMETERS = {
   search_web: { type: "object", properties: { query: { type: "string", maxLength: 300, description: "What to search for." }, limit: { type: "integer", minimum: 1, maximum: 10, description: "How many results (default 8)." }, language: { type: "string", enum: ["he", "en"], description: "Prefer results in this language." }, time_range: { type: "string", enum: ["day", "month", "year"], description: "Only results from the last day, month or year. Leave out unless the question needs fresh results." } }, required: ["query"], additionalProperties: false },
-  fetch_url: { type: "object", properties: { url: { type: "string", maxLength: 2048, description: "An http(s) page URL on the public internet." } }, required: ["url"], additionalProperties: false },
+  fetch_url: { type: "object", properties: { url: { type: "string", maxLength: 2048, description: "An http(s) page URL on the public internet." }, query: { type: "string", maxLength: 300, description: "What to look for, in the page's own language: a long page comes back as the parts that match. Ask again with another query for other parts." } }, required: ["url"], additionalProperties: false },
 };
 const CHAT_SCHEMAS = {
   search_chats: z.object({ query: z.string().min(1).max(200), limit: z.number().int().min(1).max(20).default(8) }).strict(),
@@ -53,6 +56,9 @@ const VIEW_CHARS = 8000;
 /** The query without its phrase quotes; a quote inside a word stays (צה"ל). */
 const unquoted = (q: string) => q.replace(/(^|[\s(:-])["“”]+|["“”]+(?=[\s),.]|$)/g, "$1").trim();
 const cut = (s: string, n: number) => (s.length > n ? `${s.slice(0, n)}…` : s);
+/** Room for the label the loop puts before a result, so the pipeline's own cut (`tool_result_max_chars`) never lands inside it. */
+const LABEL_ROOM = 60;
+const roomOf = (config: Config, max: number) => Math.min(max, (config.routing?.tool_result_max_chars ?? Infinity) - LABEL_ROOM);
 const failure = (message: string): ToolOutcome => ({ ok: false, text: `Error: ${message}`, summary: cut(message, SUMMARY_MAX) });
 
 /** The most characters of one skill text load_skill returns. */
@@ -168,8 +174,8 @@ function jsonTool<S extends z.ZodTypeAny>(name: string, description: string, par
     async run(args, ctx) {
       try {
         const r = await fn(parse(schema, args), ctx);
-        const sources = r.source ? [{ n: ctx.nextSource(), ...r.source }] : undefined;
-        return { ok: true, text: cut(JSON.stringify(r.value), 12000), summary: cut(r.summary, SUMMARY_MAX), ...(sources ? { sources } : {}) };
+        const sources = r.source ? [{ n: ctx.book.number(r.source.url), ...r.source }] : undefined;
+        return { ok: true, text: cut(`${sources ? `[${sources[0]!.n}] ` : ""}${JSON.stringify(r.value)}`, 12000), summary: cut(r.summary, SUMMARY_MAX), ...(sources ? { sources } : {}) };
       } catch (e) {
         return failure((e as Error).message);
       }
@@ -224,14 +230,32 @@ function linkedinTools(web: NonNullable<Config["tools"]["web"]>, deps: ChatToolD
   ];
 }
 
+/** One page: the extract service, then once the scrape service when it is on and the page may only have refused the first reader. */
+async function readPage(web: NonNullable<Config["tools"]["web"]>, url: string, query: string, ctx: ToolCtx, deps: ChatToolDeps): Promise<Page> {
+  try {
+    return await fetchUrl(web, url, ctx.signal, deps.web);
+  } catch (e) {
+    // in a space geo_scrape needs its own grant, so it is never used behind the user's back there
+    if (!(e instanceof PageUnreadable) || !e.retry || !deps.tools?.mounted.scrape || ctx.spaceId !== null || ctx.signal.aborted) throw e;
+    const { href } = await checkUrl(url, deps.web?.lookup);
+    const asked = query.trim().slice(-300);
+    const res = await deps.tools.callTool("geo_scrape", { url: href, ...(asked ? { query: asked } : {}) }, ctx.client, "chat");
+    const b = res.body as { ok?: unknown; markdown?: unknown; title?: unknown };
+    if (res.status !== 200 || b?.ok !== true || typeof b.markdown !== "string" || unreadable(b.markdown)) throw e;
+    // not kept: the scrape service already chose the parts for this query
+    return { url: href, title: typeof b.title === "string" && b.title ? b.title.replace(/\s+/g, " ").slice(0, 300) : href, text: b.markdown, date: null };
+  }
+}
+
 /** Everything the user could turn on right now, in a stable order: search first, then the mounted families. */
 export function chatTools(deps: ChatToolDeps): ChatTool[] {
   const out: ChatTool[] = [];
   const web = deps.config.tools.web;
   if (web?.enabled) {
+    const room = roomOf(deps.config, web.max_chars);
     out.push({
       name: "search_web",
-      description: "Search the web. Returns numbered results ([n] title, url, snippet); cite them as [n].",
+      description: "Search the web. Returns leads (title, url, site kind, date, snippet), not sources: open a page with fetch_url before you state or cite anything from it.",
       parameters: WEB_PARAMETERS.search_web,
       group: "search",
       async run(args, ctx) {
@@ -244,13 +268,25 @@ export function chatTools(deps: ChatToolDeps): ChatTool[] {
         try {
           const ask = (q: string) => searchWeb(web, q, a.limit, ctx.signal, deps.web, a);
           const plain = unquoted(a.query);
-          let hits = await ask(a.query);
+          let { hits, refused } = await ask(a.query);
+          ctx.topic = `${ctx.topic} ${a.query}`.slice(-1000);
           const loosened = !hits.length && plain !== a.query && plain !== "";
-          if (loosened) hits = await ask(plain);
+          if (loosened) ({ hits, refused } = await ask(plain));
           if (!hits.length) return { ok: true, text: "No results.", summary: "no results" };
-          const sources = hits.map((h) => ({ n: ctx.nextSource(), url: h.url, title: h.title }));
-          const text = sources.map((s, i) => `[${s.n}] ${s.title}\n${s.url}\n${hits[i]!.snippet}`).join("\n\n");
-          return { ok: true, text: cut(loosened ? `[Nothing matched the quoted query; these are for it without the quotes.]\n\n${text}` : text, web.max_chars), summary: `${hits.length} results`, sources };
+          let text = [
+            "[Leads only: open a page before you state or cite anything from it.]",
+            loosened ? "[Nothing matched the quoted query; these are for it without the quotes.]" : "",
+            refused.length ? `[Partial coverage: ${refused.join(", ")} did not answer. Something missing here is not evidence that it does not exist.]` : "",
+          ].filter(Boolean).join("\n");
+          const leads: { url: string; title: string }[] = [];
+          for (const h of hits) {
+            const about = [sourceKind(h.url), h.date].filter(Boolean).join(", ");
+            const item = `\n\n- ${h.title}\n${h.url}${about ? ` (${about})` : ""}\n${h.snippet}`;
+            if (text.length + item.length > room) break; // a hit cut in half helps nobody
+            text += item;
+            leads.push({ url: h.url, title: h.title });
+          }
+          return { ok: true, text, summary: `${leads.length} results${refused.length ? ` (no answer from ${refused.join(", ")})` : ""}`, leads };
         } catch (e) {
           return failure((e as Error).message);
         }
@@ -258,7 +294,7 @@ export function chatTools(deps: ChatToolDeps): ChatTool[] {
     });
     out.push({
       name: "fetch_url",
-      description: "Read the main text of one web page. Returns it as a numbered source; cite it as [n].",
+      description: "Read one web page. Returns the parts that match `query` as a numbered source; cite it as [n].",
       parameters: WEB_PARAMETERS.fetch_url,
       group: "search",
       async run(args, ctx) {
@@ -269,9 +305,17 @@ export function chatTools(deps: ChatToolDeps): ChatTool[] {
           return failure((e as Error).message);
         }
         try {
-          const page = await fetchUrl(web, a.url, ctx.signal, deps.web);
-          const source = { n: ctx.nextSource(), url: page.url, title: page.title };
-          return { ok: true, text: cut(`[${source.n}] ${page.title}\n${page.url}\n\n${page.text}`, web.max_chars), summary: cut(page.title, SUMMARY_MAX), sources: [source] };
+          const page = await readPage(web, a.url, a.query ?? ctx.topic, ctx, deps);
+          const source = { n: ctx.book.number(page.url), url: page.url, title: page.title };
+          const twin = ctx.book.repeats(source.n, page.text);
+          const head = [
+            `[${source.n}] ${page.title}`,
+            page.url,
+            [page.date ? `Published: ${page.date}` : "Published: no date found", sourceKind(page.url)].filter(Boolean).join(" · "),
+            twin ? `Note: most of this text is also in [${twin}]. They are one source, not two.` : "",
+          ].filter(Boolean).join("\n");
+          const part = packPassages(page.text, a.query ?? ctx.topic, Math.max(0, room - head.length - 60));
+          return { ok: true, text: cut(`${head}\n\n${part.text}${part.truncated ? "\n\n[Parts of a longer page. Ask with another query for others.]" : ""}`, room), summary: cut(page.title, SUMMARY_MAX), sources: [source] };
         } catch (e) {
           return failure((e as Error).message);
         }
@@ -389,13 +433,14 @@ export function chatTools(deps: ChatToolDeps): ChatTool[] {
             return failure(e instanceof ApiError ? e.message : String(e));
           }
           const res = await tools.callTool(name as Tool, input, ctx.client, "chat");
-          const body = res.body as { ok?: unknown; error?: unknown };
+          const body = res.body as { ok?: unknown; error?: unknown; markdown?: unknown };
+          if (name === "geo_scrape" && body?.ok === true && !input.section_id && typeof body.markdown === "string" && (!body.markdown.trim() || /robot check/.test(unreadable(body.markdown) ?? ""))) return failure("the page is empty or shows a robot check. It is not a source; use another page");
           const ok = res.status === 200 && body?.ok !== false;
           const text = res.status === 200 ? JSON.stringify(res.body) : `Error: ${String(body?.error ?? `HTTP ${res.status}`)}`;
-          const limit = deps.config.tools.web?.max_chars ?? 12000;
+          const limit = roomOf(deps.config, deps.config.tools.web?.max_chars ?? 12000);
           // a page the tool read is a source the reply can cite
           const url = typeof input.url === "string" ? input.url : null;
-          const sources = ok && url ? [{ n: ctx.nextSource(), url, title: url }] : undefined;
+          const sources = ok && url ? [{ n: ctx.book.number(url), url, title: url }] : undefined;
           return { ok, text: cut(sources ? `[${sources[0]!.n}] ${url}\n${text}` : text, limit), summary: cut(ok ? text : String(body?.error ?? text), SUMMARY_MAX), ...(sources ? { sources } : {}) };
         },
       });

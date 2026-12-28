@@ -1320,7 +1320,7 @@ describe("chat stream", () => {
   });
 });
 
-import { appWarning, displayPath, footerModel, httpHref, langOf, newChatId, runView, searchWarning, stopKey, toolsFor, toolSummary } from "../ui/lib/chat/view.js";
+import { appWarning, citeNotes, displayPath, footerModel, httpHref, langOf, newChatId, runView, searchWarning, stopKey, toolsFor, toolSummary } from "../ui/lib/chat/view.js";
 import { leafFrom, pathTo, siblings } from "../ui/lib/chat/tree.js";
 import { dayGroups } from "../ui/lib/chat/history.js";
 import { IMAGE_MAX_BYTES, readImage, safeImage } from "../ui/lib/chat/image.js";
@@ -1662,6 +1662,20 @@ test("displayPath: a stored reply's tool parts become its tools and sources", ()
   expect(reply.tools).toEqual([{ id: "c1", name: "search_web", status: "ok", args: "{}", summary: "2 results", ms: 4, sources: [{ n: 1, url: "https://a.example/", title: "A" }] }]);
   expect(reply.sources).toEqual([{ n: 1, url: "https://a.example/", title: "A" }]);
   expect(reply.parts).toEqual([{ type: "text", text: "yes [1]" }]);
+});
+
+test("commons.cites: an earlier page becomes a chip source, streamed and stored; the notes say what was not found", () => {
+  const cites = { pages: 2, sites: 1, earlier: [{ n: 1, url: "https://old.example/", title: "Old" }], unknown: [9], missing: [{ n: [2], values: ["45%"] }, { n: [], values: ["499"] }] };
+  const tool = { id: "c1", name: "fetch_url", args: "{}", summary: "s", ms: 1, sources: [{ n: 2, url: "https://b.example/", title: "B" }] };
+  let r = reduceReply(emptyReply(), { event: "commons.tool", data: JSON.stringify({ ...tool, status: "ok" }) });
+  r = reduceReply(r, { event: "commons.cites", data: JSON.stringify(cites) });
+  expect(r.sources.map((s) => s.n)).toEqual([1, 2]);
+  const stored: any[] = [{ id: "a", parent_id: null, role: "assistant", parts: [{ type: "tool", ok: true, ...tool }, { type: "cites", ...cites }, { type: "text", text: "x [1]" }], model: "m", status: "done", redact_count: 0, request_id: "r" }];
+  const back = (displayPath(stored, "a", "cv", new Map())[0] as any).reply;
+  expect(back.sources).toEqual(r.sources);
+  expect(citeNotes(back.cites).map((x) => x.text)).toEqual(["Cited pages: 2, all from one site.", "Cites a source that does not exist: [9]", "Not found in [2]: 45% (may be rounded or computed)", "Seen only in search results, not on an opened page: 499"]);
+  expect(citeNotes(undefined)).toEqual([]);
+  expect(citeNotes({ pages: 3, sites: 2, earlier: [], unknown: [], missing: [] })).toEqual([{ text: "Cited pages: 3, from 2 sites.", warn: false }]);
 });
 
 test("a pressed .btn (the chat's Search, the Spaces tabs) looks pressed, also in high contrast", () => {

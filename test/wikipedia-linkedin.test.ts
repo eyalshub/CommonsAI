@@ -1,6 +1,7 @@
 import { expect, test } from "vitest";
 import { chatTools, type ToolCtx } from "../src/app/chat-tools.ts";
 import type { Config } from "../src/core/config.ts";
+import { SourceBook } from "../src/research/evidence.ts";
 import { getProfile, searchJobs, searchProfiles, splitTitle } from "../src/tools/web/linkedin.ts";
 import { wikiLookup, wikiSearch } from "../src/tools/web/wikipedia.ts";
 
@@ -94,8 +95,7 @@ test("chatTools offers wikipedia always and linkedin only with tools.web; a bad 
   expect(chatTools({ config: cfg(false) }).some((t) => t.name.startsWith("linkedin_"))).toBe(false);
   const tools = chatTools({ config: cfg(true), web: { fetch: net([[/en\.wikipedia\.org\/api\/rest_v1\/page\/summary\/Paris/, () => json({ title: "Paris", extract: "capital", type: "standard" })]]) } });
   expect(tools.filter((t) => t.name.startsWith("linkedin_")).map((t) => t.name)).toEqual(["linkedin_search_profiles", "linkedin_get_profile", "linkedin_search_jobs"]);
-  let n = 0;
-  const ctx: ToolCtx = { signal, client: "app", chatId: "c", spaceId: null, ask: async () => "", nextSource: () => ++n };
+  const ctx: ToolCtx = { signal, client: "app", chatId: "c", spaceId: null, ask: async () => "", book: new SourceBook(), topic: "" };
   const lookup = tools.find((t) => t.name === "wikipedia_lookup")!;
   const r = await lookup.run({ query: "Paris", detail: "brief" }, ctx);
   expect(r).toMatchObject({ ok: true, summary: "Paris", sources: [{ n: 1, url: "https://en.wikipedia.org/wiki/Paris" }] });

@@ -36,7 +36,7 @@ async function get(url: string, headers: Record<string, string>, signal: AbortSi
 async function search(cfg: WebConfig, q: string, count: number, signal: AbortSignal, deps: WebDeps): Promise<{ items: SearchHit[]; source: string; blocked: boolean }> {
   let blocked = false;
   try {
-    const items = await searchWeb(cfg, q, count, signal, deps);
+    const { hits: items } = await searchWeb(cfg, q, count, signal, deps);
     if (items.length) return { items, source: "searxng", blocked };
   } catch (e) {
     blocked = e instanceof SearchBlocked; // fall through to DuckDuckGo

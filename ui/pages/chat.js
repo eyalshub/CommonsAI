@@ -18,7 +18,7 @@ import { IMAGES_MAX, readImage, safeImage } from "../lib/chat/image.js";
 import { DOC_MAX, docAccept, docChips, docChipView, isDocFile } from "../lib/chat/doc.js";
 import { chatsChanged } from "../lib/chat/history.js";
 import { diffHunks, lineDiff } from "../lib/chat/diff.js";
-import { appWarning, displayPath, footerModel, httpHref, langOf, newChatId, replyText, runView, searchWarning, servedModel, stopKey, toolsFor, toolSummary } from "../lib/chat/view.js";
+import { appWarning, citeNotes, displayPath, footerModel, httpHref, langOf, newChatId, replyText, runView, searchWarning, servedModel, stopKey, toolsFor, toolSummary } from "../lib/chat/view.js";
 
 /** @typedef {import("../lib/chat/view.js").Msg} Msg */
 /** @typedef {import("../lib/chat/reducer.js").Reply} Reply */
@@ -503,6 +503,7 @@ export function toolCards(calls) {
       <summary dir="ltr">${c.status === "running" ? t("chat.tool.running", { name: c.name }) : c.status === "error" ? t("chat.tool.failed", { name: c.name }) : c.name === "load_skill" ? t("chat.tool.skill", { name: String(c.summary ?? "").replace(/^skill /, "") }) : c.name}${c.summary && c.status !== "running" && c.name !== "load_skill" ? html` · <span dir="auto">${c.summary}</span>` : null}</summary>
       ${c.args ? html`<p class="muted">${t("chat.tool.args")}</p><pre dir="ltr"><code>${c.args}</code></pre>` : null}
       ${c.sources?.length ? html`<p class="muted">${t("chat.tool.sources")}</p><ol class="tool-sources">${c.sources.map((s) => html`<li key=${s.n} value=${s.n}>${httpHref(s.url) ? html`<a href=${httpHref(s.url)} target="_blank" rel="noopener noreferrer" dir="auto">${s.title}</a>` : html`<span dir="auto">${s.title}</span>`}</li>`)}</ol>` : null}
+      ${c.leads?.length ? html`<p class="muted">${t("chat.tool.leads")}</p><ul class="tool-sources">${c.leads.map((s, i) => html`<li key=${i}>${httpHref(s.url) ? html`<a href=${httpHref(s.url)} target="_blank" rel="noopener noreferrer" dir="auto">${s.title}</a>` : html`<span dir="auto">${s.title}</span>`}</li>`)}</ul>` : null}
     </details>
     ${c.name === "propose_space_change" && c.status === "ok" && thread.spaceId && proposalIdOf(c.summary) ? html`<${ProposalCard} spaceId=${thread.spaceId} pid=${/** @type {string} */ (proposalIdOf(c.summary))} />` : null}
       ${c.name === "propose_new_space" && c.status === "ok" && newSpaceIdOf(c.summary) ? html`<${NewSpaceCard} pid=${/** @type {string} */ (newSpaceIdOf(c.summary))} />` : null}
@@ -527,6 +528,7 @@ function replyView(m) {
     ${streaming && !r.parts.length ? html`<p class="muted msg-wait">${t("chat.waiting")}</p>` : null}
     ${r.status === "done" && !hasText && !hasError ? html`<p class="muted">${t("chat.empty")}</p>` : null}
     ${r.status === "stopped" ? html`<p><span class="badge">${t("chat.stopped")}</span></p>` : null}
+    ${streaming ? null : citeNotes(r.cites).map((x, i) => html`<p key=${`cite${i}`} class=${`cite-note ${x.warn ? "warn" : "muted"}`} dir="auto">${x.text}</p>`)}
     ${m.redact ? secretBadge(m.redact) : null}
     ${streaming ? null : footer(r, m.requestId ?? r.done?.request_id)}
     ${m.nav || m.canRegen

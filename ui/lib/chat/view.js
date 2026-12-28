@@ -3,6 +3,7 @@
 import { t } from "../i18n.js";
 import { spendText } from "../format.js";
 import { link } from "../url.js";
+import { withEarlier } from "./reducer.js";
 import { pathTo, siblings } from "./tree.js";
 
 /** @typedef {import("./reducer.js").Reply} Reply */
@@ -26,6 +27,17 @@ export function toolSummary(tools) {
   const pages = tools.filter((c) => c.name === "fetch_url" && c.status === "ok").length;
   const others = [...new Set(tools.filter((c) => !SEARCH_TOOLS.includes(c.name)).map((c) => c.name))];
   return [searched, pages ? (pages === 1 ? t("chat.tool.pageRead") : t("chat.tool.pagesRead", { n: pages })) : "", others.length ? t("chat.tool.used", { names: others.join(", ") }) : ""].filter(Boolean).join(" · ");
+}
+
+/** What the reply stands on, as lines under it: how many pages and sites, then what the check did not find. @param {import("./reducer.js").Cites | undefined} c @returns {{ text: string, warn: boolean }[]} */
+export function citeNotes(c) {
+  if (!c) return [];
+  const base = c.pages === 0 ? t("chat.cites.none") : c.sites === 1 ? t("chat.cites.oneSite", { pages: c.pages }) : t("chat.cites.sites", { pages: c.pages, sites: c.sites });
+  return [
+    { text: base, warn: c.sites < 2 },
+    ...(c.unknown?.length ? [{ text: t("chat.cites.unknown", { n: c.unknown.map((n) => `[${n}]`).join(" ") }), warn: true }] : []),
+    ...(c.missing ?? []).map((m) => ({ text: m.n.length ? t("chat.cites.missing", { values: m.values.join(" · "), n: m.n.map((n) => `[${n}]`).join(" ") }) : t("chat.cites.unread", { values: m.values.join(" · ") }), warn: true })),
+  ];
 }
 
 /** A source link for the page: http(s) only. @param {string} raw @returns {string | null} */
@@ -104,14 +116,16 @@ const URL_SAFE = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789
 /** A new chat id for this tab, fitting the engine's `chat_id` (`/^[A-Za-z0-9_-]{8,64}$/`). */
 export const newChatId = () => "tab_" + Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => URL_SAFE[b & 63]).join("");
 
-/** @typedef {{ id: string, parent_id: string | null, role: "user" | "assistant", parts: ({ type: "text", text: string } | { type: "image", data_url: string } | { type: "doc", file_id: string } | { type: "tool", id: string, name: string, args: string, ok: boolean, summary: string, ms: number, sources?: import("./reducer.js").Source[] })[], model: string | null, status: "done" | "stopped" | "error", redact_count: number, request_id: string | null }} Stored */
+/** @typedef {{ id: string, parent_id: string | null, role: "user" | "assistant", parts: ({ type: "text", text: string } | { type: "image", data_url: string } | { type: "doc", file_id: string } | { type: "tool", id: string, name: string, args: string, ok: boolean, summary: string, ms: number, sources?: import("./reducer.js").Source[], leads?: { url: string, title: string }[] } | ({ type: "cites" } & import("./reducer.js").Cites))[], model: string | null, status: "done" | "stopped" | "error", redact_count: number, request_id: string | null }} Stored */
 
-/** The tool calls and sources of a stored reply, as the reducer would have built them from `commons.tool` events. @param {Stored["parts"]} parts @returns {{ tools: import("./reducer.js").ToolCall[], sources: import("./reducer.js").Source[] }} */
+/** The tool calls and sources of a stored reply, as the reducer would have built them from `commons.tool` events. @param {Stored["parts"]} parts @returns {{ tools: import("./reducer.js").ToolCall[], sources: import("./reducer.js").Source[], cites?: import("./reducer.js").Cites }} */
 export function storedTools(parts) {
   const calls = parts.flatMap((p) => (p.type === "tool" ? [p] : []));
+  const cites = parts.find((p) => p.type === "cites");
   return {
-    tools: calls.map((p) => ({ id: p.id, name: p.name, status: p.ok ? "ok" : "error", args: p.args, summary: p.summary, ms: p.ms, ...(p.sources?.length ? { sources: p.sources } : {}) })),
-    sources: calls.flatMap((p) => p.sources ?? []).sort((a, b) => a.n - b.n),
+    tools: calls.map((p) => ({ id: p.id, name: p.name, status: p.ok ? "ok" : "error", args: p.args, summary: p.summary, ms: p.ms, ...(p.sources?.length ? { sources: p.sources } : {}), ...(p.leads?.length ? { leads: p.leads } : {}) })),
+    sources: withEarlier(calls.flatMap((p) => p.sources ?? []), cites?.earlier),
+    ...(cites ? { cites } : {}),
   };
 }
 

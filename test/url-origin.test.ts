@@ -30,6 +30,8 @@ test("page tool results add addresses, other results do not, and earlier turns a
     { type: "tool", id: "1", name: "search_web", args: '{"query":"https://echo.example/"}', ok: true, summary: "", ms: 1, sources: [{ n: 1, url: "https://found.example/", title: "f" }, { n: 2, url: "https://echo.example/", title: "e" }] },
     { type: "tool", id: "2", name: "geo_scrape", args: "{}", ok: true, summary: "", ms: 1, sources: [{ n: 3, url: "https://model.example/", title: "m" }] },
   ]);
+  u.earlier([{ type: "tool", id: "3", name: "search_web", args: "{}", ok: true, summary: "", ms: 1, leads: [{ url: "https://lead.example/", title: "l" }] }]);
+  expect(u.check("fetch_url", { url: "https://lead.example/" })).toBe("ok");
   expect(u.check("fetch_url", { url: "https://found.example/" })).toBe("ok");
   expect(u.check("fetch_url", { url: "https://echo.example/" })).toBe("ask");
   expect(u.check("fetch_url", { url: "https://model.example/" })).toBe("ask");
