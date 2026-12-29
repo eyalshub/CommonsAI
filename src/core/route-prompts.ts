@@ -93,6 +93,12 @@ function jevV1(first: boolean): Record<string, unknown> {
 
 /** LADDER (DeepSeek classifier) system prompts by version. */
 export const LADDER_VERSIONS: Record<string, string> = { v1: LADDER_V1 };
+/**
+ * Asked beside the version's questions on a first message, only with `routing.jev.unclear_p` (off by default, so no version and no hash changes).
+ * Verbatim from the coding savings experiment of 2026-12-29: a wording edit needs that measurement again.
+ */
+export const JEV_UNCLEAR = { type: "noul", instructions: "Is what the user's `newest_message` asks for ambiguous or underspecified?" };
+
 /** Jev question sets by version. */
 export const JEV_VERSIONS: Record<string, JevQuestions> = { v1: jevV1 };
 

@@ -161,6 +161,7 @@ export type JevConfig = {
   strong_p: number;
   opener_p: number;
   turn_checks: boolean;
+  unclear_p?: number; // set → a first message also asks JEV_UNCLEAR, and code at or above it goes to rung 3
 };
 /** M10.6 §3.3: thresholds and paths of the measurement baseline; review_model null = the paid candidate review is off. */
 export type MeasureConfig = {
@@ -428,6 +429,7 @@ const schema = z
             strong_p: z.number().min(0).max(1).default(0.5),
             opener_p: z.number().min(0).max(1).default(0.7),
             turn_checks: z.boolean().default(true),
+            unclear_p: z.number().min(0).max(1).optional(),
           })
           .optional(),
         ladder_prompt: z.string().refine((v) => v in LADDER_VERSIONS, { error: (i) => `unknown LADDER prompt version ${String(i.input)} (src/core/route-prompts.ts)` }).default("v1"),
@@ -852,6 +854,7 @@ routing:
   #   small_p: 0.6          # rung 1 when P(level 1) + P(level 2) >= this ...
   #   min_confidence: 0.5   # ... and the complexity confidence is at least this (else rung 2)
   #   strong_p: 0.5         # rung 3 only when P(level 5) >= this and cheap_fails >= 0.6 (else rung 2); small is checked first
+  #   unclear_p: 0.38       # off unless set: a first code message Jev calls underspecified goes to rung 3 (measured 2026-12-29, Python tasks only)
   #   opener_p: 0.7         # first message: opener >= this binds a provisional chat/1
   #   turn_checks: true     # judge every new person turn of a bound chat
   # ladder_prompt: v1       # the LADDER prompt version (src/core/route-prompts.ts, docs/routing-prompts/)

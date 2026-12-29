@@ -1,6 +1,6 @@
 import { routeText } from "./classify.ts";
 import type { Family, JevConfig, Rung } from "../core/config.ts";
-import { jevHash, JEV_VERSIONS } from "../core/route-prompts.ts";
+import { jevHash, JEV_UNCLEAR, JEV_VERSIONS } from "../core/route-prompts.ts";
 import { personText } from "../store/turns.ts";
 
 /** Jev router §7: what Jev reads. Named fields only; no tool calls or tool results. */
@@ -16,6 +16,7 @@ export type JevAnswer = {
   opener: number;
   cheapFails: number;
   newTask: number | null;
+  unclear?: number; // only when asked (routing.jev.unclear_p)
   inputTokens: number;
   costUsd: number;
 };
@@ -74,6 +75,7 @@ export function parseJev(json: unknown, first: boolean, pricePerMtok: number, al
   const cheapFails = noul(answers.cheap_fails);
   const newTask = first ? null : noul(answers.new_task);
   if (opener === null || cheapFails === null || (!first && newTask === null)) return null;
+  const unclear = noul(answers.q_unclear); // missing or malformed: the chat routes as without it
   return {
     model: r.model,
     family: fam.choice as JevAnswer["family"],
@@ -84,6 +86,7 @@ export function parseJev(json: unknown, first: boolean, pricePerMtok: number, al
     opener,
     cheapFails,
     newTask,
+    ...(unclear === null ? {} : { unclear }),
     inputTokens: usage.input_tokens,
     costUsd: (usage.input_tokens * pricePerMtok) / 1e6,
   };
@@ -93,7 +96,8 @@ export function parseJev(json: unknown, first: boolean, pricePerMtok: number, al
 export async function jevJudge(cfg: JevConfig, state: JevState, first: boolean, fetchImpl: typeof fetch = fetch, version = "v1"): Promise<JevResult> {
   const questions = JEV_VERSIONS[version] ? version : "v1"; // an unknown id (a version since removed) asks v1, never throws
   const prompt = jevHash(questions);
-  const asked = JEV_VERSIONS[questions]!(first);
+  // first messages only: a short follow-up reads as underspecified, and the threshold was measured on first messages
+  const asked = { ...JEV_VERSIONS[questions]!(first), ...(first && cfg.unclear_p !== undefined ? { q_unclear: JEV_UNCLEAR } : {}) } as Record<string, unknown>;
   const allowed = Object.keys((asked.family as { criteria?: Record<string, unknown> } | undefined)?.criteria ?? {});
   const t0 = performance.now();
   const done = (r: { ok: true; answer: JevAnswer } | { ok: false; error: Exclude<JevResult, { ok: true }>["error"] }): JevResult => ({ ...r, ms: Math.round(performance.now() - t0), prompt });
@@ -124,7 +128,8 @@ const isTimeout = (e: unknown) => e instanceof Error && (e.name === "TimeoutErro
 export const CHEAP_FAILS_GATE = 0.6;
 
 /** Spec §5.1 as amended in Wave 1, pure: small first (sure → 1, unsure → 2); else strong → 3 only when a cheap model would fail (else 2); else middle. The family never moves the rung. */
-export function jevRung(a: JevAnswer, cfg: JevConfig): { rung: Rung; why: "strong" | "strong, cheap ok" | "small" | "small, unsure" | "middle" } {
+export function jevRung(a: JevAnswer, cfg: JevConfig): { rung: Rung; why: "unclear" | "strong" | "strong, cheap ok" | "small" | "small, unsure" | "middle" } {
+  if (cfg.unclear_p !== undefined && a.family === "code" && (a.unclear ?? -1) >= cfg.unclear_p) return { rung: 3, why: "unclear" };
   if (a.p[0] + a.p[1] >= cfg.small_p) return a.confidence >= cfg.min_confidence ? { rung: 1, why: "small" } : { rung: 2, why: "small, unsure" };
   if (a.p[4] >= cfg.strong_p) return a.cheapFails >= CHEAP_FAILS_GATE ? { rung: 3, why: "strong" } : { rung: 2, why: "strong, cheap ok" };
   return { rung: 2, why: "middle" };

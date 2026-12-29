@@ -149,3 +149,19 @@ test("jevJudge: the version asked decides the allowed families and the recorded 
     delete JEV_VERSIONS.vTestUnclear;
   }
 });
+
+test("unclear_p: off, nothing extra is asked; on, a first message asks q_unclear and an unclear code task goes to rung 3", async () => {
+  const asked: string[][] = [];
+  const spy = (async (_u: string, init: RequestInit) => { asked.push(Object.keys(JSON.parse(String(init.body)).questions)); return new Response("{}"); }) as unknown as typeof fetch;
+  const state = { newest_message: "x", has_attached_document: false, recent_turns: [] };
+  const on = { ...cfg, unclear_p: 0.38 };
+  await jevJudge(cfg, state, true, spy);
+  await jevJudge(on, state, true, spy);
+  await jevJudge(on, state, false, spy);
+  expect(asked.map((q) => q.includes("q_unclear"))).toEqual([false, true, false]);
+  const code = answer([0, 0, 1, 0, 0], 0.9, { family: "code", unclear: 0.4 });
+  expect(jevRung(code, on)).toEqual({ rung: 3, why: "unclear" });
+  expect(jevRung(code, cfg).rung).toBe(2);
+  expect(jevRung({ ...code, family: "chat" }, on).rung).toBe(2);
+  expect(jevRung({ ...code, unclear: 0.37 }, on).rung).toBe(2);
+});
