@@ -15,6 +15,7 @@ Everything Commons has measured about itself, with the date of each run and what
 | 2026-12-21 | [Agent replay, stage A](#9-agent-replay-on-a-cheaper-model-2026-12-21) | A cheaper model chose the same tool in 3 of 20 recorded steps; gate not met |
 | 2026-12-26 | [Where memory goes](#10-where-memory-goes-2026-12-26) | One model at one provider, invented chat: cached share 85.6% with memory in the newest message, 85.6% with no memory, 0% with memory rewritten in `system` |
 | 2026-12-29 | [What the cache was worth](#11-what-the-cache-was-worth-2026-12-29) | $24.54 of $47.33 at list prices over ten weeks; $4.49 of $15.58 in the last 30 days |
+| 2026-12-28 / 12-29 | [Routing against one strong model](#12-routing-against-one-strong-model-2026-12-28-and-12-29) | 50 held-out Python tasks: 47% cheaper, 47 passed against 49. A second task source failed: 18% cheaper, 25 points fewer |
 
 Reproduce any of the cost numbers on your own traffic: `npx commons baseline --range 30d --label mine`, then `npx commons baseline diff <a> <b>`.
 
@@ -132,7 +133,7 @@ The gate was 16 of 20 steps choosing the same tool with equivalent arguments. **
 
 - **The prompt-cache guarantee** is a test (`test/replay.test.ts`: a replayed conversation keeps the same cache-read share with memory on), not a published benchmark.
 - **Memory quality on real conversations** (conflict handling, retrieval recall). A 24-case conflict set for "memory against the user's current message" is built but has no run yet.
-- **Routing savings against always using one model**, as a controlled comparison. The dashboard shows savings and regret per decision from the router's own grading.
+- **Routing savings on real work** (agent sessions, long chats). Section 12 measures single-answer Python tasks only; the dashboard shows savings and regret per decision from the router's own grading.
 - **A long-memory benchmark.** A LongMemEval slice was run on 2026-12-16, cut off, and left no saved result.
 
 ## 10. Where memory goes (2026-12-26)
@@ -182,3 +183,18 @@ What it does **not** show:
 - **One model carries most of it.** `qwen/qwen3.8-max-prime` is $19.45 of the $24.54, from 15 chats. Without it the discount is 28%.
 - **Share of tokens is not share of money.** It depends on each model's cache price: on `z-ai/glm-5.3`, 82% of input was cached and the difference was 6%.
 - **Computed at list prices**, not billed. Of 8,888 requests 4,509 were priced; the rest are mostly embedding calls, Commons's own calls and requests with no usage data. Evaluation runs are included.
+
+## 12. Routing against one strong model (2026-12-28 and 12-29)
+
+Single-answer coding tasks, graded only by each task's own tests (no judge model), priced at list prices including the router's own calls. Three arms: the router, always `openai/gpt-6.2-sol`, always `deepseek/deepseek-v4-flash`. The targets were written down before the results: at least 25% cheaper than the strong model, at most 5 points fewer tasks passed, and more passed than the cheap model.
+
+| Run | Tasks | Router | Strong | Cheap | Saving against strong | Targets |
+|---|---|---:|---:|---:|---:|---|
+| Router before the change | 150 (HumanEval+ and Aider Python) | 121 | 143 | 119 | 79.8% | **missed**: 14.7 points fewer, not above cheap |
+| With `jev.unclear_p: 0.38` | 50 of them, held out from tuning | 47 | 49 | 41 | 47.3% | met: 4 points fewer (95% interval -9.5 to +1.5) |
+| With `jev.unclear_p: 0.38` | all 150 (100 were used for tuning) | 133 | 143 | 119 | 45.2% | missed: 6.7 points fewer |
+| With `jev.unclear_p: 0.38` | 100 from LiveCodeBench v6, nothing tuned on them | 67 | 92 | 55 | 17.9% | **failed**: 25 points fewer |
+
+The 47% holds for the first task source only and did not carry over to the second, so `jev.unclear_p` is off unless you set it.
+
+What it does **not** show: agent sessions with tools, long contexts and prompt caching, other languages, or one answer's quality beyond its tests. The tasks are public, so models may have seen them; that applies to every arm.
