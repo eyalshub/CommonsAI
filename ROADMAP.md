@@ -29,7 +29,7 @@ Where Commons stands, milestone by milestone. A milestone starts from a need see
 | Routing ladder | Family + difficulty → rung, a random pick inside the rung, `commons judge` | Enough graded chats per model to learn the pick |
 | Jev router | Jev decides first messages and checks every turn, with the ladder and the rules as fallbacks. Off until `routing.jev` is configured | More graded chats |
 | MCP on the tool server | The `/tools` set over MCP at `/tools/mcp`, off until enabled | A live check from an MCP client |
-| Outbound hardening, stage A | Secrets in the user's own text masked before a provider gets them; personal data counted, never changed | A live check, then a week of counts before any further stage |
+| Outbound hardening, stage A | Secrets in a request, tool results included, masked before a provider gets them; personal data counted, never changed | A live check, then a week of counts before any further stage |
 | Documents, stage 1 | PDF, docx and text files attached to a chat in the Commons App | A live check, chip styling |
 
 ## In progress

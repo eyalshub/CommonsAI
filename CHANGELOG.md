@@ -4,6 +4,14 @@ Notable changes, newest first. Planned work is in [ROADMAP.md](ROADMAP.md).
 
 ## Unreleased
 
+- **Memory admission:** a save is checked against a quote of the user's own words and hard rules; the judge can reject, and refuses one-off wishes and unsafe notes. The Inbox shows what was saved and what was rejected; `commons memory readmit` judges older memories again.
+- **Web search:** blocked search engines are an error instead of "no results", searches are cached and filtered, only opened pages count as sources, and replies are checked against them.
+- **Safety in the app chat:** a page address the model built asks you first; a refusal on the spend cap shows a card; background work waits at the daily cap.
+- **Agent Spaces:** a space's budget caps apply to each reply, the proposal card shows a line diff and the lead's model picks the tier on `commons-auto`.
+- **Routing:** versioned classifier prompts with a labeled test set and an A/B switch; `jev.unclear_p` (off by default) sends an underspecified code task to the strong rung.
+- **Integrations page:** the dashboard lists outside MCP servers and agent profiles.
+- **Fixes:** the tool-round cap applies to the app chat only, so outside agents keep their tools; a refused message stays in the composer and streamed text is whole.
+- **Demo:** `node scripts/demo.ts` runs the dashboard on invented data, free and offline; the README's GIF and screenshots are recorded from it.
 - **Recording:** `trajectory.store_bodies: none` now keeps no conversation text at all. Before, prompts, replies and tool text still reached the JSONL files and the turn and tool-call tables. With `none`, reflection has nothing to read, so memory no longer learns from conversations; use `delta` to keep that.
 - **Cache benchmark:** `npm run bench:cache` compares no memory, memory in `system` and memory in the newest message on one scripted chat, free and offline; `--paid` measures it at a provider.
 - **Documents:** attach PDF, docx, HTML and text files to a chat in the Commons App; the text is extracted and masked once and rides in the thread. PDF needs the `parse` service (`tools.documents.pdf_url`).
@@ -13,7 +21,7 @@ Notable changes, newest first. Planned work is in [ROADMAP.md](ROADMAP.md).
 - **Dependencies:** zod 4 and vitest 5 close every `npm audit` finding (zod high; vite, vitest and tinypool critical, dev only). CodeQL and Dependabot now run on the repository.
 - **First run:** `npm start` and `npm run dashboard` (a fresh one-time dashboard link) next to `npx commons`; the README opens with a five-minute quick start and a what-to-do-if table.
 - **Docker:** a `Dockerfile` and `compose.yaml` run Commons without Node. One volume holds config, keys and data; the port is published to `127.0.0.1` only; `COMMONS_BIND` (set by the image) and `COMMONS_PORT` are the only new settings.
-- **Outbound hardening (stage A):** secrets in the user's own text are masked before a provider receives them (`outbound.mask_secrets`); a detect-only sensor counts personal data in outbound text (`outbound.pii_detect`); three Overview tiles show requests with masked secrets, personal-data hits and secrets in tool results; `scripts/data-acl.ps1` reports and tightens access to the data and key files.
+- **Outbound hardening (stage A):** secrets in a request, tool results included, are replaced by markers before a provider receives them and put back in the answer (`outbound.mask_secrets`); a detect-only sensor counts personal data in outbound text (`outbound.pii_detect`); three Overview tiles show requests with masked secrets, personal-data hits and secrets in tool results; `scripts/data-acl.ps1` reports and tightens access to the data and key files.
 - **Providers:** a 402 cools the whole provider and falls back to another; error bodies are kept; a per-conversation spend warning (`spend.conversation_warn_usd`).
 - **Commons App:** the dashboard has a chat of its own, stored per chat, with branches, regenerate and edit, web tools and numbered citations, a tools picker, per-chat tasks, `ask_user` and `@read` runs that outlive the tab. Each reply shows its route, memory and cost.
 - **Signal redesign:** the dashboard has an icon rail, grouped pages with tabs, Dusk and Daylight themes and self-hosted fonts.

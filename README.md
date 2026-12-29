@@ -14,6 +14,7 @@
 
 <p align="center">
   <a href="#quick-start">Quick start</a> ·
+  <a href="#how-it-works">How it works</a> ·
   <a href="#what-you-get">What you get</a> ·
   <a href="#updating">Updating</a> ·
   <a href="BENCHMARKS.md">Benchmarks</a> ·
@@ -22,20 +23,15 @@
   <a href="CONTRIBUTING.md">Contributing</a>
 </p>
 
+<p align="center"><img alt="Commons on demo data: two chats, the second answering from memory, with model, route, cost and memories under each reply; then the Cost page and the recorded conversation" src="assets/demo.gif" width="90%"></p>
+<p align="center"><sub>Recorded from the real app on invented data, against a mock provider (<code>node scripts/demo.ts</code>).</sub></p>
+
+Commons sits between your coding agents or chat UIs and the model providers you pay. Every request passes through one place, so Commons can record it, price it, add what it remembers, pick the model and fall back when a provider fails.
+
 - **Memory that keeps the cache.** What it remembers goes into the newest message, so it does not break the provider's prompt cache. **82% of input tokens came from that cache**; at list prices that was worth $24.54 of $47.33 on the maintainer's recorded traffic, 2026-10-21 to 12-29 ([all measurements, dated](BENCHMARKS.md#11-what-the-cache-was-worth-2026-12-29)).
 - **Every call recorded and priced.** SQLite plus JSONL, secrets masked, unknown cost shown as unknown, a daily cap and per-client budgets.
 - **A cheaper model when it is enough.** `commons-auto` picks a model per chat, falls back on 429 and 5xx, and grades its own choices.
-- **Local and honest.** Loopback only, your keys, two runtime dependencies, and a plain list of [what is not proven yet](#memory-in-detail).
-
-Commons runs on your machine, between your chat UIs and agents and the model providers you pay. Every request passes through one place, so Commons can record it, price it, add what it remembers, pick the model and fall back when a provider fails. Your keys and data stay on your machine; only the calls to your providers leave it.
-
-## Why Commons
-
-A common way to add memory is to rewrite the system prompt, which changes the start of every request and throws away the provider's prompt cache. Commons adds what it remembers to the **newest user message** instead, so the cached prefix stays byte-identical: a replayed conversation keeps the same cache-read share (`test/replay.test.ts`). When a fact changes, the old memory is **superseded, never overwritten**, and a judge model decides whether two notes are the same, distinct or in conflict. Details are [below](#memory-in-detail).
-
-<p align="center"><img alt="The Commons dashboard (seeded demo data): spend and clients side by side" src="assets/screenshots/overview.png" width="80%"></p>
-<p align="center"><img alt="The Commons App: a chat reply written as a document, with a numbered source, a table and the route and cost below it (seeded demo data)" src="assets/screenshots/chat-document.jpg" width="80%"></p>
-<p align="center"><sub>The dashboard and the built-in chat. Under each reply: the model, its route, the cost, the memories used and a link to the recorded request.</sub></p>
+- **Local and honest.** Listens on loopback only, your keys, your data on your disk, two runtime dependencies, and a plain list of [what is not proven yet](#memory-in-detail).
 
 ## Quick start
 
@@ -67,7 +63,7 @@ The dashboard asks for a provider and a key on the first visit, tests it with on
 **4. Use it**
 
 - **In the browser:** the **Ask** page is a chat. Under each reply you see the model that answered, its route, the cost and the memories used.
-- **From Claude Code:** `ANTHROPIC_BASE_URL=http://localhost:4000`. **From anything OpenAI-compatible:** `OPENAI_BASE_URL=http://localhost:4000/v1`.
+- **From your own tools:** point them at Commons ([clients](#clients)).
 - **See what it did:** the Overview and Cost pages, or `npx commons cost --last` for the last conversation, request by request.
 
 **If something goes wrong**
@@ -106,24 +102,9 @@ Everything that is yours (`commons.yaml`, `.env`, the database, backups) lives i
 ```bash
 curl http://localhost:4000/v1/models      # the models Commons serves
 npx commons cost --last                   # what the last conversation cost, request by request
-npx commons dashboard                     # a fresh one-time link to the dashboard (the chat app is there too)
 ```
 
-**Point a client at it:** Claude Code with `ANTHROPIC_BASE_URL=http://localhost:4000`; anything OpenAI-compatible with `OPENAI_BASE_URL=http://localhost:4000/v1`; or just use the chat built into the dashboard.
-
-## What you get
-
-| | |
-|---|---|
-| **Record** | Every request and response in SQLite plus one JSONL file per conversation: tokens, cost, latency, tool calls, typed errors. Secrets are masked before anything is stored; `trajectory.store_bodies: none` keeps the numbers and none of the text. |
-| **Cost** | Per-request pricing from your catalog or the provider's report, cache hits counted, a daily warning and a hard cap, per-client budgets. Unknown cost is shown as unknown, never $0. |
-| **Memory** | Project-scoped memories, added by hand or drawn from finished conversations, injected into the newest message (never `system`, so the prompt cache survives). Hybrid vector and keyword search. |
-| **Routing** | `commons-auto` picks a model from the first message (a small classifier, or the optional Jev router), allows one upgrade, and falls back to the next model when a provider answers 429 or 5xx. Outcomes are graded, so the choice is measured. |
-| **Any model** | Claude Code on any OpenAI-compatible model (OpenRouter, DeepSeek, Ollama) through Anthropic ↔ OpenAI translation, streaming and tools included. |
-| **Commons App** | A chat in the dashboard with branches, web search and citations, tools, tasks and, for each reply, what Commons did (route, memory, cost). |
-| **Dashboard** | `/_commons/`: spend, conversations, memory, routing, errors and evaluations. It reads the database on its own thread and never slows a request. |
-| **Tools** | A token-protected tool server at `/tools` (web read and search, YouTube subtitles, cookbook), also over MCP at `/tools/mcp`. Each family is off until enabled. |
-| **Evaluation** | `compare` runs one prompt on several models; `eval`, `baseline`, `judge` and `eval-retrieval` measure routing, cost and memory search. |
+## How it works
 
 ```mermaid
 flowchart LR
@@ -140,6 +121,32 @@ flowchart LR
 ```
 
 Every step is bounded and fails open: Commons never makes a request slower without limit or pricier than a plain passthrough.
+
+### Why the memory goes into the newest message
+
+A common way to add memory is to rewrite the system prompt, which changes the start of every request and throws away the provider's prompt cache. Commons adds what it remembers to the **newest user message** instead, so the cached prefix stays byte-identical: a replayed conversation keeps the same cache-read share (`test/replay.test.ts`). When a fact changes, the old memory is **superseded, never overwritten**, and a judge model decides whether two notes are the same, distinct or in conflict. Details are [below](#memory-in-detail).
+
+## What you get
+
+| | |
+|---|---|
+| **Record** | Every request and response in SQLite plus one JSONL file per conversation: tokens, cost, latency, tool calls, typed errors. Secrets are masked before anything is stored; `trajectory.store_bodies: none` keeps the numbers and none of the text. |
+| **Cost** | Per-request pricing from your catalog or the provider's report, cache hits counted, a daily warning and a hard cap, per-client budgets. Unknown cost is shown as unknown, never $0. |
+| **Memory** | Project-scoped memories, added by hand or drawn from finished conversations, injected into the newest message (never `system`, so the prompt cache survives). Hybrid vector and keyword search. |
+| **Routing** | `commons-auto` picks a model from the first message (a small classifier, or the optional Jev router), allows one upgrade, and falls back to the next model when a provider answers 429 or 5xx. Outcomes are graded, so the choice is measured. |
+| **Any model** | Claude Code on any OpenAI-compatible model (OpenRouter, DeepSeek, Ollama) through Anthropic ↔ OpenAI translation, streaming and tools included. |
+| **Commons App** | A chat in the dashboard with branches, web search and citations, tools, tasks and, for each reply, what Commons did (route, memory, cost). |
+| **Dashboard** | `/_commons/`: spend, conversations, memory, routing, errors and evaluations. It reads the database on its own thread and never slows a request. |
+| **Tools** | A token-protected tool server at `/tools` (web read and search, YouTube subtitles, cookbook), also over MCP at `/tools/mcp`. Each family is off until enabled. |
+| **Evaluation** | `compare` runs one prompt on several models; `eval`, `baseline`, `judge` and `eval-retrieval` measure routing, cost and memory search. |
+
+## Screenshots
+
+| Chat: model, route, cost and memories under each reply | Overview: spend by day, against your daily cap |
+|---|---|
+| <img alt="A chat reply in the Commons App with its model, cost and memory count (demo data)" src="assets/screenshots/chat.png"> | <img alt="The Overview page: total spend, cost per question and a chart by day (demo data)" src="assets/screenshots/overview.png"> |
+
+<p align="center"><img alt="The Memory page: each memory with its kind, project, state and source (demo data)" src="assets/screenshots/memory.png" width="80%"></p>
 
 ## Memory in detail
 
@@ -186,25 +193,16 @@ Then restart `serve`. The database migrates itself when `serve` opens it; your `
 
 ## Measured on real use
 
-`commons baseline` snapshots the engine's metrics over a date range; `baseline diff` compares two. These are the maintainer's own traffic, as three windows of 30 days or less: **observations, not a controlled experiment** (the mix of work differs between windows).
+The maintainer's own traffic: **observations, not a controlled experiment**. Each number with its date and what it does not show is in [BENCHMARKS.md](BENCHMARKS.md).
 
-| Window | Conversations | Turns | Cost per turn, p50 | p95 | Cost per conversation, p50 | p95 | Cache-read share |
-|---|---:|---:|---:|---:|---:|---:|---:|
-| 2026-10-21 → 11-15 (before cost-aware routing) | 38 | 67 | $0.0038 | $0.031 | $0.0013 | $0.134 | 71.2% |
-| 2026-11-11 → 12-10 (routing and memory on) | 137 | 262 | $0.0064 | $0.264 | $0.0124 | $1.016 | 86.1% |
-| 2026-11-17 → 12-16 (v0.1.0) | 128 | 294 | $0.0044 | $0.205 | $0.0101 | $0.554 | 86.2% |
+| Measured | Result |
+|---|---|
+| Cost per turn, median, between two 30-day windows (to 2026-12-16) | 31% lower; the mix of work differs between windows |
+| Memory retrieval, synthetic 12-case set (2026-10-26) | Recall 0.727 → 0.909 after hybrid search and dedup |
+| Hand review of all 20 stored memories (2026-11-26) | 15 were wrong; the store was reset and an admission check built from the causes |
+| Agent steps replayed on a cheaper model (2026-12-21) | Same tool in 3 of 20, so no automatic downgrade |
 
-Between the last two windows the median turn got 31% cheaper and the 95th-percentile conversation 45% cheaper. The first window is a smaller, different kind of use. Rows with unknown cost are left out of the percentiles, never counted as $0. Measure your own: `npx commons baseline --range 30d --label mine`.
-
-Other measurements, each with its date and what it does not show ([full write-up](BENCHMARKS.md)):
-
-| Date | Measured | Result |
-|---|---|---|
-| 2026-10-26 | Memory retrieval on a synthetic 12-case set | Recall 0.727 → 0.909, MRR 0.65 → 0.783 after hybrid search and dedup |
-| 2026-11-26 | Hand review of all 20 stored memories | 15 wrong (75%); the store was reset, and an admission check was designed from the causes |
-| 2026-12-20 | Request-path embedding, 163 retrievals | 58% scored by cosine; a connection idle for 10+ minutes timed out 76% of the time; fixed by keeping it warm (effect not yet measured) |
-| 2026-12-17 | MT-Bench through the router | No number published: the judge failed its calibration (5 of 6) |
-| 2026-12-21 | Replaying 20 agent steps on a cheaper model | Same tool in 3 of 20; gate not met, so no downgrade |
+Measure your own: `npx commons baseline --range 30d --label mine`.
 
 ## Security and privacy
 
@@ -220,7 +218,7 @@ Commons sits on the path of every prompt and every key, so its security model is
 | **Untrusted input** | Results of web tools are withheld from reflection, so a fetched page cannot write itself into memory. |
 | **Spending** | A daily hard cap refuses new requests before any routing call is paid for, with per-client budgets and rate limits. Dashboard actions that call a model show an estimate first, under their own cap. |
 
-**What it does not do yet:** it does not mask personal data (only counts it), does not mask secrets inside tool results (it counts them), does not encrypt the database or backups itself, and the Jev router path and `compare` replays are not covered by outbound masking. The counts decide which of these are worth building.
+**What it does not do yet:** it counts personal data but does not mask it; secret detection is by pattern, and images, tool definitions and signed thinking blocks are not scanned; the database and backups are not encrypted by Commons.
 
 To report a vulnerability, see [SECURITY.md](SECURITY.md).
 
