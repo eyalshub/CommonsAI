@@ -229,14 +229,11 @@ export async function chatRoute(deps: DashboardDeps, req: IncomingMessage, res: 
   const docIds = [...branch.flatMap((m) => m.parts), ...(b.parts ?? [])].flatMap((p) => (p.type === "doc" ? [p.file_id] : []));
   const files = chats.filesOf(b.chat_id, docIds);
   const messages = threadMessages(branch, b.parts, files);
-  let urls: UrlOrigins | undefined;
-  if (space) {
-    urls = new UrlOrigins((t) => deps.store.hasSecret(t));
-    urls.earlier(branch.flatMap((m) => m.parts));
-    for (const p of [...branch.flatMap((m) => (m.role === "user" ? m.parts : [])), ...(b.parts ?? [])]) {
-      if (p.type === "text") urls.user(p.text);
-      else if (p.type === "doc") urls.user(files.get(p.file_id)?.text ?? "");
-    }
+  const urls = new UrlOrigins((t) => deps.store.hasSecret(t));
+  urls.earlier(branch.flatMap((m) => m.parts));
+  for (const p of [...branch.flatMap((m) => (m.role === "user" ? m.parts : [])), ...(b.parts ?? [])]) {
+    if (p.type === "text") urls.user(p.text);
+    else if (p.type === "doc") urls.user(files.get(p.file_id)?.text ?? "");
   }
   // an @read message goes to the agent (the router's own test), which has its own tools and a run record (§10a)
   const readAgent = deps.config.routing.read_agent;
@@ -356,7 +353,7 @@ export async function chatRoute(deps: DashboardDeps, req: IncomingMessage, res: 
       client: matched.name,
       chatId: b.chat_id,
       spaceId,
-      ...(urls ? { urls } : {}),
+      urls,
       ask: async (question, options, kind) => {
         const q = deps.store.mask(question);
         const opts = options.map((x) => deps.store.mask(x));

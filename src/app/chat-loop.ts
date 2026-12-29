@@ -87,7 +87,7 @@ export type LoopOpts = {
   chatId: string; // the chat being answered
   spaceId: string | null; // its space: search_chats and view_chat stay inside it
   ask(question: string, options: string[], kind?: "url"): Promise<string>; // ask_user (and the address card): the question to the page, the answer back
-  urls?: UrlOrigins; // set for a space chat only: a page tool asks before it opens an address the model built
+  urls?: UrlOrigins; // every app chat: a page tool asks before it opens an address the model built
   signal: AbortSignal; // the page left
   mask(text: string): string;
   round(messages: Msg[], tools: ReturnType<typeof toolDefinitions> | null, n: number, final: boolean): Promise<RoundResult>; // final: a cap is hit, no more tool calls

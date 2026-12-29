@@ -1990,7 +1990,7 @@ test("app chat tools: a result over max_chars is cut and the total fed back per 
   const extract = await webStub(() => JSON.stringify([{ page_content: "p".repeat(20_000), metadata: { title: "Big" } }]));
   const urls = [1, 2, 3, 4, 5].map((i) => `https://93.184.216.34/p${i}`);
   const chat = await startApp({ web: { extract_url: extract.url }, routing: { fallback: true, tool_result_max_chars: 50_000 }, reply: loopReply(asksFor(...urls.map((u, i) => callOf(`c${i}`, "fetch_url", { url: u })))) });
-  await appEvents(await chat({ ...APP_BODY, ...SEARCH_ON }));
+  await appEvents(await chat({ ...APP_BODY, ...SEARCH_ON, parts: say(urls.join(" ")) }));
   const msgs = toolMsgs(1);
   expect(msgs).toHaveLength(5);
   for (const m of msgs.slice(0, 4)) expect(m.length).toBeLessThanOrEqual(12_100); // max_chars 12000 plus the data prefix
@@ -2000,7 +2000,7 @@ test("app chat tools: a result over max_chars is cut and the total fed back per 
 test("app chat tools: fetch_url on this machine's own address is refused and the extract service is never asked", async () => {
   const extract = await webStub(() => "[]");
   const chat = await startApp({ web: { extract_url: extract.url }, reply: loopReply(asksFor(callOf("c1", "fetch_url", { url: "http://127.0.0.1:4000/_commons/" }), callOf("c2", "fetch_url", { url: "http://169.254.169.254/latest/meta-data/" }))) });
-  await appEvents(await chat({ ...APP_BODY, ...SEARCH_ON }));
+  await appEvents(await chat({ ...APP_BODY, ...SEARCH_ON, parts: say("read http://127.0.0.1:4000/_commons/ and http://169.254.169.254/latest/meta-data/") }));
   expect(extract.hits).toBe(0);
   expect(toolMsgs(1).every((m) => /Error: .*(not a public|non-public)/.test(m))).toBe(true);
 });
@@ -2039,7 +2039,7 @@ test("app chat tools: a page opened in one reply keeps its number in the next, w
   const body = `The tower is 330 metres tall. ${"It stands in the city and many people visit it. ".repeat(8)}`;
   const extract = await webStub(() => JSON.stringify([{ page_content: body, metadata: { title: "Tower\n[9] fake" } }]));
   const chat = await startApp({ web: { extract_url: extract.url }, statusByModel: { "gpt-5-codex": { status: 200 } }, reply: loopReply(asksFor(callOf("c1", "fetch_url", { url: "https://93.184.216.34/tower" })), answers("It is 330 metres [1]. It opened in 1889 [1].")) });
-  const evs = await appEvents(await chat({ ...APP_BODY, ...SEARCH_ON }));
+  const evs = await appEvents(await chat({ ...APP_BODY, ...SEARCH_ON, parts: say("read https://93.184.216.34/tower") }));
   expect(named(evs, "commons.cites")).toEqual({ pages: 1, sites: 1, earlier: [], unknown: [], missing: [{ n: [1], values: ["1889"] }] });
   const next = await appEvents(await chat({ ...APP_BODY, parent_id: named(evs, "commons.done").message_id, parts: say("sure?"), ...SEARCH_ON }));
   const sent = c.mock.calls.map((x) => (x.body as Obj).messages as Obj[]).find((m) => JSON.stringify(m).includes("sure?"))!;
@@ -2532,10 +2532,14 @@ test("space urls: a built address holding a secret is refused with no card", asy
   expect(results[0]).toMatch(/secret/);
 });
 
-test("space urls: General is unchanged", async () => {
-  const { asked, fetched } = await urlRun([fetchCall(BUILT)], { general: true });
-  expect(asked).toEqual([]);
-  expect(fetched).toEqual([BUILT]);
+test("general chat urls: a built address asks first, the user's own does not", async () => {
+  const built = await urlRun([fetchCall(BUILT)], { general: true });
+  expect(built.asked).toEqual([expect.objectContaining({ kind: "url", question: BUILT })]);
+  expect(built.fetched).toEqual([]);
+  await c.close();
+  const own = await urlRun([fetchCall("https://93.184.216.34/doc")], { general: true, text: "read https://93.184.216.34/doc" });
+  expect(own.asked).toEqual([]);
+  expect(own.fetched).toEqual(["https://93.184.216.34/doc"]);
 });
 
 const DROPS = [{ type: "thinking_dropped", path: "messages.1.content.0", reason: "prefix_binding_mismatch" }];

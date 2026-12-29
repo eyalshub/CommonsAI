@@ -1,7 +1,7 @@
 import type { Part } from "./chats.ts";
 
 /**
- * Where a page address came from (space chats): the page tools run freely only for one the user wrote or an outside result gave,
+ * Where a page address came from: the page tools run freely only for one the user wrote or an outside result gave,
  * because an address the model built can carry conversation text out. One object per reply.
  */
 const PAGE_TOOLS = new Set(["fetch_url", "geo_scrape", "geo_compare", "reach_read", "reach_subtitle"]);
