@@ -34,9 +34,9 @@ Where Commons stands, milestone by milestone. A milestone starts from a need see
 
 ## In progress
 
-- **Agent Spaces:** spaces of agents and skills for the app chat. Files, the Spaces page, chat in a space, skills on demand and a wizard that drafts a space from a description are built; knowledge, delegation and budgets come later.
-- **Memory admission:** only what the user said, checked against a quote of their own words, becomes a memory. The quotes and the rejected state are built; the check is not applied to saves yet.
-- **Outside MCP servers:** their tools mounted on `/tools` per client profile. The client and the mounting are built, off by default; a dashboard page is next.
+- **Agent Spaces:** spaces of agents and skills for the app chat. Files, the Spaces page, chat in a space, skills on demand and a wizard that drafts a space from a description are built; budget caps per reply are enforced; knowledge and delegation come later.
+- **Memory admission:** only what the user said, checked against a quote of their own words, becomes a memory. The quotes, the rejected state and the check before a save are built.
+- **Outside MCP servers:** their tools mounted on `/tools` per client profile. The client and the mounting are built, off by default; the dashboard’s Integrations page lists them.
 
 ## Next
 

@@ -136,7 +136,7 @@ tools:
     enabled: false          # true connects OUT to the MCP servers below (Streamable HTTP only) and mounts their allowed tools
     servers: {}             # name: { url: http://127.0.0.1:9000/mcp, token_env: NAME, allow: [tool], clients: [profile], timeout_ms: 15000, max_chars: 8000, max_concurrency: 2 }; clients default [] = nobody sees it
 
-guardrails:
+guardrails:                 # only enabled is read today; the other keys wait for the scan stages
   enabled: false            # passive sensor on new client requests
   judge_model: null         # e.g. an Ollama model name in the catalog; null = layer one only
   allow_free_judge: false
