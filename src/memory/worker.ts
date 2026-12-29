@@ -55,12 +55,12 @@ export type Maintenance = { promoted: number; savedFromSchedule: number; expired
 const EMBED_PER_PASS = 20;
 
 /** Spec §10.6: linked due rows promote directly; parentless ones go through the save (§10.2) and are then dropped; old superseded rows expire. */
-export async function maintain(db: DatabaseSync, save: Omit<SaveDeps, "store">, today: string, log: (e: TypedError) => void, event?: (e: EventInput) => void): Promise<Maintenance> {
+export async function maintain(db: DatabaseSync, save: Omit<SaveDeps, "store">, today: string, log: (e: TypedError) => void, event?: (e: EventInput) => void, paused = false): Promise<Maintenance> {
   const raw = new MemoryStore(db, (t) => t); // stored text is already masked; masking it again degrades it (memory-store.md §3)
   const promoted = raw.promoteDue(today, "maintenance").length;
   let savedFromSchedule = 0;
   let failed = 0;
-  for (const row of raw.dueUnlinked(today)) {
+  for (const row of paused ? [] : raw.dueUnlinked(today)) { // a save asks the judge and the embedder: paid
     const input: MemoryInput = { kind: row.kind, title: row.title, content: row.content, project: row.project, valid_from: row.valid_from, confidence: row.confidence };
     if (row.recorded_by !== null) input.recorded_by = row.recorded_by;
     if (row.source_conversation_id !== null) input.source_conversation_id = row.source_conversation_id;
@@ -79,7 +79,7 @@ export async function maintain(db: DatabaseSync, save: Omit<SaveDeps, "store">, 
   const expired = raw.expireSuperseded(today, undefined, "maintenance");
   // visible rows saved without a vector (the embedder failed or was off): the save's embedder and text, so a re-embedded row matches a saved one
   let embedded = 0;
-  const missing = save.embedOf
+  const missing = save.embedOf && !paused
     ? (db.prepare("select id, title, content from memories where embedding is null and state in ('active', 'scheduled') order by created_at, id limit ?").all(EMBED_PER_PASS) as { id: string; title: string; content: string }[])
     : [];
   for (const row of missing) {
@@ -95,6 +95,7 @@ export type WorkerDeps = {
   /** Stage 2 §8: the direct path's save deps bound to a conversation, with the direct judge; absent = no direct path. */
   direct?: (conversationId: string) => SaveDeps;
   event?: (e: EventInput) => void; // maintenance results and failures (M6 Task 2)
+  paused?: () => boolean; // the day's spend limit is reached: no paid call, the work waits
 };
 
 /** Memory Stage 1c: the first sensor check after start; later ones follow each hourly maintenance pass. */
@@ -121,13 +122,13 @@ export function startWorker(deps: WorkerDeps, opts: { pollMs?: number; maintainM
     for (const a of sensorAlerts(db, new Date(deps.reflect.now()))) deps.log({ code: a.code, owner: "commons", retry: "never", message: a.message });
   };
   const maintainOnce = async (sensors = true) => {
-    const m = await maintain(db, deps.save, deps.reflect.today(), deps.log, deps.event);
+    const m = await maintain(db, deps.save, deps.reflect.today(), deps.log, deps.event, deps.paused?.());
     deps.log(m);
     deps.event?.({ kind: "maintenance", code: "maintenance.done", json: m });
     if (sensors) await sensorsOnce();
   };
   const reflectClaimed = async (id: string) => {
-    if (skippedProject(db, id, deps.skipProjects) || !claim(db, id, deps.reflect.now())) return; // the hook's request names any conversation
+    if (deps.paused?.() || skippedProject(db, id, deps.skipProjects) || !claim(db, id, deps.reflect.now())) return; // the hook's request names any conversation
     try {
       await reflectConversation(deps.reflect, id);
     } finally {
@@ -135,6 +136,7 @@ export function startWorker(deps: WorkerDeps, opts: { pollMs?: number; maintainM
     }
   };
   const reflectOnce = async () => {
+    if (deps.paused?.()) return;
     await directOnce(deps); // first: a "remember that" does not wait for the quiet minutes
     const id = pickConversation(db, deps.reflect.now(), deps.quietMinutes, [], deps.skipProjects);
     if (id) await reflectClaimed(id);

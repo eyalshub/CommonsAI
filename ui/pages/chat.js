@@ -18,7 +18,7 @@ import { IMAGES_MAX, readImage, safeImage } from "../lib/chat/image.js";
 import { DOC_MAX, docAccept, docChips, docChipView, isDocFile } from "../lib/chat/doc.js";
 import { chatsChanged } from "../lib/chat/history.js";
 import { diffHunks, lineDiff } from "../lib/chat/diff.js";
-import { appWarning, citeNotes, displayPath, footerModel, httpHref, langOf, newChatId, replyText, runView, searchWarning, servedModel, stopKey, toolsFor, toolSummary } from "../lib/chat/view.js";
+import { appWarning, citeNotes, displayPath, footerModel, httpHref, langOf, newChatId, replyText, runView, searchWarning, servedModel, stopKey, stopKind, toolsFor, toolSummary } from "../lib/chat/view.js";
 
 /** @typedef {import("../lib/chat/view.js").Msg} Msg */
 /** @typedef {import("../lib/chat/reducer.js").Reply} Reply */
@@ -188,6 +188,7 @@ async function run({ parentId, parts }) {
   const names = toolsFor({ search: thread.search, picked: thread.picked }).filter((n) => thread.toolList?.tools.some((x) => x.name === n));
   const reply = /** @type {Msg & { role: "assistant" }} */ ({ id: `live${++seq}`, role: "assistant", reply: { ...emptyReply(), searchOn: names.includes("search_web") } });
   thread.editing = null;
+  addedToday = false;
   const before = thread.leaf;
   thread.leaf = parentId;
   thread.pending = [...(parts ? [/** @type {Msg} */ ({ id: `live${++seq}`, role: "user", text: parts.map((p) => (p.type === "text" ? p.text : "")).join(""), images: parts.flatMap((p) => (p.type === "image" ? [p.data_url] : [])), docs: parts.flatMap((p) => (p.type === "doc" ? [{ name: thread.fileNames.get(p.file_id) ?? p.file_id }] : [])) })] : []), reply];
@@ -204,8 +205,8 @@ async function run({ parentId, parts }) {
     if (ctrl.signal.aborted) reply.reply = stopReply(reply.reply);
     else if (reply.reply.status === "streaming") reply.reply = failReply(reply.reply, t("chat.cut"));
   } catch (e) {
-    const status = /** @type {{ status?: number }} */ (e).status;
-    reply.reply = ctrl.signal.aborted ? stopReply(reply.reply) : failReply(reply.reply, /** @type {Error} */ (e).message, status ? String(status) : undefined);
+    const { status, code } = /** @type {{ status?: number, code?: string }} */ (e);
+    reply.reply = ctrl.signal.aborted ? stopReply(reply.reply) : failReply(reply.reply, /** @type {Error} */ (e).message, code ?? (status ? String(status) : undefined));
   }
   if (thread.ctrl !== ctrl) return notify(); // left for another chat: say nothing about the old reply
   const r = reply.reply;
@@ -511,6 +512,39 @@ export function toolCards(calls) {
   </div>`;
 }
 
+/** Money was added from a stop card; the next send forgets it. */
+let addedToday = false;
+/** Where each provider's credit is bought: Commons cannot buy it. */
+const BILLING = [["OpenRouter", "https://openrouter.ai/settings/credits"], ["Anthropic", "https://console.anthropic.com/settings/billing"], ["OpenAI", "https://platform.openai.com/settings/organization/billing"]];
+
+/** @param {number} usd */
+async function addToday(usd) {
+  try {
+    await post("spend/allow", { usd });
+    addedToday = true;
+  } catch (e) {
+    alert(/** @type {Error} */ (e).message);
+  }
+  notify();
+}
+
+/** Under a refused reply: what stopped it and the way on. @param {string} code @param {string} message */
+function stopCard(code, message) {
+  const kind = stopKind(code, message);
+  if (!kind) return null;
+  const why = kind === "daily" ? t("chat.stop.daily") : kind === "client" ? t("chat.stop.client") : t("chat.stop.credit");
+  return html`<div class="ask-card" role="group" aria-label=${why}>
+    <p dir="auto" class="ask-question">${why}</p>
+    ${kind === "daily"
+      ? addedToday
+        ? html`<p class="muted">${t("chat.stop.added")}</p>`
+        : html`<div class="ask-options">${[1, 5].map((usd) => html`<button key=${usd} type="button" class="btn" onClick=${() => void addToday(usd)}>${t("chat.stop.add", { usd })}</button>`)}</div>`
+      : kind === "credit"
+        ? html`<div class="ask-options">${BILLING.map(([name, url]) => html`<a key=${name} class="btn" href=${url} target="_blank" rel="noopener noreferrer">${name}</a>`)}</div>`
+        : null}
+  </div>`;
+}
+
 /** @param {Msg & { role: "assistant" }} m */
 function replyView(m) {
   const r = m.reply;
@@ -523,7 +557,7 @@ function replyView(m) {
     ${r.parts.map((p, i) => {
       if (p.type === "reasoning") return html`<details key=${i} class="msg-reasoning"><summary>${t("chat.reasoning")}</summary><div class="md">${renderMarkdown(p.text, cacheFor(`${m.id}:${i}`))}</div></details>`;
       if (p.type === "text") return html`<div key=${i} class="md">${renderMarkdown(p.text, cacheFor(`${m.id}:${i}`), r.sources)}</div>`;
-      return html`<p key=${i} class="error msg-error"><strong>${t("chat.errorCode", { code: p.code })}</strong> <span dir="auto">${p.message}</span></p>`;
+      return html`<div key=${i}><p class="error msg-error"><strong>${t("chat.errorCode", { code: p.code })}</strong> <span dir="auto">${p.message}</span></p>${stopCard(p.code, p.message)}</div>`;
     })}
     ${streaming && !r.parts.length ? html`<p class="muted msg-wait">${t("chat.waiting")}</p>` : null}
     ${r.status === "done" && !hasText && !hasError ? html`<p class="muted">${t("chat.empty")}</p>` : null}

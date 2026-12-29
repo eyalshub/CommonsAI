@@ -19,7 +19,7 @@ import { createDashboard } from "./dashboard/http.ts";
 import { startReader, warmUp } from "./dashboard/reader.ts";
 import type { Range } from "./measure/metrics.ts";
 import { rangeWindow } from "./measure/queries.ts";
-import { DASHBOARD_PURPOSE } from "./models/spend.ts";
+import { backgroundPause, DASHBOARD_PURPOSE } from "./models/spend.ts";
 import { admissionCases, admissionEval, benchmarkEstimate, retrievalEval, runEval } from "./measure/eval.ts";
 import { runJudge } from "./measure/judge.ts";
 import { type PriceOverride, priceRequests, renderCostTable } from "./models/cost.ts";
@@ -211,6 +211,7 @@ function serve(): void {
   // the dashboard's reflection, judge and embedding calls carry the "dashboard." purpose prefix, so the daily spend cap counts them
   const dashboardWorker = config.memory.enabled ? workerDeps(config, store, sink, runId, DASHBOARD_PURPOSE) : undefined;
   let handle: ReturnType<typeof startWorker> | undefined; // set once the worker starts, inside listen
+  const paused = backgroundPause({ db, config, catalog, log, event: sink.event });
   const deps: ServerDeps = {
     config, catalog, store, turns: new TurnTracker(store), context, log, event: sink.event, runId, cooldowns: new Cooldowns(),
     worker: { request: (id) => handle?.request(id) ?? false }, // the SessionEnd hook (M7 §10); false before the worker runs or with memory off
@@ -236,13 +237,13 @@ function serve(): void {
     Object.assign(config, loadConfig(flags.config, process.env, { allowMissingKeys: true }), { port: config.port });
     opts.ownSecrets.splice(0, Infinity, ...ownSecrets(config)); // the store's masker holds this array: the new key is masked from now on
     discovery.start();
-    if (!handle && config.memory.enabled && !reflectionKeyMissing(config)) handle = startWorker(workerDeps(config, store, sink, runId));
+    if (!handle && config.memory.enabled && !reflectionKeyMissing(config)) handle = startWorker({ ...workerDeps(config, store, sink, runId), paused });
   };
   // loopback only: the provider keys sit behind this port. The one exception is COMMONS_BIND, set by the Docker image, whose compose file publishes the port to the host's 127.0.0.1 only
   const bind = process.env.COMMONS_BIND || "127.0.0.1";
   if (bind !== "127.0.0.1") console.log(`listening on ${bind} inside a container: publish the port to 127.0.0.1 only (see compose.yaml); never to 0.0.0.0`);
   server.listen(config.port, bind, () => {
-    if (worker && !setup) handle = startWorker(worker); // keyless: paused until the dashboard saves a key (reload)
+    if (worker && !setup) handle = startWorker({ ...worker, paused }); // keyless: paused until the dashboard saves a key (reload)
     discovery.start();
     warm?.touch();
     // M10.5 §4.2: today's backup at start, then an hourly check (a no-op once today's copy exists); a failure never stops serve

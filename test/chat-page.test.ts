@@ -83,6 +83,26 @@ test("a refused message stays on screen with its reason, and its text goes back 
   expect(sent.map((b) => b.parent_id)).toEqual(["a1", "a1"]);
 });
 
+test("the day's spend cap: a stop card adds money and keeps the message; a client's own cap offers no button", async () => {
+  const cap = (code: string) => () => json(403, { error: { message: "limit reached", type: "invalid_request_error", code } });
+  reply = cap("client_spend_cap");
+  send("hello");
+  await tick(20);
+  expect(shown()).toContain("limits.daily_usd");
+  expect(button("Add $1 for today")).toBeUndefined();
+  reply = cap("spend_cap");
+  page.submit();
+  await tick(20);
+  const posted: unknown[] = [];
+  const real = fetch;
+  vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => (url.endsWith("spend/allow") ? (posted.push(JSON.parse(String(init!.body))), json(200, {})) : real(url, init)));
+  button("Add $1 for today").props.onClick();
+  await tick(20);
+  expect(posted).toEqual([{ usd: 1 }]);
+  expect(shown()).toContain("Added. Send the message again.");
+  expect(page.state.draft).toBe("hello");
+});
+
 test("a refusal does not overwrite what was typed meanwhile", async () => {
   reply = refuse;
   send("first try");

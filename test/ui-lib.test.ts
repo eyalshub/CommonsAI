@@ -622,8 +622,12 @@ describe("stage 6 pages", () => {
   test("cost models: groups with the total beside unknown rows (never $0), unknown rows with the reason, prices per engine run, the chart's series", () => {
     const groups = [{ key: "claude-haiku-4-5", agent: 0.5, side: 0, overhead: 0.0012345, unknown_rows: 0, total: 0.5012345, reported: 0.5, priced: 0.0012345 }, { key: "mystery", agent: 0, side: 0, overhead: 0, unknown_rows: 3, total: 0, reported: 0, priced: 0 }];
     const t = costTable(groups, "model");
-    expect(t.columns).toEqual(["Model", "Agent (known)", "Side (known)", "Overhead (known)", "Total", "Reported", "Priced", "Unknown rows"]);
-    expect(cells(t.rows[0])).toEqual(["claude-haiku-4-5", "$0.50", "$0.00", "$0.001235", "$0.50", "$0.50", "$0.001235", "0"]);
+    expect(t.columns).toEqual(["Model", "Agent (known)", "Side (known)", "Overhead (known)", "Total", "Reported", "Priced", "Unknown rows", "Tokens in", "Tokens out", "$ / 1M tokens", "Success"]);
+    const more = costTable([{ ...groups[0], input_tokens: 1200, output_tokens: 30, usd_per_mtok: 3.5 }], "model", [{ family: "code", model: "claude-haiku-4-5", success: 0.8, graded: 12 }, { family: "deep", model: "claude-haiku-4-5", success: null, graded: 1 }]);
+    expect(cells(more.rows[0]).slice(8)).toEqual(["1,200", "30", "$3.50", "code 80% (12)"]);
+    expect(cells(t.rows[1]).slice(8)).toEqual(["0", "0", "—", "—"]);
+    expect(costTable(groups, "day").columns).toHaveLength(8);
+    expect(cells(t.rows[0]).slice(0, 8)).toEqual(["claude-haiku-4-5", "$0.50", "$0.00", "$0.001235", "$0.50", "$0.50", "$0.001235", "0"]);
     expect(cells(t.rows[1])[4]).toBe("unknown (3 rows)");
     const u = unknownTable([{ request_id: "rq1", conversation_id: "cv1", at: T, model: "mystery", reason: "no_price" }, { request_id: "rq2", conversation_id: "cv1", at: T, model: "m", reason: "null_usage" }], "UTC");
     expect(u.rows.map((r) => cells(r)[3])).toEqual(["no price for the model", "usage not reported"]);
@@ -1320,7 +1324,7 @@ describe("chat stream", () => {
   });
 });
 
-import { appWarning, citeNotes, displayPath, footerModel, httpHref, langOf, newChatId, runView, searchWarning, stopKey, toolsFor, toolSummary } from "../ui/lib/chat/view.js";
+import { appWarning, citeNotes, displayPath, footerModel, httpHref, langOf, newChatId, runView, searchWarning, stopKey, stopKind, toolsFor, toolSummary } from "../ui/lib/chat/view.js";
 import { leafFrom, pathTo, siblings } from "../ui/lib/chat/tree.js";
 import { dayGroups } from "../ui/lib/chat/history.js";
 import { IMAGE_MAX_BYTES, readImage, safeImage } from "../ui/lib/chat/image.js";
@@ -1438,6 +1442,13 @@ describe("chat view", () => {
   test("langOf: Hebrew text gets lang=he, other text none", () => {
     expect(langOf("שלום world")).toBe("he");
     expect(langOf("hello")).toBeUndefined();
+  });
+
+  test("stopKind: which limit stopped a reply, by code or by the provider's words", () => {
+    expect(stopKind("spend_cap", "")).toBe("daily");
+    expect(stopKind("client_spend_cap", "")).toBe("client");
+    for (const [code, message] of [["402", ""], ["upstream.http_402", ""], ["insufficient_quota", ""], ["upstream.http_400", "Your credit balance is too low"]]) expect(stopKind(code, message)).toBe("credit");
+    expect(stopKind("client_rate_limit", "rpm reached")).toBeNull();
   });
 
   test("stopKey: Esc stops a reply, but not while an input method is composing", () => {

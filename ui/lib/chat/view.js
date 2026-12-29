@@ -100,6 +100,17 @@ export function footerModel(r) {
 /** Esc stops the reply, except while an input method composes (there Esc cancels the composition). @param {{ key: string, isComposing: boolean, keyCode: number }} e */
 export const stopKey = (e) => e.key === "Escape" && !e.isComposing && e.keyCode !== 229;
 
+/**
+ * Which money limit stopped a reply: Commons's day, this client's own, or the provider's credit; null for any other error.
+ * Providers name an empty account differently (402, OpenAI's `insufficient_quota`, Anthropic's 400 text).
+ * @param {string} code @param {string} message
+ */
+export const stopKind = (code, message) =>
+  code === "spend_cap" ? "daily"
+  : code === "client_spend_cap" ? "client"
+  : code === "402" || code === "upstream.http_402" || /credit balance|insufficient_quota|insufficient credits/i.test(`${code} ${message}`) ? "credit"
+  : null;
+
 /** The `lang` for a message: "he" when it holds Hebrew letters (so a screen reader switches voice), else none (the page's "en"). @param {string} text */
 export const langOf = (text) => (/[\u0590-\u05FF]/.test(text) ? "he" : undefined);
 

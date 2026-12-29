@@ -22,6 +22,7 @@ import { JEV_PROMPT_VERSION } from "../src/routing/jev.ts";
 import { jevHash, JEV_VERSIONS } from "../src/core/route-prompts.ts";
 import { buildBaseline, writeBaseline } from "../src/measure/baseline.ts";
 import type { DatabaseSync } from "node:sqlite";
+import { cost } from "../src/measure/queries.ts";
 
 const fixture = readFileSync("fixtures/claude-code-loop.jsonl", "utf8").trim().split("\n").map((l) => JSON.parse(l) as FixtureLine);
 const SMALL = { requests: 600, bigBodies: 3, conversations: 40, memories: 60, audits: 120, contextItems: 300, events: 200 };
@@ -757,4 +758,15 @@ test("GET /routing has prompt_ab null with one arm and two arms side by side wit
   } finally {
     delete JEV_VERSIONS.vTestDash;
   }
+});
+
+test("cost by group: tokens per key, and a price per million from the priced rows only", () => {
+  const db = openDb(":memory:");
+  db.prepare("insert into conversations(id, conversation_key, client, first_at, last_at) values ('c', 'k', 'x', 't', 't')").run();
+  const add = db.prepare("insert into requests(id, conversation_id, seq, at, endpoint, origin, requested_model, served_model, served_provider, stream, usage_input, usage_output, cost_usd, duration_ms) values (?, 'c', ?, '2026-10-25T10:00:00.000Z', 'messages', 'client', 'mystery', 'mystery', 'p', 0, ?, ?, ?, 1)");
+  add.run("a", 1, 400_000, 100_000, 3);
+  add.run("b", 2, 1_000_000, 0, null); // unknown cost: its tokens count, its price does not
+  const [g] = cost(db, { from: "2026-10-25", to: "2026-10-25", fromIso: "2026-10-25T00:00:00.000Z", toIso: "2026-10-26T00:00:00.000Z", tz: "UTC", days: 1 }, "model").groups;
+  expect(g).toMatchObject({ input_tokens: 1_400_000, output_tokens: 100_000, usd_per_mtok: 6 });
+  db.close();
 });

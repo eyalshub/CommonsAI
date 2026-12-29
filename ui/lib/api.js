@@ -4,10 +4,11 @@
 export const API = "/_commons/api/v1/";
 
 export class ApiError extends Error {
-  /** @param {number} status @param {string} message */
-  constructor(status, message) {
+  /** @param {number} status @param {string} message @param {string} [code] a /v1 refusal's code (`spend_cap`) */
+  constructor(status, message, code) {
     super(message);
     this.status = status;
+    this.code = code;
   }
 }
 
@@ -17,7 +18,7 @@ async function answer(res) {
   if (res.ok) return body;
   if (res.status === 401) throw new ApiError(401, "The dashboard session ended (serve restarted?). Open a fresh link: run `commons dashboard`.");
   // the dashboard's own errors are a string; a refusal of the /v1 pipeline (POST chat) is `{ message, type, code }`
-  throw new ApiError(res.status, body?.error?.message ?? body?.error ?? `${res.status} ${res.statusText}`);
+  throw new ApiError(res.status, body?.error?.message ?? body?.error ?? `${res.status} ${res.statusText}`, body?.error?.code ? String(body.error.code) : undefined);
 }
 
 /** GET a route; empty query values are left out. A 503 (the reader restarting) is tried once more. @param {string} path @param {Record<string, string | number | boolean | null | undefined>} [query] */

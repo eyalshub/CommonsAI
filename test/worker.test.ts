@@ -54,6 +54,24 @@ const conv = (db: DatabaseSync, id: string) =>
   db.prepare("select reflected_through, reflecting_since, last_failure from conversations where id = ?").get(id) as { reflected_through: number; reflecting_since: string | null; last_failure: string | null };
 const input = (title: string, content: string, extra: Partial<MemoryInput> = {}): MemoryInput => ({ kind: "fact", title, content, project: "shop", ...extra });
 
+test("paused: no reflection; the conversation is reflected on the first tick after", async () => {
+  const db = openDb(":memory:");
+  seed(db, "cv_a");
+  let asks = 0;
+  const { deps } = worker(db, async (id) => (asks++, reply(`About ${id}`)));
+  let paused = true;
+  const w = startWorker({ ...deps, paused: () => paused }, { pollMs: 1e9, maintainMs: 1e9 });
+  await w.tick();
+  w.request("cv_a"); // the SessionEnd hook is paused too
+  await w.tick();
+  expect(asks).toBe(0);
+  expect(conv(db, "cv_a")).toEqual({ reflected_through: 0, reflecting_since: null, last_failure: null });
+  paused = false;
+  await w.tick();
+  expect(asks).toBe(1);
+  await w.stop();
+});
+
 test("pickConversation: quiet conversation with new turns is picked; one with a client request inside the quiet window is not", () => {
   const db = openDb(":memory:");
   seed(db, "cv_busy", { lastClient: minutesAgo(5) });

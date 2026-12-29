@@ -652,20 +652,28 @@ export function cost(db: DatabaseSync, w: Window, group: CostGroup) {
     : r.origin === "client" && r.purpose == null ? "agent" : r.purpose ?? "unknown";
   // one pass, in row order: each key's spend and its reported and priced sums (rounded once at the end, as before)
   const spend = spendOf([]);
-  const byKey = new Map<string, { spend: Spend; reported: number; priced: number }>();
+  const byKey = new Map<string, { spend: Spend; reported: number; priced: number; input: number; output: number; pricedUsd: number; pricedTokens: number }>();
   const unknown: { request_id: string; conversation_id: string; at: string; model: string; reason: RowCost["reason"] }[] = [];
   for (const r of rows) {
     const c = costs(r);
     if (!c) continue;
     addCost(spend, c);
     const k = key(r);
-    const g = byKey.get(k) ?? byKey.set(k, { spend: spendOf([]), reported: 0, priced: 0 }).get(k)!;
+    const g = byKey.get(k) ?? byKey.set(k, { spend: spendOf([]), reported: 0, priced: 0, input: 0, output: 0, pricedUsd: 0, pricedTokens: 0 }).get(k)!;
     addCost(g.spend, c);
+    const [input, output] = [promptSize(r as unknown as Usage), r.usage_output ?? 0];
+    g.input += input;
+    g.output += output;
+    if (c.cost !== null && input + output > 0) { // an unpriced row's tokens would make the model look cheaper than it is
+      g.pricedUsd += c.cost;
+      g.pricedTokens += input + output;
+    }
     g.reported += c.reported ? c.cost! : 0;
     g.priced += !c.reported && c.cost !== null ? c.cost : 0;
     if (c.cost === null && unknown.length < 200) unknown.push({ request_id: r.id, conversation_id: r.conversation_id, at: r.at, model: r.served_model, reason: c.reason });
   }
-  const groups = [...byKey].map(([k, g]) => ({ key: k, ...g.spend, total: total(g.spend), reported: round(g.reported), priced: round(g.priced) })).sort((a, b) => a.key.localeCompare(b.key));
+  const groups = [...byKey].map(([k, g]) => ({ key: k, ...g.spend, total: total(g.spend), reported: round(g.reported), priced: round(g.priced),
+    input_tokens: g.input, output_tokens: g.output, usd_per_mtok: g.pricedTokens ? round((g.pricedUsd / g.pricedTokens) * 1e6) : null })).sort((a, b) => a.key.localeCompare(b.key));
   // §7.1 "prices as of each engine run": the snapshot each run priced its rows with (the latest 20 runs started before the window's end)
   const runs = (db.prepare("select id, version, started_at, price_json from engine_runs where started_at < ? order by started_at desc limit 20").all(w.toIso) as Record<string, any>[])
     .map(({ price_json, ...r }) => ({ ...r, prices: JSON.parse(price_json) as Record<string, unknown> }));

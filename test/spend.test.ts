@@ -6,7 +6,7 @@ import { loadConfig } from "../src/core/config.ts";
 import { openDb } from "../src/store/db.ts";
 import { eventSink } from "../src/store/events.ts";
 import { startRun } from "../src/store/runs.ts";
-import { allowSpend, spendLimit, spentTodayAll } from "../src/models/spend.ts";
+import { allowSpend, backgroundPause, spendLimit, spentTodayAll } from "../src/models/spend.ts";
 import type { Config } from "../src/core/config.ts";
 import { Catalog } from "../src/models/catalog.ts";
 
@@ -96,4 +96,20 @@ ${extra}`);
   expect(load("").spend).toEqual({ warn_usd: 1, hard_usd: 3, conversation_warn_usd: 1 });
   expect(load("spend: { hard_usd: false }").spend).toEqual({ warn_usd: 1, hard_usd: null, conversation_warn_usd: 1 });
   expect(() => load("spend: { warn_usd: 5, hard_usd: 2 }")).toThrow(/spend\.hard_usd/);
+});
+
+test("backgroundPause: false under the limit, true at it, one event a day; a failing check pauses", () => {
+  const db = openDb(":memory:");
+  const config = { timezone: "UTC", spend: { warn_usd: null, hard_usd: 3 } } as unknown as Config;
+  const events: { code?: string }[] = [];
+  const logs: { code: string }[] = [];
+  const paused = backgroundPause({ db, config, log: (e) => logs.push(e), event: (e) => events.push(e) });
+  expect(paused()).toBe(false);
+  db.prepare("insert into conversations(id, conversation_key, client, first_at, last_at) values ('c', 'k', 'x', 't', 't')").run();
+  db.prepare("insert into requests(id, conversation_id, seq, at, endpoint, origin, requested_model, served_model, served_provider, stream, cost_usd, duration_ms) values ('r', 'c', 1, ?, 'messages', 'client', 'm', 'm', 'p', 0, 3, 1)").run(new Date().toISOString());
+  expect([paused(), paused()]).toEqual([true, true]);
+  expect(events.map((e) => e.code)).toEqual(["spend.background_paused"]);
+  db.close();
+  expect(paused()).toBe(true);
+  expect(logs.map((l) => l.code)).toEqual(["spend.check_failed"]);
 });

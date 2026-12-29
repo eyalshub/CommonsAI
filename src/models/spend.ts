@@ -2,6 +2,7 @@ import type { DatabaseSync } from "node:sqlite";
 import { Catalog, type Format } from "./catalog.ts";
 import type { Config } from "../core/config.ts";
 import type { EventInput } from "../store/events.ts";
+import type { TypedError } from "../store/record.ts";
 import { priceRequests, type PricedRow } from "./cost.ts";
 import { todayIn } from "../core/time.ts";
 
@@ -139,4 +140,22 @@ export function spendLimit(db: DatabaseSync, config: Config, now: Date = new Dat
 /** The user's approval to spend `usd` more today. */
 export function allowSpend(config: Config, usd: number, event: (e: EventInput) => void, now: Date = new Date()): void {
   event({ kind: "maintenance", code: SPEND_ALLOWED, owner: "user", json: { usd, day: todayIn(config.timezone, now) } });
+}
+
+/** Whether background (paid, nobody waiting) work must wait: the day's limit is reached, or the check itself fails (D1: chat is still served then). */
+export function backgroundPause(deps: { db: DatabaseSync; config: Config; catalog?: Catalog; log: (e: TypedError) => void; event: (e: EventInput) => void }): () => boolean {
+  let reported = "";
+  return () => {
+    try {
+      const s = spendLimit(deps.db, deps.config, new Date(), deps.catalog);
+      if (s.limit_usd === null || s.spent < s.limit_usd) return false;
+      if (reported !== s.day) {
+        reported = s.day;
+        deps.event({ kind: "refusal", code: "spend.background_paused", owner: "commons", message: `$${s.spent.toFixed(4)} spent today, at the $${s.limit_usd.toFixed(2)} limit: background memory work waits` });
+      }
+    } catch (e) {
+      deps.log({ code: "spend.check_failed", owner: "commons", retry: "never", message: e instanceof Error ? e.message : String(e) });
+    }
+    return true;
+  };
 }

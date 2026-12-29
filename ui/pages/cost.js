@@ -13,18 +13,30 @@ const RANGES = [["1d", "Today"], ["7d", "7 days"], ["30d", "30 days"]];
 const REASONS = /** @type {Record<string, string>} */ ({ no_price: "no price for the model", null_usage: "usage not reported", error: "the call failed" });
 const cellNum = (/** @type {string} */ text) => ({ text, cls: "num" });
 
-/** One row per group key: agent, side, overhead, the total with its unknown rows, reported and priced sums. @param {any[]} groups @param {string} group @returns {import("../lib/view.js").TableModel} */
-export const costTable = (groups, group) => ({
-  columns: [group[0]?.toUpperCase() + group.slice(1), t("col.agentKnown"), t("col.sideKnown"), t("col.overheadKnown"), t("col.total"), t("col.reported"), t("col.priced"), t("col.unknownRows")],
-  rows: groups.map((g) => ({
-    key: g.key,
-    cells: [
-      g.key ?? "(none)", cellNum(money(g.agent)), cellNum(money(g.side)), cellNum(money(g.overhead)), cellNum(spendText(g.total, g.unknown_rows)),
-      cellNum(money(g.reported)), cellNum(money(g.priced)), cellNum(num(g.unknown_rows)),
-    ],
-  })),
-  empty: t("empty.noRequestInThis"),
-});
+/** A model's success in each family routing has graded it enough in. @param {any[]} ladder @param {string} model */
+const successOf = (ladder, model) => ladder.filter((l) => l.model === model && l.success !== null).map((l) => `${l.family} ${Math.round(l.success * 100)}% (${l.graded})`).join(" · ") || "—";
+
+/**
+ * One row per group key: agent, side, overhead, the total with its unknown rows, reported and priced sums.
+ * By model also its tokens, what a million of them really cost, and routing's success score.
+ * @param {any[]} groups @param {string} group @param {any[]} [ladder] @returns {import("../lib/view.js").TableModel}
+ */
+export const costTable = (groups, group, ladder = []) => {
+  const byModel = group === "model";
+  return {
+    columns: [group[0]?.toUpperCase() + group.slice(1), t("col.agentKnown"), t("col.sideKnown"), t("col.overheadKnown"), t("col.total"), t("col.reported"), t("col.priced"), t("col.unknownRows"),
+      ...(byModel ? [t("col.tokensIn"), t("col.tokensOut"), t("col.perMtok"), t("col.success")] : [])],
+    rows: groups.map((g) => ({
+      key: g.key,
+      cells: [
+        g.key ?? "(none)", cellNum(money(g.agent)), cellNum(money(g.side)), cellNum(money(g.overhead)), cellNum(spendText(g.total, g.unknown_rows)),
+        cellNum(money(g.reported)), cellNum(money(g.priced)), cellNum(num(g.unknown_rows)),
+        ...(byModel ? [cellNum(num(g.input_tokens ?? 0)), cellNum(num(g.output_tokens ?? 0)), cellNum(typeof g.usd_per_mtok === "number" ? money(g.usd_per_mtok) : "—"), successOf(ladder, g.key)] : []),
+      ],
+    })),
+    empty: t("empty.noRequestInThis"),
+  };
+};
 
 /** Rows whose cost is unknown, with the reason. @param {any[]} unknown @param {string} tz @returns {import("../lib/view.js").TableModel} */
 export const unknownTable = (unknown, tz) => ({
@@ -55,8 +67,8 @@ export function costSeries(cost) {
   return { labels, series: ["agent", "side", "overhead"].map((k) => ({ name: k, values: labels.map((l) => /** @type {any} */ (by.get(l))?.[k] ?? 0) })) };
 }
 
-/** The page body for one answer (exported for the XSS test). @param {any} cost @param {string} tz */
-export function view(cost, tz) {
+/** The page body for one answer (exported for the XSS test). @param {any} cost @param {string} tz @param {any[]} [ladder] routing's ladder rows */
+export function view(cost, tz, ladder = []) {
   const s = cost.spend;
   const { labels, series } = costSeries(cost);
   return html`${facts([
@@ -65,7 +77,7 @@ export function view(cost, tz) {
     ])}
     <ul class="legend">${series.map((x, i) => html`<li><span class=${`key s${i}`}></span>${x.name}</li>`)}</ul>
     ${figure(stackedBar({ title: t("cost.knownBy", { group: cost.group }), labels, series, format: money }))}
-    ${table(costTable(cost.groups, cost.group))}
+    ${table(costTable(cost.groups, cost.group, ladder))}
     <p>Saved by routing ${typeof cost.saved_usd === "number" ? money(cost.saved_usd) : "n/a"} · <a href=${link("routing", null)}>Routing →</a></p>
     <h2>${t("cost.unknownCost")}</h2>
     <p class="muted">Rows priced unknown are counted, never as $0. Up to 200 shown; a row opens its conversation.</p>
@@ -82,5 +94,5 @@ export function Cost({ state, tz }) {
   return html`<h1>${t("cost.cost")}</h1>
     <nav class="seg" aria-label=${t("common.range")}>${RANGES.map(([k, label]) => html`<a href=${link("cost", null, { range: k, group })} aria-current=${k === range ? "true" : undefined}>${label}</a>`)}</nav>
     <nav class="seg" aria-label="Group by">${GROUPS.map((g) => html`<a href=${link("cost", null, { range, group: g })} aria-current=${g === group ? "true" : undefined}>${g}</a>`)}</nav>
-    <${Load} load=${() => get("cost", { range, tz, group })} poll view=${(/** @type {any} */ d) => view(d, tz)} />`;
+    <${Load} load=${() => Promise.all([get("cost", { range, tz, group }), group === "model" ? get("routing", { range, tz }).catch(() => null) : null])} poll view=${(/** @type {any} */ [d, r]) => view(d, tz, r?.ladder ?? [])} />`;
 }
