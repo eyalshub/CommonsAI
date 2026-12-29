@@ -106,19 +106,10 @@ npx commons cost --last                   # what the last conversation cost, req
 
 ## How it works
 
-```mermaid
-flowchart LR
-  C["Clients<br/>Claude Code · chat UIs · curl"] --> G
-  subgraph G["Commons · 127.0.0.1:4000"]
-    direction TB
-    P["spend guard → route → memory → forward → record"]
-    D[("SQLite + JSONL<br/>secrets masked")]
-    W["Reflection worker<br/>conversations → memories"]
-    P --> D --> W
-    W -- memories --> P
-  end
-  G --> M["Your providers<br/>Anthropic · OpenRouter · OpenAI · Ollama"]
-```
+<p align="center"><img alt="Map of Commons: a Gateway in the middle, surrounded by Routing, Safety, Memory, Store, Tools, App and Measure, each with its parts; you, the model providers and the web sit outside" src="assets/system-map.png" width="100%"></p>
+<p align="center"><sub>Some parts stay off until you enable them, such as guardrails, the tool server, MCP and page scraping.</sub></p>
+
+Your clients (Claude Code, chat UIs, curl) call the Gateway on `127.0.0.1:4000`, and every request takes the same path: **spend guard → route → memory → forward → record**. A reflection worker turns finished conversations into memories, which later requests pick up.
 
 Every step is bounded and fails open: Commons never makes a request slower without limit or pricier than a plain passthrough.
 
