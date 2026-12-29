@@ -2,7 +2,9 @@
 
 Notable changes, newest first. Planned work is in [ROADMAP.md](ROADMAP.md).
 
-## Unreleased
+## 0.2.0 · 2026-12-29
+
+**Upgrading from 0.1.0:** the database migrates itself on the first `serve`, so back it up first if you may need to go back. Secrets in requests are now replaced before they reach a provider (`outbound.mask_secrets`, on by default).
 
 - **Memory admission:** a save is checked against a quote of the user's own words and hard rules; the judge can reject, and refuses one-off wishes and unsafe notes. The Inbox shows what was saved and what was rejected; `commons memory readmit` judges older memories again.
 - **Web search:** blocked search engines are an error instead of "no results", searches are cached and filtered, only opened pages count as sources, and replies are checked against them.
