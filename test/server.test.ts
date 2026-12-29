@@ -1422,6 +1422,16 @@ test("guardToolContext explains a client-side cut (tool_choice none or empty too
   expect(last(guardToolContext(turn(3, { tools: [{}] }), "openai", 4000, 16))).toBe("r");
 });
 
+test("an outside client past max_tool_rounds keeps its tools: the cap is for the app chat only", async () => {
+  const messages: Obj[] = [{ role: "user", content: "go" }];
+  for (let i = 0; i < 7; i++) {
+    messages.push({ role: "assistant", content: [{ type: "tool_use", id: `t${i}`, name: "Bash", input: {} }] });
+    messages.push({ role: "user", content: [{ type: "tool_result", tool_use_id: `t${i}`, content: "ok" }] });
+  }
+  expect((await post("/v1/messages", JSON.stringify(body({ messages })))).status).toBe(200);
+  expect((c.mock.calls[0]!.body as Obj).tools).toHaveLength(1); // default cap 6
+});
+
 // --- app chat (Commons App G1): POST /_commons/api/v1/chat runs this pipeline in-process -----------------
 
 const OPENAI_LOOP = readFileSync("fixtures/openai-loop.jsonl", "utf8").trim().split("\n").map((l) => JSON.parse(l) as FixtureLine);

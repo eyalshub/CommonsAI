@@ -1006,7 +1006,7 @@ async function handle(
     ctx?.body ?? body,
     format,
     deps.config.routing.tool_result_max_chars ?? 4000,
-    deps.config.routing.max_tool_rounds ?? 6,
+    app ? deps.config.routing.max_tool_rounds ?? 6 : Infinity, // outside agents run their own tool loops; cutting their tools breaks them
     deps.config.routing.tool_trim,
   );
   const captured = await forward(
