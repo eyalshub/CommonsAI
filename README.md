@@ -22,7 +22,7 @@
   <a href="CONTRIBUTING.md">Contributing</a>
 </p>
 
-- **Memory that keeps the cache.** What it remembers goes into the newest message, so the provider's prompt cache stays warm: **86% of input tokens came from cache** over the last measured 30 days ([all measurements, dated](BENCHMARKS.md)).
+- **Memory that keeps the cache.** What it remembers goes into the newest message, so it does not break the provider's prompt cache. **82% of input tokens came from that cache**; at list prices that was worth $24.54 of $47.33 on the maintainer's recorded traffic, 2026-10-21 to 12-29 ([all measurements, dated](BENCHMARKS.md#11-what-the-cache-was-worth-2026-12-29)).
 - **Every call recorded and priced.** SQLite plus JSONL, secrets masked, unknown cost shown as unknown, a daily cap and per-client budgets.
 - **A cheaper model when it is enough.** `commons-auto` picks a model per chat, falls back on 429 and 5xx, and grades its own choices.
 - **Local and honest.** Loopback only, your keys, two runtime dependencies, and a plain list of [what is not proven yet](#memory-in-detail).

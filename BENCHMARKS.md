@@ -14,6 +14,7 @@ Everything Commons has measured about itself, with the date of each run and what
 | 2026-12-16 / 12-17 | [MT-Bench through `commons-auto`](#8-mt-bench-through-the-router-2026-12-16-and-12-17) | **No quality number published**: the judge failed its calibration |
 | 2026-12-21 | [Agent replay, stage A](#9-agent-replay-on-a-cheaper-model-2026-12-21) | A cheaper model chose the same tool in 3 of 20 recorded steps; gate not met |
 | 2026-12-26 | [Where memory goes](#10-where-memory-goes-2026-12-26) | One model at one provider, invented chat: cached share 85.6% with memory in the newest message, 85.6% with no memory, 0% with memory rewritten in `system` |
+| 2026-12-29 | [What the cache was worth](#11-what-the-cache-was-worth-2026-12-29) | $24.54 of $47.33 at list prices over ten weeks; $4.49 of $15.58 in the last 30 days |
 
 Reproduce any of the cost numbers on your own traffic: `npx commons baseline --range 30d --label mine`, then `npx commons baseline diff <a> <b>`.
 
@@ -163,3 +164,21 @@ What it does **not** show:
 - **The 0% is not explained.** The unchanged start of the system prompt should still be a common prefix, and the simulation gives 47.7%. This provider returned no hit for it. Another provider may, and the gap would then be smaller.
 - **Cost is computed**, not billed: input tokens at the provider's list price that day ($0.09 per million, $0.018 cached). The billed cost of runs with the same tokens differed by up to 1.5 times.
 - One model, one provider, one invented chat, and it calls the provider directly with Commons's own block functions, not through the gateway. It says nothing about the quality of the answers.
+
+## 11. What the cache was worth (2026-12-29)
+
+The provider's cache discount on every recorded request that could be priced, from 2026-10-21 to 2026-12-29: cached tokens × (input price − cache-read price), with the price list saved with each request.
+
+| Window | Paid | Without the cache discount | Difference |
+|---|---:|---:|---:|
+| All, 2026-10-21 → 12-29 | $22.79 | $47.33 | $24.54 (52%) |
+| Last 30 days | $11.08 | $15.58 | $4.49 (29%) |
+
+82% of input tokens came from the cache over the whole period.
+
+What it does **not** show:
+
+- **It is the providers' discount, not a saving Commons made.** Nothing here measures the same work without Commons. What Commons adds is memory that leaves the cache intact (section 10).
+- **One model carries most of it.** `qwen/qwen3.8-max-prime` is $19.45 of the $24.54, from 15 chats. Without it the discount is 28%.
+- **Share of tokens is not share of money.** It depends on each model's cache price: on `z-ai/glm-5.3`, 82% of input was cached and the difference was 6%.
+- **Computed at list prices**, not billed. Of 8,888 requests 4,509 were priced; the rest are mostly embedding calls, Commons's own calls and requests with no usage data. Evaluation runs are included.
