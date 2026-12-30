@@ -289,6 +289,7 @@ function researchTool(web: NonNullable<Config["tools"]["web"]>, deps: ChatToolDe
           text: packageText(o, cap),
           summary: `${o.sources.length} sources from ${o.stats.pagesRead} pages${o.stats.jevError ? ", ranked without Jev" : ""}${o.refused.length ? ", partial coverage" : ""}`,
           sources: o.sources.map((s, i) => ({ n: s.n, url: s.url, title: s.title, text: blocks[i]! })),
+          ...(o.leads.length ? { leads: o.leads.map((l) => ({ url: l.url, title: l.title })) } : {}),
         };
       } catch (e) {
         return failure((e as Error).message);

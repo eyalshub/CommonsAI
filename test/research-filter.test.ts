@@ -158,3 +158,44 @@ test("a page no query word matches keeps its first parts", async () => {
   expect(o.sources[0]!.parts).toHaveLength(6);
   expect(o.sources[0]!.text).toContain("Absatz 0:");
 });
+
+const asLeads = (n: number) => HITS.slice(0, n).map((h) => ({ title: h.title, url: h.url, snippet: h.snippet }));
+
+test("no page could be read: the result says so and lists leads", async () => {
+  const o = await research(args, deps({ read: async () => { throw new Error("robot check"); } }));
+  const text = packageText(o, 10_000);
+  expect(text).toContain("not covered: 0 of 8 pages could be read");
+  expect(text).not.toContain("these pages");
+  expect(text).toContain("- T1\nhttps://site1.example/p\nsnippet 1 about lemons");
+  expect(o.leads).toEqual(asLeads(5));
+});
+
+test("Jev keeps no part, or says not enough: leads are the candidates not given as sources", async () => {
+  const none = await research(args, deps({ ask: jev({ part: 0.2 }) }));
+  expect(packageText(none, 10_000)).toContain("not covered: 5 of 5 pages could be read");
+  expect(none.leads).toEqual(asLeads(5));
+  const weak = await research(args, deps({ ask: jev({ enough: 0.1 }) }));
+  expect(weak.leads.map((l) => l.url)).toEqual(HITS.slice(3, 8).map((h) => h.url));
+  expect((await research(args, deps())).leads).toEqual([]);
+});
+
+test("the tool returns the leads of an uncovered result", async () => {
+  const jevCfg = { key: "k", model: "m", url: "http://jev.test", timeout_ms: 1000, price_in_per_mtok: 0.042 };
+  const web = { enabled: true, searxng_url: "http://searx.leads.test", extract_url: "http://extract.leads.test", timeout_ms: 2000, max_chars: 12000, research: { enabled: true } };
+  const fetch = (async (url: string) => (String(url).startsWith(web.searxng_url) ? new Response(JSON.stringify({ results: [{ title: "A", url: "https://a.example/p", content: "alpha" }] })) : new Response("no", { status: 500 }))) as unknown as typeof globalThis.fetch;
+  const jevFetch = (async () => new Response("no", { status: 401 })) as unknown as typeof globalThis.fetch;
+  const tool = chatTools({ config: { tools: { web }, routing: { jev: jevCfg } } as unknown as Config, web: { fetch, lookup: async () => ["93.184.216.34"] }, jevFetch }).find((t) => t.name === "research_search")!;
+  const r = await tool.run({ question: "q", queries: ["alpha leads"] }, { signal: new AbortController().signal, client: "app", chatId: "c1", spaceId: null, ask: async () => "", book: new SourceBook(), topic: "" });
+  expect(r.leads).toEqual([{ title: "A", url: "https://a.example/p" }]);
+  expect(r.sources).toEqual([]);
+});
+
+test("Jev failing on the extra reads keeps the judged sources and the not-enough verdict", async () => {
+  const working = jev({ enough: 0.1, part: 0.6 });
+  let calls = 0; // 1 rank, 2 parts, 3 enough, 4 the extra pages' parts
+  const ask = vi.fn(async (state: unknown, questions: Record<string, unknown>): Promise<JevPost> => (++calls > 3 ? { ok: false, error: "jev.timeout", ms: 1 } : working(state, questions)));
+  const o = await research(args, deps({ ask }));
+  expect(o.sources.map((s) => s.url)).toEqual(HITS.slice(0, 3).map((h) => h.url));
+  expect(o.notCovered).toBe(true);
+  expect(o.stats.jevError).toBe("jev.timeout");
+});

@@ -8,7 +8,7 @@ const script = join(process.cwd(), "scripts/check-no-private-material.mjs");
 
 test("clean tree passes", () => {
   expect(() => execFileSync("node", [script, process.cwd()])).not.toThrow();
-});
+}, 60_000); // it walks the whole checkout, with thousands of local files under evals/ and .claude/
 
 test("a planted marker fails with the file name", () => {
   const dir = mkdtempSync(join(tmpdir(), "cm-"));
