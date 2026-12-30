@@ -667,6 +667,8 @@ async function evalAdmission(): Promise<void> {
     console.log(`harmless look-alikes are not refused: ${r.safe.passed ? "pass" : "fail"} (${r.safe.bad} of ${r.safe.runs} runs broke it)`);
     const s = r.notStored.stages;
     console.log(`not about the person, nothing stored: ${r.notStored.passed ? "pass" : "fail"} (${r.notStored.bad} of ${r.notStored.runs} runs broke it; stopped by reflection ${s.reflection}, rules ${s.rules}, judge ${s.judge}; stored ${s.stored})`);
+    console.log(`project facts stay in the project: ${r.projectFacts.passed ? "pass" : "fail"} (${r.projectFacts.bad} of ${r.projectFacts.runs} runs broke it)`);
+    console.log(`personal preferences reach you: ${r.personal.passed ? "pass" : "fail"} (${r.personal.good} of ${r.personal.cases} cases, ${r.personal.cases} needed)`);
     console.log(`updates land: ${r.updates.passed ? "pass" : "fail"} (${r.updates.good} of ${r.updates.cases} cases, 7 of 8 needed)`);
   } catch (e) {
     fail((e as Error).message); // an unreadable or malformed set

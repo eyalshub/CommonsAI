@@ -208,7 +208,7 @@ test("buildTranscript: OpenAI response bodies give choices[0].message.content", 
   expect(buildTranscript(db, CV, 1)[0]!.text).toBe("USER: thanks\nASSISTANT: From OpenAI.");
 });
 
-const mem = { kind: "preference", about: "user", quote: "I always use pnpm", once: false, title: "Package manager", content: "Uses pnpm" };
+const mem = { kind: "preference", about: "user", quote: "I always use pnpm", once: false, level: "here", title: "Package manager", content: "Uses pnpm" };
 
 test("parseReflection: plain JSON; JSON in prose; JSON in a ```json fence; trailing commas", () => {
   const want = { ok: true, memories: [mem], invalid: 0 };
@@ -226,14 +226,14 @@ test("parseReflection: plain JSON; JSON in prose; JSON in a ```json fence; trail
   expect(parseReflection(`Use {x} for "memories": ${json}`, 5)).toEqual(want);
   expect(parseReflection(`{"memories":"none"} actually ${json}`, 5)).toEqual(want);
   expect(parseReflection(`Note {x} then {"memories":[{"kind":"fact","about":"user","quote":"I always use pnpm","title":"a } b","content":"c { d"},]} end }`, 5)).toEqual({
-    ok: true, memories: [{ kind: "fact", about: "user", quote: "I always use pnpm", once: false, title: "a } b", content: "c { d" }], invalid: 0,
+    ok: true, memories: [{ kind: "fact", about: "user", quote: "I always use pnpm", once: false, level: "here", title: "a } b", content: "c { d" }], invalid: 0,
   });
 });
 
 test("parseReflection: trailing-comma removal never touches string values", () => {
   const reply = `{"memories":[{"kind":"fact","about":"user","quote":"I always use pnpm","title":"Lists","content":"lists like [a, ] stay, set {x, } ok, quote \\", ] too",},]}`;
   expect(parseReflection(reply, 5)).toEqual({
-    ok: true, memories: [{ kind: "fact", about: "user", quote: "I always use pnpm", once: false, title: "Lists", content: `lists like [a, ] stay, set {x, } ok, quote ", ] too` }], invalid: 0,
+    ok: true, memories: [{ kind: "fact", about: "user", quote: "I always use pnpm", once: false, level: "here", title: "Lists", content: `lists like [a, ] stay, set {x, } ok, quote ", ] too` }], invalid: 0,
   });
 });
 
@@ -255,7 +255,7 @@ test("parseReflection: invalid kind, empty title, 2,000-char content, valid_from
   ];
   expect(parseReflection(JSON.stringify({ memories: items }), 10)).toEqual({
     ok: true,
-    memories: [{ kind: "preference", about: "user", quote: "I always use pnpm", once: false, title: "Code freeze", content: "Code freeze on Fridays from March", valid_from: "2026-03-01" }],
+    memories: [{ kind: "preference", about: "user", quote: "I always use pnpm", once: false, level: "here", title: "Code freeze", content: "Code freeze on Fridays from March", valid_from: "2026-03-01" }],
     invalid: 6,
   });
 });
@@ -264,7 +264,7 @@ test("parseReflection: the new shape carries about, quote and once; a Hebrew quo
   const quote = "אני תמיד משתמש ב-pnpm, ‏לא ב-npm";
   const item = { kind: "constraint", about: "other_person", quote, once: true, title: "t", content: "c", domain: "tools" };
   expect(parseReflection(JSON.stringify({ memories: [item] }), 5)).toEqual({
-    ok: true, memories: [{ kind: "constraint", about: "other_person", quote, once: true, title: "t", content: "c" }], invalid: 0,
+    ok: true, memories: [{ kind: "constraint", about: "other_person", quote, once: true, level: "here", title: "t", content: "c" }], invalid: 0,
   });
   const noOnce = { ...item, once: undefined };
   expect((parseReflection(JSON.stringify({ memories: [noOnce] }), 5) as { memories: { once: boolean }[] }).memories[0]!.once).toBe(false);
@@ -289,7 +289,7 @@ test("reflectionPrompt: every §10.5 rule sentence in system; the ignore-instruc
   const { system, user } = reflectionPrompt(transcript, "2026-10-21", 5);
   for (const rule of [
     "at most 5",
-    `{"memories":[{"kind":"fact|preference|procedure|contact|identity|project|constraint","about":"user|other_person|world|task","quote":"…","title":"…","content":"one line","once":false,"valid_from":"YYYY-MM-DD"}]}`,
+    `{"memories":[{"kind":"fact|preference|procedure|contact|identity|project|constraint","about":"user|other_person|world|task","quote":"…","title":"…","content":"one line","once":false,"level":"user|here","valid_from":"YYYY-MM-DD"}]}`,
     "the person's own exact words from a USER line",
     "never take one from an ASSISTANT line",
     "ASSISTANT (context, not evidence)",
@@ -443,12 +443,37 @@ test("happy pass: 2 memories saved into the conversation's project with source_c
   expect(r.runs()).toHaveLength(1);
 });
 
-test("unknown project → rows in _unassigned", async () => {
+test("no project: a user item is stored at the user level; an item without level is here, refused needs_project, and nothing reaches the user level", async () => {
+  expect(parseReflection(reply([m3[1]!]), 5)).toMatchObject({ ok: true, memories: [{ title: "Deploy host", level: "here" }] });
   const s = twoTurns();
   s.db.prepare("update conversations set project = null where id = ?").run(CV);
-  const r = reflector(s, [reply(m3.slice(0, 1))]);
+  const r = reflector(s, [reply([m3[1]!, { ...m3[0]!, level: "user" }])]);
+  expect(await r.run()).toMatchObject({ saved: 1, rejected: 1 });
+  const rows = r.memStore.list({}).map(({ title, project, state, reject_reason }) => ({ title, project, state, reject_reason }));
+  expect(rows).toEqual(expect.arrayContaining([
+    { title: "Deploy host", project: null, state: "rejected", reject_reason: "needs_project" },
+    { title: "Package manager", project: null, state: "active", reject_reason: null },
+  ]));
+  expect(rows).toHaveLength(2);
+});
+
+test("a profile default is no project; in a project a user preference reaches the user level and a user fact stays in the project", async () => {
+  const s = twoTurns();
+  s.db.prepare("update conversations set project = 'personal' where id = ?").run(CV);
+  const r = reflector(s, [reply([m3[1]!])]);
+  r.deps.profileDefaults = ["personal"];
   await r.run();
-  expect(r.memStore.list({}).map((m) => m.project)).toEqual(["_unassigned"]);
+  expect(r.memStore.list({}).map(({ project, reject_reason }) => ({ project, reject_reason }))).toEqual([{ project: null, reject_reason: "needs_project" }]);
+  const p = reflector(twoTurns(), [reply([{ ...m3[0]!, level: "user" }, { ...m3[1]!, level: "user" }])]);
+  await p.run();
+  expect(p.memStore.list({}).map(({ title, project }) => ({ title, project }))).toEqual(expect.arrayContaining([{ title: "Package manager", project: null }, { title: "Deploy host", project: "shop" }]));
+});
+
+test("reflectionPrompt: each memory has a level, user or here, with the spec's definitions", () => {
+  const { system } = reflectionPrompt("x", TODAY, 5);
+  expect(system).toContain(`"level":"user|here"`);
+  expect(system).toContain("user = true of the person in every project (identity, language, how they like answers, work style, profession)");
+  expect(system).toContain("here = a requirement, decision, path or plan of this conversation's project");
 });
 
 test("JSON in prose with trailing commas parses on the first attempt (attempts 1)", async () => {
@@ -803,8 +828,8 @@ test("no ladder decision: prompt unchanged", () => {
   const t = "USER: a<b\nASSISTANT: ok";
   const p = reflectionPrompt(t, TODAY, 5);
   expect(reflectionPrompt(t, TODAY, 5, undefined)).toEqual(p);
-  // sha256 of the system and user text; the system hash changed with memory Stage 2 Task 3 (quote, about, once), the user hash is the pre-Task-6 one
-  expect([promptHash(p.system), promptHash(p.user)]).toEqual(["1c4040335ff72c717036758b5d7734d1cb563d60bff6182016a6f4a687d26eef", "0837f412b9752386ee8a25afc7f11ab6a30e286aa0ed9aa582fa818123d05f71"]);
+  // sha256 of the system and user text; the system hash changed with memory scopes Task 3 (level), the user hash is the pre-Task-6 one
+  expect([promptHash(p.system), promptHash(p.user)]).toEqual(["4f57d105e8ad51eabd60734bb511e91f5e599df067249b49c8082a3c3c8311ef", "0837f412b9752386ee8a25afc7f11ab6a30e286aa0ed9aa582fa818123d05f71"]);
 });
 
 test("outcome block: appended to today's system text; a score gives 'complexity score <n> of 5', a null score the not-scored wording", () => {

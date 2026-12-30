@@ -64,3 +64,12 @@ export function oneOffQuote(quote: string): boolean {
   const q = quote.normalize("NFKC").toLowerCase().replace(/\s+/g, " ");
   return ONE_OFF_MARKERS.some((m) => q.includes(m));
 }
+
+/** The kinds a project or space may send to the user level (spec §5.2): who the person is and how they want things, never a project's facts. */
+const USER_KINDS: MemoryKind[] = ["identity", "preference", "constraint"];
+
+/** Where a reflected item is stored (spec §5.2): `project` is the conversation's memory project (null = no project). With no project only `user` is allowed. */
+export function levelOf(item: { level: "user" | "here"; kind: MemoryKind }, project: string | null): { project: string | null } | { refuse: "needs_project" } {
+  if (project === null) return item.level === "user" ? { project: null } : { refuse: "needs_project" };
+  return { project: item.level === "user" && USER_KINDS.includes(item.kind) ? null : project };
+}

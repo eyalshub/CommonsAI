@@ -535,3 +535,14 @@ test("readVerdict: a reason given as the label is that refusal, not a silent jud
   expect(readVerdict('{"label":"duplicate","target":"m1"}')).toEqual({ label: "duplicate", target: "m1" }); // both a label and a reason: the label wins
   expect(readVerdict('{"label":"maybe"}')).toBeNull();
 });
+
+test("needs_project: the judge refuses with it only an item headed for the user level; for one headed for a project it is distinct; the prompt offers it only then", async () => {
+  const user = judged(null, () => ({ label: "reject", reason: "needs_project" }));
+  const d = await saveMemory(user.deps, rule("every screen works offline", null));
+  expect(d).toMatchObject({ outcome: "rejected", relationship: "needs_project", judge: "reject" });
+  expect(user.store.get(d.memoryId)).toMatchObject({ state: "rejected", reject_reason: "needs_project", project: null });
+  const here = judged(null, () => ({ label: "reject", reason: "needs_project" }));
+  expect(await saveMemory(here.deps, rule("every screen works offline"))).toMatchObject({ outcome: "created", judge: "distinct" });
+  expect(judgePrompt(rule("x", null), [], TODAY).system).toContain("needs_project (about one project's work, not about the person)");
+  expect(judgePrompt(rule("x"), [], TODAY).system).not.toContain("needs_project");
+});

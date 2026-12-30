@@ -171,6 +171,8 @@ async function save(deps: SaveDeps, input: MemoryInput): Promise<SaveDecision> {
       Promise.resolve().then(() => deps.judge(masked, asked.map((c) => c.row), deadline)).then(resolve, () => resolve(null));
     });
     judgeMs = Date.now() - t0;
+    // spec §5.2: needs_project refuses only an item headed for the user level; one headed for a project already is in one
+    if (verdict?.label === "reject" && verdict.reason === "needs_project" && incoming.project !== null) verdict = { label: "distinct" };
   }
   if (source === "direct" && verdict?.kind) incoming.kind = verdict.kind;
   const silent = ask && verdict === null;
