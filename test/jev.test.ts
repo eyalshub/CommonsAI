@@ -1,6 +1,6 @@
 import { expect, it, test } from "vitest";
 import type { JevConfig } from "../src/core/config.ts";
-import { JEV_PROMPT_VERSION, jevJudge, jevQuestions, jevRung, jevState, parseJev, type JevAnswer } from "../src/routing/jev.ts";
+import { JEV_PROMPT_VERSION, jevJudge, jevPost, jevQuestions, jevRung, jevState, parseJev, type JevAnswer } from "../src/routing/jev.ts";
 import { jevHash, JEV_VERSIONS } from "../src/core/route-prompts.ts";
 
 const KEY = "k-test-jev-0001";
@@ -164,4 +164,16 @@ test("unclear_p: off, nothing extra is asked; on, a first message asks q_unclear
   expect(jevRung(code, cfg).rung).toBe(2);
   expect(jevRung({ ...code, family: "chat" }, on).rung).toBe(2);
   expect(jevRung({ ...code, unclear: 0.37 }, on).rung).toBe(2);
+});
+
+test("jevPost returns answers and cost", async () => {
+  const r = await jevPost(cfg, { x: 1 }, { a: { type: "noul" } }, { fetchImpl: reply(200, { model: "m", usage: { input_tokens: 1000 }, answers: { a: { type: "noul", noul: 0.9 } } }) });
+  expect(r).toMatchObject({ ok: true, model: "m", inputTokens: 1000, costUsd: 0.000042, answers: { a: { noul: 0.9 } } });
+});
+
+test("jevPost never reads an error body", async () => {
+  let read = false;
+  const fetchImpl = (async () => ({ ok: false, status: 401, json: async () => ((read = true), {}), text: async () => ((read = true), "") })) as unknown as typeof fetch;
+  expect(await jevPost(cfg, {}, {}, { fetchImpl })).toMatchObject({ ok: false, error: "jev.http_401" });
+  expect(read).toBe(false);
 });

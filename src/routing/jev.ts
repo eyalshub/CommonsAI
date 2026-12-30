@@ -92,34 +92,51 @@ export function parseJev(json: unknown, first: boolean, pricePerMtok: number, al
   };
 }
 
-/** One POST to Jev. Never throws; a late answer is aborted by the timeout signal and never read. */
+export type JevPost =
+  | { ok: true; answers: Record<string, unknown>; inputTokens: number; costUsd: number; model: string; ms: number }
+  | { ok: false; error: Exclude<JevResult, { ok: true }>["error"]; ms: number };
+
+/** One POST to Jev, for routing and research. Never throws; a late answer is aborted by the timeout signal and never read. */
+export async function jevPost(cfg: JevConfig, state: unknown, questions: Record<string, unknown>, o: { timeoutMs?: number; signal?: AbortSignal; fetchImpl?: typeof fetch } = {}): Promise<JevPost> {
+  const t0 = performance.now();
+  const ms = () => Math.round(performance.now() - t0);
+  const fail = (error: Exclude<JevPost, { ok: true }>["error"]): JevPost => ({ ok: false, error, ms: ms() });
+  try {
+    const timeout = AbortSignal.timeout(o.timeoutMs ?? cfg.timeout_ms);
+    const res = await (o.fetchImpl ?? fetch)(cfg.url, {
+      method: "POST",
+      headers: { authorization: `Bearer ${cfg.key}`, "content-type": "application/json" },
+      body: JSON.stringify({ model: cfg.model, state, questions }),
+      signal: o.signal ? AbortSignal.any([o.signal, timeout]) : timeout,
+    });
+    if (!res.ok) return fail(`jev.http_${res.status}`); // the body is never read: it may echo the key
+    let json: unknown;
+    try {
+      json = await res.json();
+    } catch (e) {
+      return fail(isTimeout(e) ? "jev.timeout" : "jev.unreadable");
+    }
+    const r = obj(json);
+    const answers = obj(r?.answers);
+    const tokens = obj(r?.usage)?.input_tokens;
+    if (!r || !answers || typeof r.model !== "string" || !num(tokens)) return fail("jev.unreadable");
+    return { ok: true, answers, inputTokens: tokens, costUsd: (tokens * cfg.price_in_per_mtok) / 1e6, model: r.model, ms: ms() };
+  } catch (e) {
+    return fail(isTimeout(e) ? "jev.timeout" : "jev.unreachable");
+  }
+}
+
+/** Routing's question set, asked and read. Never throws. */
 export async function jevJudge(cfg: JevConfig, state: JevState, first: boolean, fetchImpl: typeof fetch = fetch, version = "v1"): Promise<JevResult> {
   const questions = JEV_VERSIONS[version] ? version : "v1"; // an unknown id (a version since removed) asks v1, never throws
   const prompt = jevHash(questions);
   // first messages only: a short follow-up reads as underspecified, and the threshold was measured on first messages
   const asked = { ...JEV_VERSIONS[questions]!(first), ...(first && cfg.unclear_p !== undefined ? { q_unclear: JEV_UNCLEAR } : {}) } as Record<string, unknown>;
   const allowed = Object.keys((asked.family as { criteria?: Record<string, unknown> } | undefined)?.criteria ?? {});
-  const t0 = performance.now();
-  const done = (r: { ok: true; answer: JevAnswer } | { ok: false; error: Exclude<JevResult, { ok: true }>["error"] }): JevResult => ({ ...r, ms: Math.round(performance.now() - t0), prompt });
-  try {
-    const res = await fetchImpl(cfg.url, {
-      method: "POST",
-      headers: { authorization: `Bearer ${cfg.key}`, "content-type": "application/json" },
-      body: JSON.stringify({ model: cfg.model, state, questions: asked }),
-      signal: AbortSignal.timeout(cfg.timeout_ms),
-    });
-    if (!res.ok) return done({ ok: false, error: `jev.http_${res.status}` }); // the body is never read: it may echo the key
-    let json: unknown;
-    try {
-      json = await res.json();
-    } catch (e) {
-      return done({ ok: false, error: isTimeout(e) ? "jev.timeout" : "jev.unreadable" });
-    }
-    const answer = parseJev(json, first, cfg.price_in_per_mtok, allowed.length ? allowed : FAMILIES);
-    return done(answer ? { ok: true, answer } : { ok: false, error: "jev.unreadable" });
-  } catch (e) {
-    return done({ ok: false, error: isTimeout(e) ? "jev.timeout" : "jev.unreachable" });
-  }
+  const post = await jevPost(cfg, state, asked, { fetchImpl });
+  if (!post.ok) return { ok: false, error: post.error, ms: post.ms, prompt };
+  const answer = parseJev({ model: post.model, answers: post.answers, usage: { input_tokens: post.inputTokens } }, first, cfg.price_in_per_mtok, allowed.length ? allowed : FAMILIES);
+  return answer ? { ok: true, answer, ms: post.ms, prompt } : { ok: false, error: "jev.unreadable", ms: post.ms, prompt };
 }
 
 const isTimeout = (e: unknown) => e instanceof Error && (e.name === "TimeoutError" || e.name === "AbortError");
