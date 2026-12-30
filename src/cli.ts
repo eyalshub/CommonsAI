@@ -30,6 +30,7 @@ import { askReflection, type ReflectionRun } from "./memory/reflect.ts";
 import { makeJudge, saveMemory, writeDecision, type DecisionRecord, type Judge } from "./memory/save.ts";
 import { searchMemories } from "./memory/search.ts";
 import { applyReadmit, readmit, type Readmitted } from "./memory/readmit.ts";
+import { applyRescope, makeRescoper, rescope, type Rescoped } from "./memory/rescope.ts";
 import { profileDefaults } from "./memory/scope.ts";
 import { MEMORY_KINDS, MEMORY_STATES, type MemoryKind, type MemoryRow, type MemoryState, MemoryStore, UNASSIGNED } from "./memory/store.ts";
 import { maintain, reflectNow, reflectQuiet, startWorker, type WorkerDeps } from "./memory/worker.ts";
@@ -59,6 +60,7 @@ const tryOpenCookbook = (db: string, maxChars: number) => {
 const USAGE = `usage: commons init | serve [--config path] [--port n] | dashboard [--config path] | cost [<conversation> | --last] [--input N --output N --cache-read N --cache-write N] | check
        commons memory list [--project P | --global | --unassigned] [--state active|scheduled|superseded|rejected] | show <id> | search <query> [--project P]
        commons memory readmit [--yes] | readmit --apply <file>
+       commons memory rescope [--yes] | rescope --apply <file>
        commons memory add --kind fact|preference|procedure|contact|identity|project|constraint --title T --content C (--project P | --global) [--from YYYY-MM-DD]
        commons memory delete <id> | restore <id> | move <id> (--project P | --global)
        commons reflect [--now <conversation>]
@@ -346,8 +348,10 @@ function ownCalls(config: Config, store: RecordStore, sink: EventSink, conversat
   const embedOf = e && config.providers[e.provider]?.key ? (text: string) => embed(own, { ...e, text, timeoutMs: 5000 }) : null;
   const judgeProvider = config.models.find((m) => m.name === config.memory.judge_model)?.provider;
   const silent: Judge = async () => null;
-  const judge = judgeProvider && config.providers[judgeProvider]?.key ? makeJudge(own, config.memory.judge_model, today(config), direct) : silent;
-  return { own, embedOf, judge };
+  const keyed = !!(judgeProvider && config.providers[judgeProvider]?.key);
+  const judge = keyed ? makeJudge(own, config.memory.judge_model, today(config), direct) : silent;
+  const rescoper = keyed ? makeRescoper(own, config.memory.judge_model) : async () => null;
+  return { own, embedOf, judge, rescoper };
 }
 
 /**
@@ -447,7 +451,7 @@ async function reflect(): Promise<void> {
 async function memory(): Promise<void> {
   const sub = arg;
   const id = positionals[2];
-  if (!sub || !["list", "show", "search", "add", "delete", "restore", "move", "readmit"].includes(sub)) return fail(USAGE, 2);
+  if (!sub || !["list", "show", "search", "add", "delete", "restore", "move", "readmit", "rescope"].includes(sub)) return fail(USAGE, 2);
   if (["show", "search", "delete", "restore", "move"].includes(sub) && !id) return fail(USAGE, 2);
   const config = load({ allowMissingKeys: true }); // only `add` and `search` may call a provider, and only with its key
   const { dbPath, opts } = storage(config);
@@ -499,6 +503,21 @@ async function memory(): Promise<void> {
         const file = join(dirname(dbPath), "readmit.json");
         writeFileSync(file, JSON.stringify(list, null, 1));
         return console.log(`nothing was changed. Edit the verdicts in ${file}, then: commons memory readmit --apply ${file}`);
+      }
+      case "rescope": {
+        const defaults = profileDefaults(config);
+        if (flags.apply) {
+          const { moved, skipped } = applyRescope(store, JSON.parse(readFileSync(flags.apply, "utf8")) as Rescoped[], defaults);
+          return console.log(`moved ${moved.length}, skipped ${skipped.length}${skipped.length ? ` (changed since, unreviewed or not a project name: ${skipped.join(" ")})` : ""}`);
+        }
+        const old = store.list({ state: "active" }).filter((r) => r.project !== null && defaults.includes(r.project)).length;
+        console.log(`rescope: ${old} memories under a profile default, one ${config.memory.judge_model} call each`);
+        if (!flags.yes) return console.log("nothing was sent; add --yes to spend");
+        const list = await rescope(store, ownCalls(config, records, sink).rescoper, defaults);
+        for (const r of list) console.log(`${r.why === "silent" ? "silent" : (r.to ?? "user")}  ${r.id}  ${r.kind}  ${r.title}`);
+        const file = join(dirname(dbPath), "rescope-proposed.json");
+        writeFileSync(file, JSON.stringify(list, null, 1));
+        return console.log(`nothing was changed. Edit "to" in ${file} (null = the user level; a silent row also needs "why": "model" for that), then: commons memory rescope --apply ${file}`);
       }
       case "delete":
         must(store, id!);
