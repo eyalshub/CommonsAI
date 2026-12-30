@@ -30,6 +30,7 @@ import { askReflection, type ReflectionRun } from "./memory/reflect.ts";
 import { makeJudge, saveMemory, writeDecision, type DecisionRecord, type Judge } from "./memory/save.ts";
 import { searchMemories } from "./memory/search.ts";
 import { applyReadmit, readmit, type Readmitted } from "./memory/readmit.ts";
+import { profileDefaults } from "./memory/scope.ts";
 import { MEMORY_KINDS, MEMORY_STATES, type MemoryKind, type MemoryRow, type MemoryState, MemoryStore, UNASSIGNED } from "./memory/store.ts";
 import { maintain, reflectNow, reflectQuiet, startWorker, type WorkerDeps } from "./memory/worker.ts";
 import { outboundOf, ownSecrets } from "./gateway/profiles.ts";
@@ -40,6 +41,7 @@ import { backupDb } from "./store/backup.ts";
 import { appChat, createServer, type ServerDeps } from "./gateway/server.ts";
 import { createTools } from "./tools/server.ts";
 import { ChatStore } from "./app/chats.ts";
+import { loadSpace, spacesRoot } from "./app/spaces.ts";
 import { execFileRunner, serviceRunner } from "./tools/reach/reach.ts";
 import { openCookbook } from "./tools/cookbook/cookbook.ts";
 import { todayIn } from "./core/time.ts";
@@ -202,8 +204,10 @@ function serve(): void {
   const embedProvider = embedding && config.memory.enabled ? catalog.provider(embedding.provider) : undefined;
   const warm = embedProvider?.key ? keepWarm(embedProvider.url ?? "https://api.openai.com/v1", embedProvider.key) : undefined;
   const requestEmbed = embedding ? requestEmbedOf(own, embedding) : null;
+  // a space's memory.user switch, read from its space.yaml on each search
+  const spaceAccess = (id: string) => { const s = loadSpace(spacesRoot(config), id); return s && "def" in s ? s.def.memory.user : "preferences"; };
   const context = {
-    db, store: new MemoryStore(db, (t: string) => store.mask(t), undefined, today(config)), limit: config.memory.inject_limit, budgetBytes: config.memory.inject_budget_bytes, timeoutMs: 3000, log,
+    db, store: new MemoryStore(db, (t: string) => store.mask(t), undefined, today(config), spaceAccess), limit: config.memory.inject_limit, budgetBytes: config.memory.inject_budget_bytes, timeoutMs: 3000, log,
     embedOf: warm && requestEmbed ? (text: string, conversationId?: string) => (warm.touch(), requestEmbed(text, conversationId)) : requestEmbed,
     today: today(config), timezone: config.timezone,
   };
@@ -374,6 +378,7 @@ function workerDeps(config: Config, records: RecordStore, sink: EventSink, runId
       log,
       withheldTools: config.memory.withheld_tools,
       clients: config.clients,
+      profileDefaults: profileDefaults(config),
       event: sink.event,
     },
     save: save(COMMONS_CONVERSATION),

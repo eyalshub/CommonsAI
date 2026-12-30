@@ -643,3 +643,13 @@ test("stored block, no date header and every item gone: nothing is inserted", as
   expect(r.body.messages).toEqual([user(ASK)]);
   expect(r.items).toEqual([]);
 });
+
+import { memoryProject } from "../src/memory/scope.ts";
+test("a request in a profile's default project reads the user level, not rows stored under that project", async () => {
+  const { deps, store } = setup();
+  const user1 = store.insert(mem("Deploy user", "deploy rule", null), null);
+  store.insert(mem("Deploy personal", "deploy rule", "personal"), null);
+  const r = await call(deps, { tools: TOOLS, messages: [user("deploy rule")] }, userText("deploy rule"), { project: memoryProject("personal", ["personal"]) });
+  expect(r.items).toEqual([user1.id]);
+  expect(r.body.messages[0].content.at(-1).text as string).not.toContain("Deploy personal");
+});

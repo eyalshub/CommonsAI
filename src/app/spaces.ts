@@ -25,6 +25,8 @@ export type SpaceDef = {
   tools: string[];
   budget: { per_reply_usd: number | null; max_delegations: number; max_steps: number };
   schedules: unknown[];
+  /** What the space reads of the user level: its preferences (default) or nothing. */
+  memory: { user: "preferences" | "off" };
 };
 export type Space = { id: string; def: SpaceDef; lead: AgentFile; agents: AgentFile[] } | { id: string; broken: string };
 
@@ -54,6 +56,7 @@ const SpaceSchema = z.object({
     })
     .default({ per_reply_usd: null, max_delegations: 3, max_steps: 12 }),
   schedules: z.array(z.unknown()).default([]),
+  memory: z.object({ user: z.enum(["preferences", "off"], { message: "expected preferences or off" }).default("preferences") }).default({ user: "preferences" }),
 });
 
 const why = (e: z.ZodError) => e.issues.map((i) => (i.path.length ? `${i.path.join(".")}: ${i.message}` : i.message)).join("; ");
@@ -407,7 +410,7 @@ export type ProposedSpace = { spaceYaml: string; agents: { name: string; content
 export type SpaceCheck = { ok: boolean; errors: string[]; warnings: string[]; requestedTools: { space: string[]; byAgent: Record<string, string[]> } };
 
 /** Checks the text of a space before anything is written. `requestedTools` are requests only: nothing here grants a tool. */
-const SPACE_KEYS = ["id", "name", "description", "lead", "agents", "tools", "budget", "schedules"];
+const SPACE_KEYS = ["id", "name", "description", "lead", "agents", "tools", "budget", "schedules", "memory"];
 const BUDGET_KEYS = ["per_reply_usd", "max_delegations", "max_steps"];
 
 /** `knownTools` (the tools this app offers now) turns on the check for a requested tool that does not exist. */

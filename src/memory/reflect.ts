@@ -11,6 +11,7 @@ import { latestDecision } from "../routing/router.ts";
 import { JSON_ONLY_NUDGE, reflectionPrompt } from "./prompts.ts";
 import { admission, decodeQuote } from "./admit.ts";
 import { idempotencyKey, rejectMemory, saveMemory, type SaveDecision, type SaveDeps } from "./save.ts";
+import { memoryProject } from "./scope.ts";
 import { UNASSIGNED, type MemoryInput, type MemoryKind } from "./store.ts";
 import { namedIn } from "../core/tool-name.ts";
 
@@ -223,6 +224,8 @@ export type ReflectDeps = {
   withheldTools: string[];
   /** config.clients: whose profiles are agents (`recordedByOf`); absent = none. */
   clients?: Config["clients"];
+  /** `profileDefaults(config)`: a conversation in one of these projects saves at the user level; absent = none. */
+  profileDefaults?: string[];
   /** eventSink().event: one reflection.results_withheld per run that withheld anything. */
   event?: (e: EventInput) => void;
 };
@@ -334,7 +337,7 @@ export async function reflectConversation(deps: ReflectDeps, conversationId: str
     for (const _ of parsed.invalidItems) saveDeps.onDecision?.({ source: "reflection", reflectionRunId: run.id, outcome: "invalid", errorCode: "reflection.invalid_item" });
     for (const m of parsed.memories) {
       const input: MemoryInput = {
-        kind: m.kind, title: m.title, content: m.content, project: conv.project ?? UNASSIGNED,
+        kind: m.kind, title: m.title, content: m.content, project: memoryProject(conv.project, deps.profileDefaults ?? []) ?? UNASSIGNED,
         source_conversation_id: conversationId, confidence: 55, idempotency_key: idempotencyKey(m), quote: decodeQuote(m.quote),
         ...(recordedBy ? { recorded_by: recordedBy } : {}),
       };
