@@ -7,6 +7,7 @@ import { ApiError, parse } from "../core/http.ts";
 import { conversationIdOf } from "../gateway/identity.ts";
 import { AgentRunStore, type AgentEvent } from "./agent-runs.ts";
 import { ChatStore } from "./chats.ts";
+import { ASK_TIMEOUT_MS, asks } from "./ask.ts";
 
 /** What the coding-agent bridge needs from the dashboard (spec §7). `fetch` is the tests' stand-in. */
 export type AgentDeps = { config: Config; db: DatabaseSync; mask: (t: string) => string; maskCount: (t: string) => { text: string; count: number }; fetch?: typeof fetch };
@@ -18,9 +19,61 @@ const AgentBody = z.object({
   agent: z.object({ name: z.string().regex(/^[a-z][a-z0-9-]{0,39}$/), project: z.string().min(1).max(200) }).strict(),
 }).strict();
 
+/** An open run as `agent_approve` sees it: its chat, the page's stream (a no-op until one is attached) and an abort that denies a waiting question. */
+export type LiveRun = { runId: string; chatId: string; frame: (event: string, data: unknown) => void; end: () => void; ended: AbortSignal };
+
 /** Run tokens of open runs, in memory: Claude Code presents one to `agent_approve`. A serve restart forgets them, so a re-attached run's approvals are denied (fail closed). */
-const tokens = new Map<string, { runId: string; chatId: string }>();
+const tokens = new Map<string, LiveRun>();
 export const runForToken = (token: string) => tokens.get(token) ?? null;
+
+export function registerRun(token: string, runId: string, chatId: string): LiveRun {
+  const stop = new AbortController();
+  const run: LiveRun = { runId, chatId, frame: () => {}, ended: stop.signal, end: () => { tokens.delete(token); stop.abort(); } };
+  tokens.set(token, run);
+  return run;
+}
+
+const APPROVE_TOOL = {
+  name: "agent_approve",
+  description: "Asks the user in the Commons App whether the coding agent may run this tool call. Answers in Claude Code's permission-prompt shape.",
+  inputSchema: { type: "object", properties: { tool_name: { type: "string" }, input: { type: "object" } }, required: ["tool_name", "input"] },
+};
+
+/** The MCP endpoint Claude Code's --permission-prompt-tool calls (JSON-RPC over POST, no stream). The Bearer is the run token; a question goes to the run's chat and waits at most ASK_TIMEOUT_MS; no answer, another answer than "allow", or the run ending, denies. */
+export async function agentMcp(authorization: string | undefined, msg: unknown): Promise<{ status: number; body?: unknown }> {
+  const run = runForToken(/^Bearer (\S+)$/.exec(authorization ?? "")?.[1] ?? "");
+  if (!run) return { status: 401, body: { error: "no open run has this token" } };
+  const m = msg as { jsonrpc?: unknown; id?: unknown; method?: unknown; params?: Record<string, unknown> } | null;
+  if (!m || m.jsonrpc !== "2.0" || typeof m.method !== "string") return { status: 400, body: { jsonrpc: "2.0", id: null, error: { code: -32600, message: "not a JSON-RPC 2.0 request" } } };
+  if (!("id" in m)) return { status: 202 };
+  const ok = (result: unknown) => ({ status: 200, body: { jsonrpc: "2.0", id: m.id, result } });
+  const params = m.params ?? {};
+  switch (m.method) {
+    case "initialize":
+      return ok({ protocolVersion: typeof params.protocolVersion === "string" ? params.protocolVersion : "2025-06-18", capabilities: { tools: { listChanged: false } }, serverInfo: { name: "commons-agent", version: "1" } });
+    case "ping":
+      return ok({});
+    case "tools/list":
+      return ok({ tools: [APPROVE_TOOL] });
+    case "tools/call": {
+      const args = (params.arguments ?? {}) as { tool_name?: unknown; input?: unknown };
+      if (params.name !== "agent_approve" || typeof args.tool_name !== "string") return ok({ content: [{ type: "text", text: "unknown tool or arguments" }], isError: true });
+      const input = args.input && typeof args.input === "object" ? args.input : {};
+      let decision: { behavior: "allow"; updatedInput: unknown } | { behavior: "deny"; message: string };
+      try {
+        const { id, answer } = asks.open(run.chatId, `${args.tool_name}: ${JSON.stringify(input)}`, ["allow", "deny"], run.ended, ASK_TIMEOUT_MS);
+        run.frame("commons.agent.ask", { ask_id: id, tool: args.tool_name, input });
+        const text = (await answer).trim().toLowerCase();
+        decision = text === "allow" ? { behavior: "allow", updatedInput: input } : { behavior: "deny", message: "The user denied this in the Commons App." };
+      } catch (e) {
+        decision = { behavior: "deny", message: `Not approved: ${(e as Error).message}.` };
+      }
+      return ok({ content: [{ type: "text", text: JSON.stringify(decision) }] });
+    }
+    default:
+      return { status: 200, body: { jsonrpc: "2.0", id: m.id, error: { code: -32601, message: "method not found" } } };
+  }
+}
 
 const following = new Set<string>(); // runs this process already follows: a reattach never doubles a stream
 
@@ -67,7 +120,7 @@ async function follow(deps: AgentDeps, agent: string, runId: string, chatId: str
     sink(done);
   } finally {
     following.delete(runId);
-    for (const [t, v] of tokens) if (v.runId === runId) tokens.delete(t);
+    for (const v of [...tokens.values()]) if (v.runId === runId) v.end();
   }
   done ??= { seq: runs.lastSeq(runId) + 1, type: "done", outcome: "lost", summary: "the adapter stream ended without a result" };
   runs.finish(runId, done);
@@ -88,19 +141,20 @@ export async function agentChat(deps: AgentDeps, body: unknown, res: ServerRespo
   const runToken = randomBytes(32).toString("hex");
   const r = await (deps.fetch ?? fetch)(`${base}/runs`, {
     method: "POST", headers,
-    body: JSON.stringify({ run_id: runId, chat_id: b.chat_id, project: b.agent.project, prompt, model: b.model, run_token: runToken, commons_mcp_url: `http://127.0.0.1:${deps.config.port}/tools/mcp` }),
+    body: JSON.stringify({ run_id: runId, chat_id: b.chat_id, project: b.agent.project, prompt, model: b.model, run_token: runToken, commons_mcp_url: `http://127.0.0.1:${deps.config.port}/_commons/api/v1/agent-mcp` }),
   }).catch((e: Error) => { throw new ApiError(502, `agent ${b.agent.name} is not reachable: ${e.message}`); });
   if (r.status === 409) throw new ApiError(409, `agent busy: this project is in use by chat ${((await r.json()) as { chat_id?: string }).chat_id ?? "?"}`);
   if (r.status === 400) throw new ApiError(400, `agent: ${((await r.json()) as { error?: string }).error ?? "refused"}`);
   if (r.status !== 201) throw new ApiError(502, `agent ${b.agent.name}: HTTP ${r.status}`);
-  tokens.set(runToken, { runId, chatId: b.chat_id });
+  const run = registerRun(runToken, runId, b.chat_id);
   const now = new Date().toISOString();
   chats.ensure(b.chat_id, conversationIdOf(b.chat_id), b.model, now);
   const user = chats.add({ chat_id: b.chat_id, parent_id: b.parent_id, role: "user", parts: b.parts, request_id: null, model: null, status: "done" }, now);
   new AgentRunStore(deps.db, deps.mask).begin({ id: runId, chatId: b.chat_id, agent: b.agent.name, project: b.agent.project, model: b.model });
   res.writeHead(200, { "content-type": "text/event-stream; charset=utf-8", "cache-control": "no-store", "x-accel-buffering": "no" });
   const live = () => !res.destroyed && !res.writableEnded;
-  await follow(deps, b.agent.name, runId, b.chat_id, user.id, (e) => void (live() && res.write(`event: commons.agent\ndata: ${JSON.stringify(e)}\n\n`)));
+  run.frame = (event, data) => void (live() && res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`));
+  await follow(deps, b.agent.name, runId, b.chat_id, user.id, (e) => run.frame("commons.agent", e));
   if (live()) res.end();
 }
 

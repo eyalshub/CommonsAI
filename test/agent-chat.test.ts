@@ -1,7 +1,8 @@
 import { test, expect, beforeEach, afterAll } from "vitest";
 import { createServer, type Server } from "node:http";
 import { openDb } from "../src/store/db.ts";
-import { agentChat, agentsList, agentStop, reattach, runForToken, type AgentDeps } from "../src/app/agent-chat.ts";
+import { agentChat, agentMcp, agentsList, agentStop, reattach, registerRun, runForToken, type AgentDeps } from "../src/app/agent-chat.ts";
+import { asks } from "../src/app/ask.ts";
 import { AgentRunStore } from "../src/app/agent-runs.ts";
 import type { Config } from "../src/core/config.ts";
 
@@ -68,7 +69,7 @@ test("an agent chat starts a run, streams commons.agent frames and stores them; 
   const r = await viaPage(d);
   expect(r.frames.map((e) => e.type)).toEqual(["started", "step", "changed", "done"]);
   const start = calls.find((c) => c.method === "POST" && c.url === "/runs")!.body as Record<string, string>;
-  expect(start).toMatchObject({ chat_id: "chat-0001", project: "commons", prompt: "add a line", model: "sonnet", commons_mcp_url: "http://127.0.0.1:4000/tools/mcp" });
+  expect(start).toMatchObject({ chat_id: "chat-0001", project: "commons", prompt: "add a line", model: "sonnet", commons_mcp_url: "http://127.0.0.1:4000/_commons/api/v1/agent-mcp" });
   expect(start.run_token).toMatch(/^[0-9a-f]{64}$/);
   expect(runForToken(start.run_token)).toBeNull(); // the run is over: its token is gone
   const runs = new AgentRunStore(d.db, (t) => t);
@@ -119,4 +120,50 @@ test("reattach: stored 1–3, the adapter has 1–5: 4 and 5 are stored once; a 
   expect(calls.find((c) => c.url.startsWith("/runs/ar_live/events"))!.url).toContain("from=4");
   const status = Object.fromEntries((d.db.prepare("select id, status from agent_runs").all() as { id: string; status: string }[]).map((r) => [r.id, r.status]));
   expect(status).toEqual({ ar_live: "done", ar_gone: "lost" });
+});
+
+// --- agent_approve (Task 8) --------------------------------------------------
+const rpc = (method: string, params: Record<string, unknown> = {}, id: number | null = 1) => ({ jsonrpc: "2.0", method, params, ...(id === null ? {} : { id }) }); // null: a notification
+
+test("agent-mcp: an unknown or missing run token is refused; a notification gets 202", async () => {
+  expect((await agentMcp(undefined, rpc("tools/list"))).status).toBe(401);
+  expect((await agentMcp("Bearer nope", rpc("tools/list"))).status).toBe(401);
+  const run = registerRun("tok-list-0001", "ar_x", "chat-0001");
+  try {
+    expect((await agentMcp("Bearer tok-list-0001", rpc("notifications/initialized", {}, null))).status).toBe(202);
+    const init = await agentMcp("Bearer tok-list-0001", rpc("initialize", { protocolVersion: "2025-06-18" }));
+    expect((init.body as { result: { protocolVersion: string } }).result.protocolVersion).toBe("2025-06-18");
+    const list = await agentMcp("Bearer tok-list-0001", rpc("tools/list"));
+    expect((list.body as { result: { tools: { name: string }[] } }).result.tools.map((t) => t.name)).toEqual(["agent_approve"]);
+  } finally { run.end(); }
+  expect((await agentMcp("Bearer tok-list-0001", rpc("tools/list"))).status).toBe(401); // the run ended: its token is gone
+});
+
+test("agent_approve: the page sees the question; 'allow' allows with the same input, anything else denies", async () => {
+  const run = registerRun("tok-ask-0001", "ar_y", "chat-0002");
+  const frames: { event: string; data: { ask_id: string; tool: string } }[] = [];
+  run.frame = (event, data) => frames.push({ event, data: data as { ask_id: string; tool: string } });
+  try {
+    const call = (n: number) => agentMcp("Bearer tok-ask-0001", rpc("tools/call", { name: "agent_approve", arguments: { tool_name: "Bash", input: { command: "git commit -m x" } } }, n));
+    const decide = async (answer: string) => {
+      const pending = call(frames.length + 10);
+      await new Promise((ok) => setTimeout(ok, 20));
+      const ask = frames.at(-1)!;
+      expect(ask).toMatchObject({ event: "commons.agent.ask", data: { tool: "Bash" } });
+      expect(asks.answer("chat-0002", ask.data.ask_id, answer)).toBe(true);
+      const r = (await pending).body as { result: { content: { text: string }[] } };
+      return JSON.parse(r.result.content[0]!.text);
+    };
+    expect(await decide("allow")).toEqual({ behavior: "allow", updatedInput: { command: "git commit -m x" } });
+    expect(await decide("deny")).toMatchObject({ behavior: "deny" });
+  } finally { run.end(); }
+});
+
+test("agent_approve: a run that ends while the question is open is denied", async () => {
+  const run = registerRun("tok-end-0001", "ar_z", "chat-0003");
+  const pending = agentMcp("Bearer tok-end-0001", rpc("tools/call", { name: "agent_approve", arguments: { tool_name: "Bash", input: {} } }));
+  await new Promise((ok) => setTimeout(ok, 20));
+  run.end();
+  const r = (await pending).body as { result: { content: { text: string }[] } };
+  expect(JSON.parse(r.result.content[0]!.text)).toMatchObject({ behavior: "deny" });
 });

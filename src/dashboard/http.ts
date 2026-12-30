@@ -15,7 +15,7 @@ import { writeRoutes } from "./actions.ts";
 import { ApiError, readJson, SECURITY } from "../core/http.ts";
 import { Download, readRoutes, type Route } from "./api.ts";
 import { CHAT_BODY_LIMIT, chatRoute } from "../app/chat.ts";
-import { agentChat, agentsList, agentStop, reattach, type AgentDeps } from "../app/agent-chat.ts";
+import { agentChat, agentMcp, agentsList, agentStop, reattach, type AgentDeps } from "../app/agent-chat.ts";
 import { AgentRunStore } from "../app/agent-runs.ts";
 import { filesBodyLimit, uploadFile } from "../app/files.ts";
 import type { Reader } from "./reader.ts";
@@ -128,6 +128,16 @@ export function createDashboard(deps: DashboardDeps): Dashboard {
   async function api(req: IncomingMessage, res: ServerResponse, path: string, query: URLSearchParams): Promise<void> {
     const method = req.method === "POST" ? "POST" : req.method === "GET" ? "GET" : null;
     if (!method) return fail(res, 405, `${req.method} is not allowed`);
+    // agent_approve (C6): Claude Code on this machine, authorized by its run token instead of the session; a browser (any Origin) never reaches it
+    if (method === "POST" && path.slice(API.length) === "/agent-mcp") {
+      if (req.headers.origin !== undefined) return fail(res, 403, "a request with an Origin is refused");
+      try {
+        const r = await agentMcp(req.headers.authorization, await readJson(req, 64 * 1024));
+        return r.body === undefined ? send(res, r.status, {}) : json(res, r.status, r.body);
+      } catch (e) {
+        return failed(res, e);
+      }
+    }
     if (method === "POST") {
       // CSRF: a write comes as JSON from the page the dashboard served, never from another origin or a form
       if (!/^application\/json\b/i.test(req.headers["content-type"] ?? "")) return fail(res, 403, "content-type must be application/json");
