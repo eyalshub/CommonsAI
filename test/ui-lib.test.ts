@@ -14,7 +14,7 @@ import { Header } from "../ui/components/header.js";
 import { dateLine, trendChip, trendTone } from "../ui/lib/signal.js";
 import { table } from "../ui/lib/view.js";
 import { ICON_NAMES, icon } from "../ui/lib/icons.js";
-import { bar, line, scale, sparkline, stackedBar } from "../ui/lib/chart.js";
+import { bar, hbar, hero, line, niceMax, scale, sparkline, stackedBar } from "../ui/lib/chart.js";
 import { textOf, walk } from "./helpers/vnodes.ts";
 import { newSpaceIdOf, ProposalCard, proposalIdOf, toolCards } from "../ui/pages/chat.js";
 import { DIFF_CELLS_MAX, diffHunks, lineDiff } from "../ui/lib/chat/diff.js";
@@ -98,21 +98,26 @@ describe("charts", () => {
     const shapes = (svg: any, type: string) => walk(svg).filter((n) => n.type === type);
 
     const b = bar({ ...data, series: [data.series[0]!] });
-    const bars = shapes(b.svg, "rect");
+    const barsOf = (svg: any) => walk(svg).filter((n) => String(n.props?.class ?? "").startsWith("bar "));
+    const bars = barsOf(b.svg);
     expect(bars).toHaveLength(3);
-    expect(bars[1]!.props.height).toBe(0); // unknown draws nothing, its table cell says so
-    expect(bars[2]!.props.height).toBeCloseTo(bars[0]!.props.height * 4);
+    expect(bars[1]!.props["data-h"]).toBe(0); // unknown draws nothing, its table cell says so
+    expect(bars[2]!.props["data-h"]).toBeCloseTo(bars[0]!.props["data-h"] * 4);
     expect(rows(b.table)).toHaveLength(4); // header + one per label
     expect(textOf(rows(b.table)[2])).toBe("d2unknown");
 
     const s = stackedBar(data);
-    const stacked = shapes(s.svg, "rect");
+    const stacked = barsOf(s.svg);
     expect(stacked).toHaveLength(6);
     expect(textOf(rows(s.table)[0])).toBe("agentside");
     expect(textOf(rows(s.table)[3])).toBe("d3$4.00$0.00");
     // d3's stack: agent 4 then side 0 on top of it; the tallest stack (4) reaches the top of the plot
-    const top = Math.min(...stacked.map((r: any) => r.props.y));
-    expect(stacked.find((r: any) => r.props.y === top)!.props.height).toBeGreaterThan(0);
+    const top = Math.min(...stacked.map((r: any) => r.props.y2));
+    expect(top).toBeLessThanOrEqual(1); // the top segment ends at the plot's top, less its 1px trim
+    expect(stacked.find((r: any) => r.props.y2 === top)!.props["data-h"]).toBeGreaterThan(0);
+    // a 2px surface gap: the second segment starts 1px above where the first one ends
+    const d1 = stacked.filter((r: any) => r.props.x1 === stacked[0]!.props.x1);
+    expect(d1[1]!.props.y1).toBe(d1[0]!.props.y2 - 2);
 
     const l = line(data);
     const paths = shapes(l.svg, "path");
@@ -123,6 +128,29 @@ describe("charts", () => {
     const sp = sparkline({ title: "Daily", labels: ["a", "b"], series: [{ name: "total", values: [1, 2] }] });
     expect(shapes(sp.svg, "path")).toHaveLength(1);
     expect(textOf(rows(sp.table)[2])).toBe("b2");
+  });
+
+  test("bar plots: round axis tops, four gridlines, a reference line, one hover card per column, day labels as day.month; horizontal bars mark the largest", () => {
+    expect([niceMax(0.86), niceMax(3, true), niceMax(1, true), niceMax(0), niceMax(130)]).toEqual([1, 4, 4, 1, 200]);
+    const s = stackedBar({ title: "Spend", labels: ["2026-12-29", "2026-12-30"], series: [{ name: "agent", values: [0.4, 0.2] }, { name: "side", values: [0.1, 0] }], format: money, ref: { value: 0.9, label: "warn" } });
+    const nodes = walk(s.plot);
+    const cls = (c: string) => nodes.filter((n) => String(n.props?.class ?? "").split(" ").includes(c));
+    expect(cls("grid")).toHaveLength(4);
+    expect(walk(s.svg).filter((n) => n.props?.class === "ref")).toHaveLength(1);
+    expect(cls("col")).toHaveLength(2);
+    expect(textOf(cls("tip")[0])).toBe("$0.502026-12-29agent$0.40side$0.10warn $0.90"); // the value leads, then the label, each series and the reference line
+    expect(String(cls("plot")[0]!.props.class)).toBe("plot w4"); // two columns: bars up to 24px
+    expect(textOf(cls("x-axis")[0])).toBe("29.1230.12");
+    expect(textOf(cls("y-axis")[0])).toBe("$1.00$0.75$0.50$0.25$0.00"); // the warn line at 0.9 lifts the top to 1
+
+    const h = hbar({ title: "p95", labels: ["a", "b"], series: [{ name: "p95", values: [100, 400] }] });
+    const fills = walk(h.plot).filter((n) => String(n.props?.class ?? "").startsWith("fill"));
+    expect(fills.map((n: any) => [n.props.class, n.props.width])).toEqual([["fill", 25], ["fill lead", 100]]);
+
+    const tag = (now: number, before?: number) => textOf(walk(hero("Spend", "$1", now, before)).find((n) => String(n.props?.class ?? "").startsWith("delta")) ?? "");
+    expect(tag(0.82, 1)).toBe("−18% vs the period before");
+    expect(tag(1.2, 1)).toBe("+20% vs the period before");
+    expect(tag(1, 0)).toBe(""); // no period before (or $0): no tag
   });
 });
 
@@ -310,10 +338,10 @@ describe("edges", () => {
     expect(d).toMatch(/^M[\d.]+ [\d.]+ h0$/); // a zero-length segment, drawn as a dot by the round cap (style.css)
 
     const neg = bar({ title: "Neg", labels: ["a", "b"], series: [{ name: "v", values: [-2, 4] }] });
-    const rects = shapes(neg.svg, "rect");
-    expect(rects[0]!.props.height).toBe(0); // bars show values ≥ 0; the table keeps the real one
+    const rects = walk(neg.svg).filter((n) => String(n.props?.class ?? "").startsWith("bar "));
+    expect(rects[0]!.props["data-h"]).toBe(0); // bars show values ≥ 0; the table keeps the real one
     expect(textOf(rows(neg.table)[1])).toBe("a-2");
-    for (const r of rects) expect(r.props.y + r.props.height).toBeLessThanOrEqual(160);
+    for (const r of rects) for (const y of [r.props.y1, r.props.y2]) expect(y).toBeGreaterThanOrEqual(0), expect(y).toBeLessThanOrEqual(160);
 
     const wide = line({ title: "Wide", labels: ["a", "b", "c"], series: [{ name: "v", values: [-5, 10, Infinity] }] });
     const [, h] = [600, 160];

@@ -224,7 +224,7 @@ export async function chatRoute(deps: DashboardDeps, req: IncomingMessage, res: 
     if ("broken" in s) throw new ApiError(409, `space.broken: ${s.broken}`);
     space = s;
   }
-  const registry = chatTools({ config: deps.config, chats, ...(deps.tools ? { tools: deps.tools } : {}) });
+  const registry = chatTools({ config: deps.config, chats, ...(deps.tools ? { tools: deps.tools } : {}), hasSecret: (t) => deps.store.hasSecret(t), mask: (t) => deps.store.mask(t), event: deps.event });
   const unknown = b.tools.find((n) => !registry.some((t) => t.name === n));
   if (unknown !== undefined) throw new ApiError(400, `tools: unknown tool ${unknown}`);
   let manifest = "";
@@ -252,7 +252,9 @@ export async function chatRoute(deps: DashboardDeps, req: IncomingMessage, res: 
   const readAgent = deps.config.routing.read_agent;
   const agentRun = !space && b.model === AUTO_ALIAS && !!readAgent && deps.catalog.has(readAgent) && readAgentAsked({ messages });
   const skills = space ? listSkills(spacesRoot(deps.config), space.id).skills : [];
-  const tools = agentRun ? [] : [...registry.filter((t) => b.tools.includes(t.name)), ...(skills.length ? [loadSkillTool((n, ref) => readSkill(spacesRoot(deps.config), space!.id, n, ref), skills.map((k) => k.name))] : []), ...(space ? [proposeSpaceChangeTool(spacesRoot(deps.config), space.id, proposals)] : []), ...(builtIn.has("ask_user") && !b.tools.includes("ask_user") ? registry.filter((t) => t.name === "ask_user") : []), ...(space?.id === ARCHITECT_ID ? [proposeNewSpaceTool(spacesRoot(deps.config), newSpaceProposals, registry.map((t) => t.name))] : [])];
+  // outside a space the Search toggle's search_web is research_search when that is on; a space keeps what it was granted
+  const picks = !space && registry.some((t) => t.name === "research_search") ? b.tools.map((n) => (n === "search_web" ? "research_search" : n)) : b.tools;
+  const tools = agentRun ? [] : [...registry.filter((t) => picks.includes(t.name)), ...(skills.length ? [loadSkillTool((n, ref) => readSkill(spacesRoot(deps.config), space!.id, n, ref), skills.map((k) => k.name))] : []), ...(space ? [proposeSpaceChangeTool(spacesRoot(deps.config), space.id, proposals)] : []), ...(builtIn.has("ask_user") && !b.tools.includes("ask_user") ? registry.filter((t) => t.name === "ask_user") : []), ...(space?.id === ARCHITECT_ID ? [proposeNewSpaceTool(spacesRoot(deps.config), newSpaceProposals, registry.map((t) => t.name))] : [])];
   const sentAt = new Date().toISOString();
   const app = appProfile(deps.config);
   const project = space ? null : storedProject !== undefined ? storedProject : (b.project ?? null);
@@ -358,7 +360,7 @@ export async function chatRoute(deps: DashboardDeps, req: IncomingMessage, res: 
 
   try {
     const result = await runRounds({
-      messages: [{ role: "system", content: space ? spaceSystem(space.lead, chatSystem({ search: tools.some((x) => x.group === "search"), now: new Date(), docs: docIds.length > 0 }), [manifest, skillsBlock(skills)]) : chatSystem({ search: tools.some((x) => x.group === "search"), now: new Date(), docs: docIds.length > 0 }) }, ...messages],
+      messages: [{ role: "system", content: space ? spaceSystem(space.lead, chatSystem({ search: tools.some((x) => x.group === "search"), research: tools.some((x) => x.name === "research_search"), now: new Date(), docs: docIds.length > 0 }), [manifest, skillsBlock(skills)]) : chatSystem({ search: tools.some((x) => x.group === "search"), research: tools.some((x) => x.name === "research_search"), now: new Date(), docs: docIds.length > 0 }) }, ...messages],
       question: textOf(b.parts ?? parent?.parts ?? []),
       earlier: openedSources(branch),
       tools,

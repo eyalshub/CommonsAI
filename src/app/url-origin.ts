@@ -5,7 +5,7 @@ import type { Part } from "./chats.ts";
  * because an address the model built can carry conversation text out. One object per reply.
  */
 const PAGE_TOOLS = new Set(["fetch_url", "geo_scrape", "geo_compare", "reach_read", "reach_subtitle"]);
-const SOURCE = /^(search_web|fetch_url|geo_scrape|geo_compare|reach_read|reach_subtitle|wikipedia_.+|linkedin_.+)$/;
+const SOURCE = /^(search_web|research_search|fetch_url|geo_scrape|geo_compare|reach_read|reach_subtitle|wikipedia_.+|linkedin_.+)$/;
 
 const normal = (url: string): string | null => {
   try {
@@ -64,7 +64,7 @@ export class UrlOrigins {
     for (const p of parts) {
       if (p.type !== "tool") continue;
       for (const u of addresses(unescaped(p.args))) this.sent.add(u);
-      if (p.name === "search_web") for (const s of p.leads ?? p.sources ?? []) this.found(s.url); // sources: chats stored before leads
+      if (p.name === "search_web" || p.name === "research_search") for (const s of [...(p.leads ?? []), ...(p.sources ?? [])]) this.found(s.url); // sources: research pages, and chats stored before leads
     }
   }
 

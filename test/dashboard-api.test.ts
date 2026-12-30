@@ -173,7 +173,7 @@ test("each list: filters (client, profile, project, model, dates, has_error, has
   for (const [path, field] of [
     ["/conversations?limit=201", "limit"], ["/memories?limit=0", "limit"], ["/annotations?limit=201", "limit"], ["/reflection/runs?limit=x", "limit"],
     ["/conversations?cursor=nope", "cursor"], ["/conversations?has_error=maybe", "has_error"], ["/conversations?from=yesterday", "from"], ["/overview?tz=Mars/Base", "tz"],
-    ["/overview?range=2d", "range"], ["/memories?state=gone", "state"], ["/cost?group=week", "group"], ["/memories?project=a&global=1", "project"],
+    ["/overview?range=2d", "range"], ["/memories?state=gone", "state"], ["/cost?group=week", "group"], ["/cost?compare=2", "compare"], ["/memories?project=a&global=1", "project"],
     ["/metrics?names=error_rate,nope", "names"], ["/metrics?group=day", "group"],
   ]) {
     const r = await c.api(path!);
@@ -490,6 +490,9 @@ test("stage 6 reads: reflection/status lists parked conversations and maintenanc
   expect((await c.api("/annotations?id=an_seed_1")).body.items[0]).toMatchObject({ target_deleted: null, ref_deleted: null });
   c.db.prepare("update conversations set bound_model = 'claude-haiku-4-5', bound_at = '2026-10-01T10:00:00.000Z' where id = 'cv_seed_3'").run();
   expect((await c.api("/models")).body.bindings.find((b: Obj) => b.conversation_id === "cv_seed_3")).toMatchObject({ bound_at: "2026-10-01T10:00:00.000Z", expires_at: "2026-10-02T10:00:00.000Z" });
+  // compare=1: the spend of the window just before, as long; without it no field
+  expect((await c.api("/cost?range=7d&compare=1")).body.previous).toEqual({ agent: expect.any(Number), side: expect.any(Number), overhead: expect.any(Number), unknown_rows: expect.any(Number) });
+  expect((await c.api("/cost?range=7d")).body.previous).toBeUndefined();
   const runs = (await c.api("/cost?range=30d")).body.runs;
   expect(runs.length).toBeGreaterThan(0);
   expect(runs[0]).toEqual({ id: expect.any(String), version: expect.any(String), started_at: expect.any(String), prices: expect.any(Object) });

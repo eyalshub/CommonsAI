@@ -22,7 +22,7 @@
   --c-good: #186A43; --c-good-soft: rgb(28 122 78 / 0.10); --c-warn: #8A4F08; --c-warn-soft: rgb(163 95 12 / 0.11); --c-bad: #B03426; --c-bad-soft: rgb(192 57 43 / 0.09);
   --c-track: #E3E6EE; --c-use-1: rgb(91 85 223 / 0.35); --c-use-2: rgb(91 85 223 / 0.55); --c-use-3: rgb(91 85 223 / 0.8); --c-use-4: #5B55DF;
   --c-node: #9AA1B8; --c-orbit: #D3D8E4; --c-scrim: rgb(20 23 27 / 0.5);
-  --c-s0: #5B55DF; --c-s1: #c25a12; --c-s2: #3b7d23; --c-s3: #7a4fb0; --c-s4: #a3324f; --c-s5: #50565e;
+  --c-s0: #5B55DF; --c-s1: #d9601c; --c-s2: #00957a; --c-s3: #b77f00; --c-s4: #d4508a; --c-s5: #1f7a2e; /* chart series: passes the dataviz validator (CVD, chroma, band, contrast) on the panel */
 }
 :root[data-theme="dark"] {
   color-scheme: dark;
@@ -32,7 +32,7 @@
   --c-good: #7FDDB0; --c-good-soft: rgb(127 221 176 / 0.14); --c-warn: #F2B66D; --c-warn-soft: rgb(242 182 109 / 0.15); --c-bad: #FF9B8E; --c-bad-soft: rgb(255 155 142 / 0.14);
   --c-track: #323850; --c-use-1: rgb(169 168 255 / 0.35); --c-use-2: rgb(169 168 255 / 0.55); --c-use-3: rgb(169 168 255 / 0.8); --c-use-4: #A9A8FF;
   --c-node: #6E7596; --c-orbit: #3A4160; --c-scrim: rgb(0 0 0 / 0.6);
-  --c-s0: #A9A8FF; --c-s1: #f0954f; --c-s2: #7fc25d; --c-s3: #b48ce8; --c-s4: #f07a98; --c-s5: #a9b0b8;
+  --c-s0: #9887ef; --c-s1: #e76624; --c-s2: #00a888; --c-s3: #d28e05; --c-s4: #e24d8b; --c-s5: #0aac23;
 }
 :root[data-theme="light"] { color-scheme: light; }
 @media (prefers-color-scheme: dark) {
@@ -43,7 +43,7 @@
     --c-good: #7FDDB0; --c-good-soft: rgb(127 221 176 / 0.14); --c-warn: #F2B66D; --c-warn-soft: rgb(242 182 109 / 0.15); --c-bad: #FF9B8E; --c-bad-soft: rgb(255 155 142 / 0.14);
     --c-track: #323850; --c-use-1: rgb(169 168 255 / 0.35); --c-use-2: rgb(169 168 255 / 0.55); --c-use-3: rgb(169 168 255 / 0.8); --c-use-4: #A9A8FF;
     --c-node: #6E7596; --c-orbit: #3A4160; --c-scrim: rgb(0 0 0 / 0.6);
-    --c-s0: #A9A8FF; --c-s1: #f0954f; --c-s2: #7fc25d; --c-s3: #b48ce8; --c-s4: #f07a98; --c-s5: #a9b0b8;
+    --c-s0: #9887ef; --c-s1: #e76624; --c-s2: #00a888; --c-s3: #d28e05; --c-s4: #e24d8b; --c-s5: #0aac23;
   }
 }
 

@@ -194,10 +194,12 @@ export function readRoutes(deps: DashboardDeps): Route[] {
     get("/reflection/runs/:id", ({ id }) => found(q.reflectionRunDetail(db(), id!), `reflection run ${id}`)),
     get("/reflection/status", () => q.reflectionStatus(db())),
     get("/cost", (_, query) => {
-      const p = parse(z.object({ range, tz, group: z.enum(["day", "model", "provider", "profile", "project", "purpose"]).default("day") }), query);
+      const p = parse(z.object({ range, tz, group: z.enum(["day", "model", "provider", "profile", "project", "purpose"]).default("day"), compare: z.literal("1").optional() }), query);
       const w = q.rangeWindow(p.range, p.tz);
+      // compare=1: the spend of the window just before, as long, for the charts' "vs the period before"
+      const previous = p.compare ? q.cost(db(), q.windowOf(addDays(w.from, -w.days), addDays(w.to, -w.days), p.tz), "day").spend : undefined;
       // routing ladder §6.6: the routing detail lives on /routing; Cost keeps one linked line
-      return { ...q.cost(db(), w, p.group), saved_usd: routeSavings(db(), w, baselineModel(deps.config, deps.catalog)).saved_usd };
+      return { ...q.cost(db(), w, p.group), saved_usd: routeSavings(db(), w, baselineModel(deps.config, deps.catalog)).saved_usd, ...(previous ? { previous } : {}) };
     }),
     get("/routing", (_, query) => {
       const p = parse(z.object({ range, tz }), query);

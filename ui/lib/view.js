@@ -57,8 +57,8 @@ export const ErrorBox = ({ error }) => (error ? html`<p class="error" role="aler
 /** A label/value list (detail facts). @param {[string, any][]} pairs */
 export const facts = (pairs) => html`<dl class="facts">${pairs.map(([k, v]) => html`<div><dt>${k}</dt><dd dir="auto">${v ?? "—"}</dd></div>`)}</dl>`;
 
-/** A chart with its text table one click behind it. @param {{ svg: any, table: any }} c */
-export const figure = (c) => html`<figure class="figure">${c.svg}<details><summary>${t("view.table")}</summary>${c.table}</details></figure>`;
+/** A chart (its plot with axes when it has one) with its text table one click behind it. @param {{ svg?: any, plot?: any, table: any }} c */
+export const figure = (c) => html`<figure class="figure">${c.plot ?? c.svg}<details><summary>${t("view.table")}</summary>${c.table}</details></figure>`;
 
 export const POLL_MS = 10_000; // §7.2 polling: at most every 10 s, only while the page is visible
 

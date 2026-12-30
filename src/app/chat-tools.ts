@@ -9,6 +9,9 @@ import { previewSpaceChange, SPACE_ID, SpaceError, validateProposedSpace } from 
 import { isMounted, openapiDocument, SCHEMAS, type Tool, type Tools } from "../tools/server.ts";
 import type { Lookup } from "../tools/scrape/scrape.ts";
 import { getProfile, searchJobs, searchProfiles } from "../tools/web/linkedin.ts";
+import { packageText, research, RESEARCH_CAP, sourceBlocks } from "../tools/research/research.ts";
+import { jevPost } from "../routing/jev.ts";
+import type { EventInput } from "../store/events.ts";
 import { sourceKind, type Source, type SourceBook } from "../research/evidence.ts";
 import { packPassages } from "../research/passages.ts";
 import { checkUrl, fetchUrl, PageUnreadable, searchWeb, unreadable, type Page, type WebDeps } from "../tools/web/web.ts";
@@ -16,8 +19,8 @@ import { wikiLookup, wikiSearch } from "../tools/web/wikipedia.ts";
 
 /** The tools a user may turn on in the app chat (G4): the two web tools and the mounted `/tools` families, one list the loop and the picker share. */
 export type { Source };
-/** `sources`: pages whose text is in `text`, citable by number. `leads`: pages a search only pointed at. */
-export type ToolOutcome = { ok: boolean; text: string; summary: string; sources?: Source[]; leads?: { url: string; title: string }[] };
+/** `sources`: pages whose text is in `text`, citable by number; a source's own `text` when the result holds several pages. `leads`: pages a search only pointed at. */
+export type ToolOutcome = { ok: boolean; text: string; summary: string; sources?: (Source & { text?: string })[]; leads?: { url: string; title: string }[] };
 export type ToolCtx = { signal: AbortSignal; client: string; chatId: string; spaceId: string | null; book: SourceBook; topic: string; ask(question: string, options: string[], kind?: "url"): Promise<string> };
 export type ChatTool = {
   name: string;
@@ -26,7 +29,7 @@ export type ChatTool = {
   group: "search" | "tools";
   run(args: Record<string, unknown>, ctx: ToolCtx): Promise<ToolOutcome>;
 };
-export type ChatToolDeps = { config: Config; tools?: Tools; web?: WebDeps & { lookup?: Lookup }; chats?: ChatStore };
+export type ChatToolDeps = { config: Config; tools?: Tools; web?: WebDeps & { lookup?: Lookup }; chats?: ChatStore; jevFetch?: typeof fetch; hasSecret?: (text: string) => boolean; mask?: (text: string) => string; event?: (e: EventInput) => void };
 
 const SUMMARY_MAX = 300;
 const WEB_SCHEMAS = {
@@ -247,6 +250,54 @@ async function readPage(web: NonNullable<Config["tools"]["web"]>, url: string, q
   }
 }
 
+const RESEARCH_SCHEMA = z.object({ question: z.string().min(1).max(1000), queries: z.array(z.string().min(1).max(300)).min(1).max(4), time_range: z.enum(["day", "month", "year"]).optional() }).strict();
+const RESEARCH_PARAMETERS = { type: "object", properties: { question: { type: "string", maxLength: 1000, description: "The full question." }, queries: { type: "array", minItems: 1, maxItems: 4, items: { type: "string", maxLength: 300 }, description: "Short search queries." }, time_range: WEB_PARAMETERS.search_web.properties.time_range }, required: ["question", "queries"], additionalProperties: false };
+/** Jev's share of a research call may be longer than a routing decision's. */
+const RESEARCH_JEV_MS = 4000;
+/** Hits asked of each query before they are merged and cut to 20. */
+const RESEARCH_HITS = 10;
+
+function researchTool(web: NonNullable<Config["tools"]["web"]>, deps: ChatToolDeps): ChatTool {
+  const jev = deps.config.routing?.jev;
+  return {
+    name: "research_search",
+    description: 'Research the web in one call. Give the full question and 1-4 short search queries. Returns numbered sources with the passages that answer; cite them as [n]. Say what "not covered" lists. Write the queries in more than one language: the question\'s language, English, and the language of the subject when it has one. Answer in the user\'s language.',
+    parameters: RESEARCH_PARAMETERS,
+    group: "search",
+    async run(args, ctx) {
+      let a;
+      try {
+        a = parse(RESEARCH_SCHEMA, args);
+      } catch (e) {
+        return failure((e as Error).message);
+      }
+      try {
+        const o = await research(a, {
+          search: (q, filters) => searchWeb(web, q, RESEARCH_HITS, ctx.signal, deps.web, filters),
+          read: (url, q) => readPage(web, url, q, ctx, deps),
+          ask: jev ? (state, questions) => jevPost(jev, state, questions, { timeoutMs: Math.max(jev.timeout_ms, RESEARCH_JEV_MS), signal: ctx.signal, ...(deps.jevFetch ? { fetchImpl: deps.jevFetch } : {}) }) : null,
+          hasSecret: deps.hasSecret ?? (() => false),
+          mask: deps.mask ?? ((t) => t),
+          book: ctx.book,
+        });
+        ctx.topic = `${ctx.topic} ${a.queries.join(" ")}`.slice(-1000);
+        deps.event?.({ kind: "tool", code: "tools.research", json: o.stats });
+        const cap = RESEARCH_CAP - LABEL_ROOM;
+        const blocks = sourceBlocks(o, cap);
+        return {
+          ok: true,
+          text: packageText(o, cap),
+          summary: `${o.sources.length} sources from ${o.stats.pagesRead} pages${o.stats.jevError ? ", ranked without Jev" : ""}${o.refused.length ? ", partial coverage" : ""}`,
+          sources: o.sources.map((s, i) => ({ n: s.n, url: s.url, title: s.title, text: blocks[i]! })),
+          ...(o.leads.length ? { leads: o.leads.map((l) => ({ url: l.url, title: l.title })) } : {}),
+        };
+      } catch (e) {
+        return failure((e as Error).message);
+      }
+    },
+  };
+}
+
 /** Everything the user could turn on right now, in a stable order: search first, then the mounted families. */
 export function chatTools(deps: ChatToolDeps): ChatTool[] {
   const out: ChatTool[] = [];
@@ -321,6 +372,7 @@ export function chatTools(deps: ChatToolDeps): ChatTool[] {
         }
       },
     });
+    if (web.research?.enabled && deps.config.routing?.jev) out.push(researchTool(web, deps));
   }
   out.push(...wikiTools(deps), ...(web?.enabled ? linkedinTools(web, deps) : []));
   const chats = deps.chats;

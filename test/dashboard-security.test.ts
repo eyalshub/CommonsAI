@@ -421,3 +421,17 @@ test("POST setup: a refused or malformed key writes nothing; a good one lands in
     else process.env.OPENROUTER_API_KEY = saved;
   }
 });
+
+test("agent-mcp (C6): no session needed but a run token is; any Origin is refused; a dashboard session alone is not enough", async () => {
+  const { registerRun } = await import("../src/app/agent-chat.ts");
+  const c = await start();
+  const path = "/_commons/api/v1/agent-mcp";
+  const body = JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" });
+  const run = registerRun("tok-sec-0123456789", "ar_sec", "chat-sec-0001");
+  try {
+    expect((await call(c.port, path, { method: "POST", headers: { "content-type": "application/json", authorization: "Bearer tok-sec-0123456789" }, body })).status).toBe(200);
+    expect((await call(c.port, path, { method: "POST", headers: { "content-type": "application/json", authorization: "Bearer tok-sec-0123456789", origin: `http://127.0.0.1:${c.port}` }, body })).status).toBe(403);
+    expect((await call(c.port, path, { method: "POST", headers: { "content-type": "application/json", cookie: await login(c) }, body })).status).toBe(401);
+  } finally { run.end(); }
+  expect((await call(c.port, path, { method: "POST", headers: { "content-type": "application/json", authorization: "Bearer tok-sec-0123456789" }, body })).status).toBe(401);
+});

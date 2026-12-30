@@ -19,7 +19,7 @@ const msg = (chatId: string, parentId: string | null, role: "user" | "assistant"
 
 test("migrations 9 to 11 create chats, chat_messages, chat_runs and chat_tasks", () => {
   const { db } = store();
-  expect(db.prepare("select max(version) as v from schema_version").get()).toEqual({ v: 19 });
+  expect(db.prepare("select max(version) as v from schema_version").get()).toEqual({ v: 20 });
   const names = (db.prepare("select name from sqlite_master where type = 'table' and name like 'chat%'").all() as { name: string }[]).map((r) => r.name).sort();
   expect(names).toEqual(["chat_files", "chat_messages", "chat_runs", "chat_tasks", "chats"]);
 });
@@ -186,7 +186,7 @@ test("a file at schema 10 migrates to 14 and keeps its chats", () => {
   old.prepare("insert into chats(id, conversation_id, created_at, updated_at, last_model) values (?, ?, ?, ?, ?)").run("chat-0001", "cv_1", at(0), at(0), "m"); // a pre-13 row: no space_id column
   old.close();
   const db = openDb(file);
-  expect(db.prepare("select max(version) as v from schema_version").get()).toEqual({ v: 19 });
+  expect(db.prepare("select max(version) as v from schema_version").get()).toEqual({ v: 20 });
   expect(new ChatStore(db, (t) => redactCount(t)).open("chat-0001")).toBeTruthy();
   expect(db.prepare("select count(*) as n from chat_tasks").get()).toEqual({ n: 0 });
 });
@@ -241,12 +241,12 @@ test("schema 13: a schema-12 db gains chats.space_id and space_tool_grants", () 
   v12.exec("insert into chats(id, conversation_id, created_at, updated_at) values ('old', 'cv', 't', 't')");
   v12.close();
   const db = openDb(path);
-  expect(db.prepare("select max(version) as v from schema_version").get()).toEqual({ v: 19 });
+  expect(db.prepare("select max(version) as v from schema_version").get()).toEqual({ v: 20 });
   expect(db.prepare("select space_id from chats where id = 'old'").get()).toEqual({ space_id: null });
   expect(db.prepare("select name from sqlite_master where name = 'space_tool_grants'").get()).toEqual({ name: "space_tool_grants" });
 });
 
-test("schema 19: a chat's project is written on insert only; projectOf; open carries it", () => {
+test("schema 20: a chat's project is written on insert only; projectOf; open carries it", () => {
   const { chats } = store();
   chats.ensure("c1", "cv1", "m", "2026-12-30T10:00:00Z", null, "WordJam");
   expect(chats.projectOf("c1")).toBe("WordJam");
@@ -266,7 +266,7 @@ test("schema 16: a schema-15 db gains chat_files", () => {
   migrateTo(v15, 15);
   v15.close();
   const db = openDb(path);
-  expect(db.prepare("select max(version) as v from schema_version").get()).toEqual({ v: 19 });
+  expect(db.prepare("select max(version) as v from schema_version").get()).toEqual({ v: 20 });
   expect(db.prepare("select name from sqlite_master where name = 'chat_files'").get()).toEqual({ name: "chat_files" });
 });
 

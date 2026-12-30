@@ -46,6 +46,8 @@ export function reduceReply(r, ev) {
   if (ev.event === "commons.tool") return d.status === "ok" || d.status === "error" ? { ...withTool(r, d), ask: null } : withTool(r, d); // a tool that finished ends its question
   if (ev.event === "commons.cites") return { ...r, cites: d, sources: withEarlier(r.sources, d.earlier) };
   if (ev.event === "commons.ask") return typeof d.id === "string" && typeof d.question === "string" ? { ...r, ask: { id: d.id, question: d.question, options: Array.isArray(d.options) ? d.options.filter((/** @type {any} */ o) => typeof o === "string") : [], ...(d.kind === "url" ? { kind: "url" } : {}) } } : r;
+  if (ev.event === "commons.agent") return reduceAgent(r, d);
+  if (ev.event === "commons.agent.ask") return typeof d.ask_id === "string" && typeof d.tool === "string" ? { ...r, ask: { id: d.ask_id, question: `${d.tool}: ${JSON.stringify(d.input ?? {})}`, options: ["allow", "deny"] } } : r;
   if (ev.event === "commons.done") {
     if (!d.error) return { ...r, ask: null, done: d, status: "done" };
     const e = d.error; // an object { code?, message? } or a bare string
@@ -61,6 +63,23 @@ export function reduceReply(r, ev) {
   if (typeof reasoning === "string" && reasoning) parts = append(parts, "reasoning", reasoning);
   if (typeof delta.content === "string" && delta.content) parts = append(parts, "text", delta.content);
   return parts === r.parts ? r : { ...r, parts };
+}
+
+/** One event of a coding agent run (contract C6, spec §5) folded into the reply. @param {Reply} r @param {any} d @returns {Reply} */
+function reduceAgent(r, d) {
+  const line = (/** @type {string} */ text) => ({ ...r, parts: append(r.parts, "text", (r.parts.length ? "\n\n" : "") + text) });
+  switch (d.type) {
+    case "started": return typeof d.branch === "string" ? line(`\`${d.branch}\``) : r;
+    case "step": case "text": return typeof d.text === "string" && d.text ? line(d.text) : r;
+    case "tool": return { ...withTool(r, { id: d.id, name: d.name, status: d.status, ...(d.input ? { args: JSON.stringify(d.input).slice(0, 300) } : {}) }), ask: null };
+    case "changed": return Array.isArray(d.files) && d.files.length ? line(d.files.map((/** @type {any} */ f) => `- ${f.path} (+${f.added} −${f.removed})`).join("\n")) : r;
+    case "error": return { ...r, parts: [...r.parts, { type: "error", code: "agent", message: String(d.message ?? "error") }] };
+    case "done": {
+      const ended = typeof d.summary === "string" && d.summary ? line(d.summary) : r;
+      return d.outcome === "success" ? { ...ended, ask: null, done: d, status: "done" } : { ...ended, ask: null, done: d, status: "error", parts: [...ended.parts, { type: "error", code: String(d.outcome ?? "error"), message: String(d.outcome ?? "error") }] };
+    }
+    default: return r;
+  }
 }
 
 /** @param {Reply} r @returns {Reply} */

@@ -59,7 +59,7 @@ export type ToolsConfig = {
   };
   cookbook: { enabled: boolean; db: string; max_chars: number };
   scrape?: { enabled: boolean; url: string; timeout_ms: number; max_concurrency: number }; // geo_scrape / geo_compare: the scrape sidecar (deploy/chat-uis/scrape); optional so hand-built configs read as off
-  web?: { enabled: boolean; searxng_url: string; extract_url: string; timeout_ms: number; max_chars: number }; // search_web / fetch_url for the app chat (src/tools/web); optional so hand-built configs read as off
+  web?: { enabled: boolean; searxng_url: string; extract_url: string; timeout_ms: number; max_chars: number; research?: { enabled: boolean } }; // search_web / fetch_url for the app chat (src/tools/web); research: research_search, needs routing.jev; optional so hand-built configs read as off
   documents?: { enabled: boolean; pdf_url?: string; file_max_bytes: number; files_max: number; full_text_chars: number; pdf_pages_max: number; unpacked_max_bytes: number }; // attach files in the app chat (src/app/documents, deploy/chat-uis/parse); optional so hand-built configs read as off
   mcp_upstream?: McpUpstreamConfig; // outside MCP servers mounted on /tools (docs/superpowers/specs/2026-12-20-mcp-upstream-client-design.md); optional so hand-built configs read as off
   mcp?: { enabled: boolean }; // /tools/mcp, the MCP endpoint (mcp-tool-server spec §5.2); optional so hand-built configs read as off
@@ -88,6 +88,7 @@ export type Config = {
   };
   clients: Record<string, ClientProfile>; // default {}
   require_token: boolean; // default false (D4)
+  agents?: Record<string, { url: string; token: string }>; // coding-agent adapters (C6, deploy/agents/claude-code); default {}
   timezone: string; // IANA; default the system zone
   listen_extra: string[]; // always []: a non-empty list is refused (Stage 0: a container reaches 127.0.0.1)
   dashboard: {
@@ -267,6 +268,7 @@ const schema = z
           .array(z.string())
           .default([
             "search_web",
+            "research_search",
             "web_search_local",
             "fetch_url",
             "web_search",
@@ -323,6 +325,9 @@ const schema = z
       })
       .prefault({}),
     require_token: z.boolean().default(false),
+    agents: z
+      .record(z.string().regex(/^[a-z][a-z0-9-]{0,39}$/), z.object({ url: z.string().regex(/^http:\/\/127\.0\.0\.1:\d+\/?$/, "must be http://127.0.0.1:<port>"), token: z.string() }).strict())
+      .default({}),
     timezone: z
       .string()
       .default(() => Intl.DateTimeFormat().resolvedOptions().timeZone),
@@ -363,7 +368,7 @@ const schema = z
     measure: z
       .object({
         tool_result_warn_chars: z.number().int().min(1000).default(30000),
-        search_tools: z.array(z.string().min(1)).default(["search_web", "web_search_local", "geo_scrape", "geo_compare"]),
+        search_tools: z.array(z.string().min(1)).default(["search_web", "research_search", "web_search_local", "geo_scrape", "geo_compare"]),
         baselines_dir: z.string().min(1).default("docs/notes/baselines"),
         review_model: z
           .string()
@@ -478,6 +483,7 @@ const schema = z
             extract_url: z.string().url().default("http://127.0.0.1:8889"),
             timeout_ms: z.number().int().min(1000).default(15000),
             max_chars: z.number().int().min(100).default(12000),
+            research: z.object({ enabled: z.boolean().default(false) }).prefault({}),
           })
           .prefault({}),
         documents: z
@@ -540,6 +546,7 @@ const schema = z
         path,
         message: `${name} is not a provider`,
       });
+    if (c.tools.web.research.enabled && !c.routing.jev) ctx.addIssue({ code: "custom", path: ["tools", "web", "research"], message: "needs routing.jev" });
     c.models.forEach(
       (m, i) =>
         m.provider in c.providers || bad(["models", i, "provider"], m.provider),
@@ -716,6 +723,9 @@ export function loadConfig(
       throw new ConfigError(
         `clients.${name}.token: must be at least 16 characters`,
       );
+  for (const [name, a] of Object.entries(config.agents ?? {}))
+    if (a.token.length < 16 && !(opts.allowMissingKeys && a.token === ""))
+      throw new ConfigError(`agents.${name}.token: must be at least 16 characters`);
   if (config.routing.jev?.key === "" && !opts.allowMissingKeys)
     throw new ConfigError("routing.jev.key: must not be empty");
   return config;
@@ -794,7 +804,7 @@ memory:
   max_memories_per_pass: 5
   inject_limit: 5
   inject_budget_bytes: 32768   # bytes of memory items across one conversation; a turn over it gets no new memories
-  withheld_tools: [search_web, web_search_local, fetch_url, web_search, webSearch, WebSearch, WebFetch, reach_read, reach_search, reach_subtitle, dish_lookup, pantry_match, cookbook_read, geo_scrape, geo_compare]   # results reflection never reads; exact names; [] to turn off
+  withheld_tools: [search_web, research_search, web_search_local, fetch_url, web_search, webSearch, WebSearch, WebFetch, reach_read, reach_search, reach_subtitle, dish_lookup, pantry_match, cookbook_read, geo_scrape, geo_compare]   # results reflection never reads; exact names; [] to turn off
   skip_projects: []            # projects never reflected (smokes, tests), e.g. [model-trial]
 
 spend:                    # USD per local day over every request except dashboard actions
@@ -809,7 +819,7 @@ backup:
 
 measure:
   tool_result_warn_chars: 30000   # a tool result longer than this is flagged on the Tools page and in the Inbox
-  search_tools: [search_web, web_search_local, geo_scrape, geo_compare]      # tool names counted as searches per turn
+  search_tools: [search_web, research_search, web_search_local, geo_scrape, geo_compare]      # tool names counted as searches per turn
   baselines_dir: docs/notes/baselines   # where commons baseline writes its snapshot files; relative to this file
   # review_model: claude-sonnet-5       # catalog model for the optional paid benchmark review; off while unset
   review_max_chars: 12000
@@ -884,6 +894,8 @@ tools:
     extract_url: http://127.0.0.1:8889
     timeout_ms: 15000
     max_chars: 12000        # one tool result as the model reads it
+    research:
+      enabled: false        # true: the app chat's Search uses research_search (one call, Jev ranks and filters); needs routing.jev
   documents:
     enabled: true           # attach PDF, docx, txt, md, csv, json and html files in the Commons App chat
     # pdf_url: http://127.0.0.1:8892   # the parse service (deploy/chat-uis/parse); without it a PDF is refused, other files still work
@@ -912,5 +924,9 @@ outbound:
   mask_secrets: true        # secrets (keys, tokens, passwords, private keys ...) leave as SECRET_<12 hex>, tool results included; the value is put back in the answer before the client gets it
   pii_detect: true          # count personal data (Israeli ID with a keyword, phone, email, card, IBAN) in new text; nothing is changed or stored, only kinds and counts
   pii_max_scan_chars: 100000  # a body with more new text than this is not scanned
+
+# Coding agents (deploy/agents/claude-code, contract C6): the Commons App sends coding tasks to an adapter on this machine.
+# agents:
+#   claude-code: { url: http://127.0.0.1:4020, token: $COMMONS_AGENT_TOKEN }   # 16+ characters; the same value the adapter reads
 `;
 }

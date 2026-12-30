@@ -1,14 +1,15 @@
 /**
  * Research filter Task 0: does Jev put the right Hebrew passage first, and does BM25 alone?
- * `node scripts/research/jev-probe.ts` checks the data file (free); `--yes` calls Jev (PAID, ask the user first).
+ * `node scripts/research/jev-probe.ts [data file]` checks the data file (free); `--yes` calls Jev (PAID, ask the user first).
  */
 import { readFileSync } from "node:fs";
 import { loadConfig, loadDotEnv } from "../../src/core/config.ts";
 import { tokens } from "../../src/research/tokens.ts";
 
-const CAP_USD = 0.05;
+const CAP_USD = 0.01;
+const file = process.argv.slice(2).find((a) => !a.startsWith("--")) ?? "evals/research/jev-probe.he.json";
 type Item = { question: string; right: string; wrong: string[] };
-const items = JSON.parse(readFileSync("evals/research/jev-probe.he.json", "utf8")) as Item[];
+const items = JSON.parse(readFileSync(file, "utf8")) as Item[];
 if (!items.every((i) => i.question && i.right && i.wrong.length === 5)) throw new Error("each item needs question, right and 5 wrong");
 
 /** Fixed seed, so a re-run shuffles the same way. */
@@ -78,7 +79,7 @@ for (const [n, set] of sets.entries()) {
   bm25Right += Number(bmOk);
   const bestWrong = Math.max(...(p as number[]).filter((_, i) => i !== right));
   console.log(`${n + 1}\tjev ${jevOk ? "ok" : "MISS"}\tbm25 ${bmOk ? "ok" : "MISS"}\tright ${p[right]!.toFixed(3)}\tbest wrong ${bestWrong.toFixed(3)}`);
-  if (!jevOk) console.log(`  preferred (${bestWrong.toFixed(3)}): ${set.passages[(p as number[]).findIndex((x, i) => i !== right && x === bestWrong)]}`);
+  console.log(`  best wrong (${bestWrong.toFixed(3)}): ${set.passages[(p as number[]).findIndex((x, i) => i !== right && x === bestWrong)]}`);
 }
 times.sort((a, b) => a - b);
 const median = (times[Math.floor((times.length - 1) / 2)]! + times[Math.ceil((times.length - 1) / 2)]!) / 2;

@@ -516,3 +516,10 @@ test("proposeNewSpaceTool: stores a checked proposal, refuses a taken id and a b
     rmSync(root, { recursive: true, force: true });
   }
 });
+
+test("setting off: no research_search in chatTools; on, it is a search tool", () => {
+  const jev = { key: "k", model: "m", url: "http://jev.test", timeout_ms: 1000, price_in_per_mtok: 0.042 };
+  const names = (research: boolean) => chatTools({ config: { tools: { web: { ...WEB, research: { enabled: research } } }, routing: { jev } } as unknown as Config }).filter((t) => t.group === "search").map((t) => t.name);
+  expect(names(false)).toEqual(["search_web", "fetch_url"]);
+  expect(names(true)).toEqual(["search_web", "fetch_url", "research_search"]);
+});

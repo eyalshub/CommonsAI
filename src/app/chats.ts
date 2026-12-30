@@ -49,7 +49,7 @@ export class ChatStore {
       .run(id, conversationId, now, now, model, spaceId, project);
   }
 
-  /** The chat's project (schema 19), null for none, undefined when there is no such chat. */
+  /** The chat's project (schema 20), null for none, undefined when there is no such chat. */
   projectOf(chatId: string): string | null | undefined {
     const r = this.db.prepare("select project from chats where id = ?").get(chatId) as { project: string | null } | undefined;
     return r ? r.project : undefined;

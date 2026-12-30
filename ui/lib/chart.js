@@ -1,11 +1,12 @@
 // @ts-check
-// Inline SVG charts (§7.3): line, bar, stacked bar, sparkline. Each returns { svg, table }: the picture and the same numbers as a text table.
+// Inline SVG charts (§7.3): line, bar, stacked bar, sparkline, horizontal bar. Each returns { svg?, plot?, table }: the picture, the picture with its HTML axes and hover cards, and the same numbers as a text table.
 // Colours come from classes (style.css): the CSP allows no inline style.
 import { html } from "./view.js";
 import { num } from "./format.js";
+import { t } from "./i18n.js";
 
 /** @typedef {{ name: string, values: (number | null)[] }} Series */
-/** @typedef {{ title: string, labels: string[], series: Series[], format?: (n: number | null) => string }} ChartData */
+/** @typedef {{ title: string, labels: string[], series: Series[], format?: (n: number | null) => string, ref?: { value: number | null, label: string } }} ChartData */
 
 const W = 600, H = 160, PAD = 6;
 
@@ -65,32 +66,96 @@ export function sparkline(d) {
   return { svg: frame(one, lines(one, 120, 28), 120, 28), table: tableOf(one) };
 }
 
-/** Bars, one per label; with several series, stacked in series order. @param {ChartData} d */
+/** A round axis top: four equal steps of 1, 2, 2.5 or 5 × 10ⁿ that reach `v`; whole steps for counts. @param {number} v @param {boolean} [whole] */
+export function niceMax(v, whole = false) {
+  if (!(v > 0) || !Number.isFinite(v)) return whole ? 4 : 1;
+  const raw = v / 4, p = 10 ** Math.floor(Math.log10(raw));
+  const step = /** @type {number} */ ([1, 2, 2.5, 5, 10].map((m) => m * p).find((x) => x >= raw * (1 - 1e-9)));
+  return (whole ? Math.max(1, Math.ceil(step)) : step) * 4;
+}
+
+/** A day label as day.month; any other label as it is. @param {string} l */
+const short = (l) => l.replace(/^\d{4}-(\d\d)-(\d\d)$/, (_, m, d) => `${d}.${m}`);
+
+/** Bars, one per label; with several series, stacked in series order (a surface-coloured hairline between segments, style.css), on four gridlines and an optional reference line. @param {ChartData} d */
 function bars(d) {
   // bars show values ≥ 0 (a negative draws nothing); the table behind keeps the real value
   const part = (/** @type {Series} */ s, /** @type {number} */ i) => Math.max(0, val(s.values[i]) ?? 0);
   const totals = d.labels.map((_, i) => d.series.reduce((sum, s) => sum + part(s, i), 0));
-  const y = scale([0, Math.max(0, ...totals)], [H - PAD, PAD]);
-  const band = (W - 2 * PAD) / Math.max(1, d.labels.length);
-  const gap = Math.min(4, band / 6);
-  return d.labels.flatMap((label, i) => {
-    let base = H - PAD;
+  const ref = val(d.ref?.value);
+  const whole = d.series.every((s) => s.values.every((v) => val(v) === null || Number.isInteger(v)));
+  const top = niceMax(Math.max(0, ...totals, ref ?? 0), whole);
+  const y = scale([0, top], [H, 0]);
+  const band = W / Math.max(1, d.labels.length); // no side padding: the bands line up with the HTML columns over them
+  const grid = [1, 2, 3, 4].map((k) => html`<line class="grid" x1="0" x2=${W} y1=${round(y((top * k) / 4))} y2=${round(y((top * k) / 4))} />`);
+  // a bar is a vertical line: its thickness is CSS pixels (non-scaling stroke, capped at 24px by the column count), not a share of the stretched viewBox
+  const rects = d.labels.flatMap((_, i) => {
+    let base = H;
+    const x = round((i + 0.5) * band);
     return d.series.map((s, k) => {
-      const v = part(s, i);
-      const height = round(H - PAD - y(v));
+      const height = round(H - y(part(s, i)));
+      const y1 = base;
       base -= height;
-      return html`<rect class=${`bar s${k}`} x=${round(PAD + i * band + gap)} y=${round(base)} width=${round(band - 2 * gap)} height=${height}><title>${`${label} ${s.name}: ${(d.format ?? num)(s.values[i] ?? null)}`}</title></rect>`;
+      // a 1px trim at each end inside the stack leaves a 2px surface gap between segments (the plot is 160px tall: one unit is one pixel)
+      const lo = k > 0 && height > 2 ? 1 : 0, hi = height > 2 ? 1 : 0;
+      return html`<line class=${`bar s${k}`} x1=${x} x2=${x} y1=${round(y1 - lo)} y2=${round(base + (base > 0 ? hi : 0))} data-h=${height} />`;
     });
   });
+  const refLine = ref === null ? [] : [html`<line class="ref" x1="0" x2=${W} y1=${round(y(ref))} y2=${round(y(ref))} />`];
+  return { marks: [...grid, html`<line class="base" x1="0" x2=${W} y1=${H} y2=${H} />`, ...rects, ...refLine], top, totals };
+}
+
+/** The bars with their axes as HTML (an SVG stretched to its box would stretch text) and one hover card per column. @param {ChartData} d */
+function barPlot(d) {
+  const f = d.format ?? num;
+  const { marks, top, totals } = bars(d);
+  const svg = frame(d, marks);
+  const n = d.labels.length;
+  const every = Math.ceil(n / 8);
+  const ref = d.ref && val(d.ref.value) !== null ? `${d.ref.label} ${f(d.ref.value)}` : null;
+  const plot = html`<div class=${`plot w${n <= 4 ? 4 : n <= 8 ? 8 : n <= 16 ? 16 : n <= 32 ? 32 : 64}`}>
+    <div class="y-axis" aria-hidden="true">${[4, 3, 2, 1, 0].map((k) => html`<span>${f((top * k) / 4)}</span>`)}</div>
+    <div class="area">${svg}<div class="cols" aria-hidden="true">${d.labels.map((label, i) => html`<div class=${`col${i >= n / 2 ? " end" : ""}`}><div class="tip">
+      <strong>${d.series.length > 1 ? f(totals[i] ?? 0) : f(d.series[0]?.values[i] ?? null)}</strong><span class="when" dir="auto">${label}</span>
+      ${d.series.length > 1 ? d.series.map((s, k) => html`<span class="row"><i class=${`stroke s${k}`}></i><span dir="auto">${s.name}</span><span class="v">${f(s.values[i] ?? null)}</span></span>`) : null}
+      ${ref ? html`<span class="row"><i class="stroke ref"></i><span dir="auto">${ref}</span></span>` : null}
+    </div></div>`)}</div></div>
+    <div class="x-axis" aria-hidden="true">${d.labels.map((l, i) => html`<span dir="auto">${i % every ? "" : short(l)}</span>`)}</div>
+  </div>`;
+  return { svg, plot, table: tableOf(d) };
 }
 
 /** @param {ChartData} d */
 export function bar(d) {
-  const one = { ...d, series: d.series.slice(0, 1) };
-  return { svg: frame(one, bars(one)), table: tableOf(one) };
+  return barPlot({ ...d, series: d.series.slice(0, 1) });
 }
 
 /** @param {ChartData} d */
 export function stackedBar(d) {
-  return { svg: frame(d, bars(d)), table: tableOf(d) };
+  return barPlot(d);
+}
+
+/** Horizontal bars of the first series, the name and value beside each, the largest marked: for ranking long names. @param {ChartData} d */
+export function hbar(d) {
+  const f = d.format ?? num;
+  const one = { ...d, series: d.series.slice(0, 1) };
+  const vs = (one.series[0]?.values ?? []).map((v) => Math.max(0, val(v) ?? 0));
+  const max = Math.max(0, ...vs);
+  const lead = max > 0 ? vs.indexOf(max) : -1;
+  const plot = html`<ul class="hbars" aria-label=${d.title}>${d.labels.map((label, i) => html`<li>
+    <span class="name" dir="auto" title=${label}>${label}</span>
+    <svg class="hbar" viewBox="0 0 100 1" preserveAspectRatio="none" aria-hidden="true"><rect class="track" width="100" height="1" /><rect class=${`fill${i === lead ? " lead" : ""}`} width=${max ? round((100 * (vs[i] ?? 0)) / max) : 0} height="1" /></svg>
+    <span class="v">${f(one.series[0]?.values[i] ?? null)}</span>
+  </li>`)}</ul>`;
+  return { plot, table: tableOf(one) };
+}
+
+/** The series keys, each with its sum when `format` is given, and the reference line's name and value. @param {Series[]} series @param {(n: number | null) => string} [format] @param {ChartData["ref"]} [ref] */
+export const legend = (series, format, ref) => html`<ul class="legend">${series.map((s, i) => html`<li><span class=${`key s${i}`}></span>${s.name}${format ? html` <b>${format(s.values.reduce((/** @type {number} */ a, v) => a + (val(v) ?? 0), 0))}</b>` : null}</li>`)}${ref && val(ref.value) !== null ? html`<li><span class="key ref"></span>${ref.label} <b>${(format ?? num)(ref.value)}</b></li>` : null}</ul>`;
+
+/** The number a chart leads with, and its change against the period before (spend: down is good). @param {string} label @param {string} text @param {number | null} now @param {number | null | undefined} before */
+export function hero(label, text, now, before) {
+  const ch = now !== null && typeof before === "number" && before > 0 ? (now - before) / before : null;
+  const p = ch === null ? 0 : Math.round(ch * 100);
+  return html`<div class="hero"><span class="muted">${label}</span><span class="big">${text}</span>${ch === null ? null : html`<span class=${`delta ${p > 0 ? "up" : p < 0 ? "down" : "flat"}`}><bdi dir="ltr">${p > 0 ? "+" : p < 0 ? "−" : ""}${Math.abs(p)}%</bdi> ${t("chart.vsPrevious")}</span>`}</div>`;
 }

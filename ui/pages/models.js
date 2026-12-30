@@ -5,7 +5,7 @@ import { html, Load, table, figure, empty, whenCell } from "../lib/view.js";
 import { get } from "../lib/api.js";
 import { link } from "../lib/url.js";
 import { money, ms, num, pct, when } from "../lib/format.js";
-import { bar } from "../lib/chart.js";
+import { hbar } from "../lib/chart.js";
 import { requestView } from "./conversation.js";
 import { Act } from "./memory.js";
 import { t } from "../lib/i18n.js";
@@ -98,7 +98,7 @@ export function compareTable(requests) {
 
 /** The models page body for one answer (exported for the XSS test). @param {any} d @param {string} tz */
 export function view(d, tz) {
-  const latency = bar({ title: t("title.durationP95PerModel"), labels: d.stats.map((/** @type {any} */ s) => `${s.model} · ${s.provider}`), series: [{ name: "duration p95", values: d.stats.map((/** @type {any} */ s) => s.duration_ms_p95) }], format: ms });
+  const latency = hbar({ title: t("title.durationP95PerModel"), labels: d.stats.map((/** @type {any} */ s) => `${s.model} · ${s.provider}`), series: [{ name: "duration p95", values: d.stats.map((/** @type {any} */ s) => s.duration_ms_p95) }], format: ms });
   return html`<h2>${t("models.catalog")}</h2>
     ${table(catalogTable(d.catalog, d.aliases))}
     <h2>${t("models.aliases")}</h2>
@@ -106,7 +106,7 @@ export function view(d, tz) {
     <h2>${t("models.latencyAndErrors")}</h2>
     <p class="muted">${`Client requests ${d.range.from} to ${d.range.to}: TTFB counts streamed, successful requests; a switch is a request the router moved off its first model.`}</p>
     ${table(statsTable(d.stats))}
-    ${d.stats.length ? figure(latency) : null}
+    ${d.stats.length ? html`<section class="chart-card">${figure(latency)}</section>` : null}
     <h2>${t("models.fallbacks")}</h2>
     ${table(fallbackTable(d.fallbacks, tz))}
     <h2>${t("models.bindings")}</h2>

@@ -70,6 +70,8 @@ const thread = {
   /** @type {string | null} the chat's project outside a space (memory scopes): chosen before the first message, then fixed; null is none */ project: null,
   /** @type {string[] | null} the project names memory already holds (GET inbox), for the picker */ projects: null,
   /** a new project name is being typed */ newProject: false,
+  /** @type {{ name: string, projects: string[], models: string[] }[] | null} the coding agents (GET agents, contract C6) */ agents: null,
+  /** @type {{ name: string, project: string } | null} the coding agent this chat sends its tasks to; null is a model chat */ agent: null,
   draft: "",
   /** @type {AbortController | null} the reply being streamed */ ctrl: null,
 };
@@ -195,7 +197,9 @@ async function run({ parentId, parts }) {
   const before = thread.leaf;
   thread.leaf = parentId;
   thread.pending = [...(parts ? [/** @type {Msg} */ ({ id: `live${++seq}`, role: "user", text: parts.map((p) => (p.type === "text" ? p.text : "")).join(""), images: parts.flatMap((p) => (p.type === "image" ? [p.data_url] : [])), docs: parts.flatMap((p) => (p.type === "doc" ? [{ name: thread.fileNames.get(p.file_id) ?? p.file_id }] : [])) })] : []), reply];
-  const body = { chat_id: chatId, model: thread.model, parent_id: parentId, ...(parts ? { parts } : {}), ...(thread.spaceId ? { space_id: thread.spaceId } : { project: thread.project }), ...(names.length ? { tools: names } : {}) };
+  const body = thread.agent
+    ? { chat_id: chatId, model: thread.model, parent_id: parentId, parts: (parts ?? []).filter((p) => p.type === "text"), agent: thread.agent } // a coding task: text only, the agent's model
+    : { chat_id: chatId, model: thread.model, parent_id: parentId, ...(parts ? { parts } : {}), ...(thread.spaceId ? { space_id: thread.spaceId } : { project: thread.project }), ...(names.length ? { tools: names } : {}) };
   const ctrl = (thread.ctrl = new AbortController());
   notify();
   try {
@@ -679,6 +683,23 @@ function projectControl() {
   </select>`;
 }
 
+/** The coding-agent picker (C6): "none" is a model chat; an agent and project send the chat's tasks to it. Hidden when no agent answers. */
+function agentControl() {
+  const ok = (thread.agents ?? []).filter((a) => a.projects);
+  if (!ok.length && !thread.agent) return null;
+  const pick = (/** @type {Event} */ e) => {
+    const v = /** @type {HTMLSelectElement} */ (e.target).value;
+    const [name, project] = v ? v.split("|") : [];
+    thread.agent = name && project ? { name, project } : null;
+    thread.model = thread.agent ? ok.find((a) => a.name === name)?.models[0] ?? "sonnet" : "commons-auto";
+    notify();
+  };
+  return html`<select class="select" dir="ltr" aria-label=${t("chat.agent")} value=${thread.agent ? `${thread.agent.name}|${thread.agent.project}` : ""} onChange=${pick}>
+    <option value="">${t("chat.agent.none")}</option>
+    ${ok.flatMap((a) => a.projects.map((p) => html`<option key=${`${a.name}|${p}`} value=${`${a.name}|${p}`}>${a.name} · ${p}</option>`))}
+  </select>`;
+}
+
 /** @extends {Component<import("../app.js").PageProps, { v: number, draft: string, model: string, models: string[], app: import("../lib/chat/view.js").AppState | null, live: string }>} */
 export class Chat extends Component {
   /** @param {import("../app.js").PageProps} props */
@@ -764,7 +785,10 @@ export class Chat extends Component {
         this.submit();
       }
     };
-    this.stop = () => thread.ctrl?.abort();
+    this.stop = () => {
+      if (thread.agent && thread.ctrl && thread.chatId) void post("chat/agent/stop", { chat_id: thread.chatId }).catch(() => {}); // the run goes on without the page: stop it at the adapter
+      thread.ctrl?.abort();
+    };
     this.onRootKey = (/** @type {KeyboardEvent} */ e) => {
       if (stopKey(e) && thread.ctrl) {
         e.preventDefault();
@@ -817,6 +841,7 @@ export class Chat extends Component {
     void loadTools(); // no list, no Search and no picker
     get("inbox").then((b) => { thread.projects = Array.isArray(b.projects) ? b.projects : []; notify(); }, () => {}); // no list: the picker offers no project and a new name
     get("spaces").then((b) => { thread.spaces = b.items.filter((/** @type {{ broken: string | null }} */ s) => !s.broken); notify(); }, () => {}); // no list, no space picker
+    get("agents").then((b) => { thread.agents = b.agents; notify(); }, () => {}); // no list, no agent picker
     scrollTo(0, document.documentElement.scrollHeight);
     this.input?.focus();
   }
@@ -842,7 +867,8 @@ export class Chat extends Component {
     const picker = thread.toolList?.tools.filter((x) => x.group === "tools") ?? [];
     const pickedHere = picker.filter((x) => thread.picked.has(x.name)).length; // a pick made elsewhere may not be offered in this space
     const searchWarn = searchWarning(thread.search && hasSearch, thread.toolList?.web);
-    const choices = this.state.models.includes(model) ? this.state.models : [model, ...this.state.models];
+    const agentModels = thread.agent ? thread.agents?.find((x) => x.name === thread.agent?.name)?.models ?? [thread.model] : null; // a coding agent offers its own models
+    const choices = agentModels ?? (this.state.models.includes(model) ? this.state.models : [model, ...this.state.models]);
     // Signal Stage 2b: New chat and the chat history are a side column of this page (they left the rail); under 64rem a collapsible block above the thread
     return html`<div class="chat-layout">
       <details class="chat-side" open=${this.sideOpen} ref=${this.onSideRef}>
@@ -883,9 +909,10 @@ export class Chat extends Component {
                 <div class="tools-menu">${picker.map((x) => html`<label key=${x.name} title=${x.description}><input type="checkbox" checked=${thread.picked.has(x.name)} disabled=${pickedHere >= PICKED_MAX && !thread.picked.has(x.name)} onChange=${() => { thread.picked.has(x.name) ? thread.picked.delete(x.name) : thread.picked.add(x.name); notify(); }} /> <span dir="ltr">${x.name}</span></label>`)}${pickedHere >= PICKED_MAX ? html`<p class="muted" role="status">${t("chat.toolsFull", { n: PICKED_MAX })}</p>` : null}</div>
               </details>`
             : null}
-          ${spaceControl()}
-          ${projectControl()}
-          <select class="select" dir="ltr" aria-label=${t("chat.model")} value=${model} onChange=${this.onModel}>
+          ${thread.agent ? null : spaceControl()}
+          ${thread.agent ? null : projectControl()}
+          ${agentControl()}
+          <select class="select" dir="ltr" aria-label=${t("chat.model")} value=${agentModels ? thread.model : model} onChange=${this.onModel}>
             ${choices.map((m) => html`<option key=${m} value=${m}>${m}</option>`)}
           </select>
           ${busy()

@@ -2,7 +2,7 @@
  * `research_search`: code searches and reads, Jev ranks and filters, the model gets a few passages.
  * Search, read and Jev are injected. Jev is a helper, never a gate: any failure keeps search order and BM25.
  */
-import { sourceKind, spread, type SourceBook } from "../../research/evidence.ts";
+import { canonicalUrl, sourceKind, spread, type SourceBook } from "../../research/evidence.ts";
 import { bestParts, chunksOf } from "../../research/passages.ts";
 import type { JevPost } from "../../routing/jev.ts";
 import { SearchBlocked, type Page, type SearchAnswer, type SearchFilters, type SearchHit } from "../web/web.ts";
@@ -22,15 +22,18 @@ export type ResearchDeps = {
 export type ResearchSource = { n: number; url: string; title: string; text: string; date: string | null; parts: { text: string; p: number }[] };
 export type ResearchOutcome = {
   sources: ResearchSource[];
+  leads: { title: string; url: string; snippet: string }[]; // when not covered: top candidates that are no source
   notCovered: boolean;
   refused: string[]; // engines that did not answer
-  stats: { queries: number; candidates: number; pagesRead: number; jevTokens: number; usd: number; ms: number; jevError: string | null; stop: "enough" | "read_all" | "no_candidates" };
+  stats: { queries: number; candidates: number; pagesTried: number; pagesRead: number; jevTokens: number; usd: number; ms: number; jevError: string | null; stop: "enough" | "read_all" | "no_candidates" };
 };
 
 const CANDIDATES = 20;
 const SOURCES = 3;
 const EXTRA_READS = 2;
 const PARTS = 6;
+const LEADS = 5;
+const LEAD_URL_MAX = 500; // a longer address could push the leads past the cap
 const PART_P = 0.5;
 const ENOUGH_P = 0.5; // unmeasured guess: the Task 0 probe judged single passages only
 
@@ -41,13 +44,14 @@ type Read = { n: number; url: string; title: string; date: string | null; chunks
 export async function research(args: ResearchArgs, deps: ResearchDeps): Promise<ResearchOutcome> {
   if (args.queries.some((q) => deps.hasSecret(q))) throw new Error("the query holds a secret; rephrase it without it");
   const t0 = performance.now();
-  const stats: ResearchOutcome["stats"] = { queries: 0, candidates: 0, pagesRead: 0, jevTokens: 0, usd: 0, ms: 0, jevError: null, stop: "read_all" };
+  const stats: ResearchOutcome["stats"] = { queries: 0, candidates: 0, pagesTried: 0, pagesRead: 0, jevTokens: 0, usd: 0, ms: 0, jevError: null, stop: "read_all" };
 
+  const filters: SearchFilters = { ...(args.language ? { language: args.language } : {}), ...(args.time_range ? { time_range: args.time_range } : {}) };
   const found: SearchHit[] = [];
   const refused = new Set<string>();
   for (const query of args.queries) {
     try {
-      const answer = await deps.search(query, args.time_range ? { time_range: args.time_range } : {});
+      const answer = await deps.search(query, filters);
       stats.queries++;
       found.push(...answer.hits);
       for (const engine of answer.refused) refused.add(engine);
@@ -103,6 +107,7 @@ export async function research(args: ResearchArgs, deps: ResearchDeps): Promise<
     while (out.length < want && next < candidates.length) {
       const batch = candidates.slice(next, next + want - out.length);
       next += batch.length;
+      stats.pagesTried = next;
       // the queries, not the question: a second reader may send them on, and only they passed the secret check
       const pages = await Promise.allSettled(batch.map((c) => deps.read(c.url, args.queries.join(" "))));
       pages.forEach((r, i) => {
@@ -111,7 +116,10 @@ export async function research(args: ResearchArgs, deps: ResearchDeps): Promise<
         const page = r.value;
         const n = deps.book.number(page.url);
         if (deps.book.repeats(n, page.text) !== null) return;
-        out.push({ n, url: page.url, title: page.title, date: page.date ?? batch[i]!.date ?? null, chunks: chunksOf(page.text), best: bestParts(page.text, about, PARTS) });
+        const chunks = chunksOf(page.text);
+        const matched = bestParts(page.text, about, PARTS);
+        // no shared word (a page in another language): its first parts, and Jev judges them
+        out.push({ n, url: page.url, title: page.title, date: page.date ?? batch[i]!.date ?? null, chunks, best: matched.length ? matched : chunks.slice(0, PARTS).map((_, k) => k) });
       });
     }
     return out;
@@ -141,6 +149,7 @@ export async function research(args: ResearchArgs, deps: ResearchDeps): Promise<
       return parts.length ? [{ n, url, title, date, parts, text: parts.map((x) => x.text).join("\n\n") }] : [];
     });
   };
+  let judged = false; // Jev has answered "do these cover it": a later failure does not take that back
   const enough = async (sources: ResearchSource[]): Promise<boolean> => {
     if (!sources.length) return false;
     const p = values(
@@ -148,6 +157,7 @@ export async function research(args: ResearchArgs, deps: ResearchDeps): Promise<
       ["enough"],
       "noul",
     );
+    judged ||= p !== null;
     return p !== null && p[0]! >= ENOUGH_P;
   };
 
@@ -155,9 +165,11 @@ export async function research(args: ResearchArgs, deps: ResearchDeps): Promise<
   let covered = await enough(sources);
   if (!covered && !stats.jevError) {
     const more = await readPages(EXTRA_READS);
-    if (more.length) {
+    const added = more.length ? await filter(more) : [];
+    // Jev failed on the extra pages: they were never judged, so the judged sources stay as they are
+    if (more.length && !stats.jevError) {
       const best = (s: ResearchSource) => Math.max(...s.parts.map((x) => x.p));
-      const both = [...sources, ...(await filter(more))];
+      const both = [...sources, ...added];
       const keep = new Set([...both].sort((a, b) => best(b) - best(a)).slice(0, SOURCES));
       sources = both.filter((s) => keep.has(s));
       covered = await enough(sources);
@@ -165,12 +177,26 @@ export async function research(args: ResearchArgs, deps: ResearchDeps): Promise<
   }
   if (covered) stats.stop = "enough";
   stats.ms = Math.round(performance.now() - t0);
-  return { sources, notCovered: !covered && !stats.jevError, refused: [...refused], stats };
+  // nothing to read from is not covered, whatever Jev did; no candidates at all is "no results"
+  const notCovered = candidates.length > 0 && (!sources.length || (!covered && judged));
+  const given = new Set(sources.map((s) => canonicalUrl(s.url)));
+  const leads = notCovered
+    ? candidates.filter((c) => !given.has(canonicalUrl(c.url)) && c.url.length <= LEAD_URL_MAX).slice(0, LEADS).map((c) => ({ title: c.title, url: c.url, snippet: c.snippet }))
+    : [];
+  return { sources, leads, notCovered, refused: [...refused], stats };
+}
+
+/** Why the result does not answer, with how much was actually read. */
+function uncovered(o: ResearchOutcome): string {
+  const read = `not covered: ${o.stats.pagesRead} of ${o.stats.pagesTried} pages could be read`;
+  if (o.sources.length) return `${read}, and they do not answer the question; say what is missing`;
+  return `${read}${o.stats.pagesRead ? ", and none holds a passage that answers" : ""}; nothing here is a source, say what is missing`;
 }
 
 const notes = (o: ResearchOutcome): string =>
   [
-    o.notCovered ? "not covered: these pages do not answer the question; say what is missing" : "",
+    o.notCovered ? uncovered(o) : "",
+    o.leads.length ? ["[Leads only, not sources: open one with fetch_url before you state or cite anything from it.]", ...o.leads.map((l) => `- ${l.title}\n${l.url}\n${l.snippet}`)].join("\n") : "",
     o.refused.length ? `[Partial coverage: ${o.refused.join(", ")}. Something missing here is not evidence that it does not exist.]` : "",
     o.stats.jevError ? "[ranked without Jev]" : "",
   ].filter(Boolean).join("\n");

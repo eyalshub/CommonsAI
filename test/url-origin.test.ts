@@ -36,3 +36,18 @@ test("page tool results add addresses, other results do not, and earlier turns a
   expect(u.check("fetch_url", { url: "https://echo.example/" })).toBe("ask");
   expect(u.check("fetch_url", { url: "https://model.example/" })).toBe("ask");
 });
+
+test("research sources are seen addresses, also from an earlier turn", () => {
+  const u = make();
+  u.ran("research_search", '{"question":"q","queries":["a"]}', "[1] A\nhttps://now.example/p\nsome text");
+  expect(u.check("fetch_url", { url: "https://now.example/p" })).toBe("ok");
+  u.earlier([{ type: "tool", id: "1", name: "research_search", args: "{}", ok: true, summary: "", ms: 1, sources: [{ n: 1, url: "https://before.example/", title: "b" }] }]);
+  expect(u.check("fetch_url", { url: "https://before.example/" })).toBe("ok");
+});
+
+test("an earlier research card frees both its sources and its leads", () => {
+  const u = make();
+  u.earlier([{ type: "tool", id: "1", name: "research_search", args: "{}", ok: true, summary: "", ms: 1, sources: [{ n: 1, url: "https://read.example/", title: "r" }], leads: [{ url: "https://lead2.example/", title: "l" }] }]);
+  expect(u.check("fetch_url", { url: "https://read.example/" })).toBe("ok");
+  expect(u.check("fetch_url", { url: "https://lead2.example/" })).toBe("ok");
+});
