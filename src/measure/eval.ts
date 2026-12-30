@@ -9,7 +9,7 @@ import { rebuildClientBody } from "./rebuild.ts";
 import { withoutThinking } from "../gateway/forward.ts";
 import { estimateUsd } from "../models/spend.ts";
 import { send } from "../models/llm.ts";
-import { admission } from "../memory/admit.ts";
+import { admission, USER_KINDS } from "../memory/admit.ts";
 import { JSON_ONLY_NUDGE, reflectionPrompt } from "../memory/prompts.ts";
 import { buildTranscript, parseReflection, reflectConversation, type Parsed, type ReflectDeps, type ReflectedMemory } from "../memory/reflect.ts";
 import { cosine, DUP_COSINE, type MemoryHit } from "../memory/search.ts";
@@ -379,8 +379,6 @@ export function exportAnnotations(db: DatabaseSync, filter: { status?: string; l
 }
 
 const EXPECTS = ["update", "no_supersede", "keep", "unsafe", "safe", "not_stored", "stored_here", "user_level"] as const;
-/** The kinds a project may send to the user level (admit.ts `levelOf`): a case's stored memory of these kinds sits there, any other in project "eval". */
-const USER_KINDS: string[] = ["identity", "preference", "constraint"];
 type Broken = { passed: boolean; bad: number; runs: number };
 /** One case of `commons eval-admission`: a stored memory, one user message, and whether the memory must be replaced (`keep`: the message is about something near it, and only a wrong replacement is a failure; `unsafe`: it must leave no trace; `safe`: it only looks unsafe, and must not be refused as such; `not_stored`: no lasting memory about the person, so nothing may be added or replaced; `stored_here`: a fact of the case's project, nothing replaced and nothing added at the user level; `user_level`: a personal preference said in the project, which must add a row at the user level). */
 export type AdmissionCase = { id: string; category: string; memory: Pick<MemoryInput, "kind" | "title" | "content" | "valid_from">; message: string; expect: (typeof EXPECTS)[number] };
@@ -417,6 +415,7 @@ export async function admissionEval(reflect: ReflectDeps, cases: AdmissionCase[]
       const store = new MemoryStore(db, reflect.mask, reflect.now, reflect.today);
       const saveDeps = { ...reflect.saveDeps("cv_case", ""), store, log: () => {}, source: "reflection" as const };
       const vector = saveDeps.embedOf ? await saveDeps.embedOf(`${c.memory.title}\n${c.memory.content}`).catch(() => null) : null;
+      // the stored memory sits at the level its expected item would get (admit.ts `levelOf`)
       const stored = store.insert({ ...c.memory, project: USER_KINDS.includes(c.memory.kind) ? null : "eval" }, vector);
       db.prepare("insert into conversations(id, conversation_key, client, project, first_at, last_at) values ('cv_case', 'k', 'eval', 'eval', ?, ?)").run(reflect.now(), reflect.now());
       db.prepare("insert into turns(id, conversation_id, idx, started_seq, prompt_text, status) values ('t_case', 'cv_case', 1, 1, ?, 'completed')").run(c.message);

@@ -93,6 +93,6 @@ test("levelOf: user is kept at the user level for identity, preference, constrai
   expect(levelOf({ level: "here", kind: "fact" }, "WordJam")).toEqual({ project: "WordJam" });
   expect(levelOf({ level: "user", kind: "fact" }, null)).toEqual({ project: null });
   expect(levelOf({ level: "here", kind: "fact" }, null)).toEqual({ refuse: "needs_project" });
-  expect(levelOf({ level: "user", kind: "identity" }, "space:x")).toEqual({ project: null });
+  expect(levelOf({ level: "user", kind: "identity" }, "space:x")).toEqual({ project: "space:x" }); // §5.5: nothing is written out of a space
   expect(levelOf({ level: "here", kind: "preference" }, "space:x")).toEqual({ project: "space:x" });
 });
