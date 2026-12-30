@@ -1,5 +1,6 @@
 import { expect, test, vi } from "vitest";
-import type { ChatTool } from "../src/app/chat-tools.ts";
+import { chatTools, type ChatTool } from "../src/app/chat-tools.ts";
+import type { Config } from "../src/core/config.ts";
 import { runRounds } from "../src/app/chat-loop.ts";
 import { emptyReply } from "../ui/lib/chat/reducer.js";
 import { footerModel, toolSummary } from "../ui/lib/chat/view.js";
@@ -140,4 +141,20 @@ test("a research card counts as a search", () => {
   const view = footerModel({ ...emptyReply(), searchOn: true, status: "done", tools: [call] });
   expect(view.items).not.toContain("Search was on, not used");
   expect(toolSummary([call])).toBe("Searched the web");
+});
+
+test("research_search has no language parameter", () => {
+  const jev = { key: "k", model: "m", url: "http://jev.test", timeout_ms: 1000, price_in_per_mtok: 0.042 };
+  const web = { enabled: true, searxng_url: "http://127.0.0.1:1", extract_url: "http://127.0.0.1:1", timeout_ms: 2000, max_chars: 12000, research: { enabled: true } };
+  const tool = chatTools({ config: { tools: { web }, routing: { jev } } as unknown as Config }).find((t) => t.name === "research_search")!;
+  expect(Object.keys((tool.parameters as { properties: object }).properties)).toEqual(["question", "queries", "time_range"]);
+  expect(tool.description).toContain("in more than one language");
+});
+
+test("a page no query word matches keeps its first parts", async () => {
+  const german = Array.from({ length: 8 }, (_, i) => `Absatz ${i}: Zitronenbäume brauchen im Sommer viel Wasser. ` + "Gießen Sie regelmäßig und gründlich. ".repeat(12)).join("\n\n");
+  const o = await research({ question: "how much water do lemons need?", queries: ["lemon watering"] }, deps({ read: async (url) => ({ url, title: "Zitronen", date: null, text: german }), search: async () => ({ hits: [hit(1)], refused: [] }) }));
+  expect(o.sources.map((s) => s.url)).toEqual(["https://site1.example/p"]);
+  expect(o.sources[0]!.parts).toHaveLength(6);
+  expect(o.sources[0]!.text).toContain("Absatz 0:");
 });

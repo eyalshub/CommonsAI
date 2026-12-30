@@ -112,7 +112,10 @@ export async function research(args: ResearchArgs, deps: ResearchDeps): Promise<
         const page = r.value;
         const n = deps.book.number(page.url);
         if (deps.book.repeats(n, page.text) !== null) return;
-        out.push({ n, url: page.url, title: page.title, date: page.date ?? batch[i]!.date ?? null, chunks: chunksOf(page.text), best: bestParts(page.text, about, PARTS) });
+        const chunks = chunksOf(page.text);
+        const matched = bestParts(page.text, about, PARTS);
+        // no shared word (a page in another language): its first parts, and Jev judges them
+        out.push({ n, url: page.url, title: page.title, date: page.date ?? batch[i]!.date ?? null, chunks, best: matched.length ? matched : chunks.slice(0, PARTS).map((_, k) => k) });
       });
     }
     return out;

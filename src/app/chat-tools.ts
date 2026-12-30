@@ -250,8 +250,8 @@ async function readPage(web: NonNullable<Config["tools"]["web"]>, url: string, q
   }
 }
 
-const RESEARCH_SCHEMA = z.object({ question: z.string().min(1).max(1000), queries: z.array(z.string().min(1).max(300)).min(1).max(4), language: z.enum(["he", "en"]).optional(), time_range: z.enum(["day", "month", "year"]).optional() }).strict();
-const RESEARCH_PARAMETERS = { type: "object", properties: { question: { type: "string", maxLength: 1000, description: "The full question." }, queries: { type: "array", minItems: 1, maxItems: 4, items: { type: "string", maxLength: 300 }, description: "Short search queries." }, language: { type: "string", enum: ["he", "en"], description: "Prefer results in this language." }, time_range: WEB_PARAMETERS.search_web.properties.time_range }, required: ["question", "queries"], additionalProperties: false };
+const RESEARCH_SCHEMA = z.object({ question: z.string().min(1).max(1000), queries: z.array(z.string().min(1).max(300)).min(1).max(4), time_range: z.enum(["day", "month", "year"]).optional() }).strict();
+const RESEARCH_PARAMETERS = { type: "object", properties: { question: { type: "string", maxLength: 1000, description: "The full question." }, queries: { type: "array", minItems: 1, maxItems: 4, items: { type: "string", maxLength: 300 }, description: "Short search queries." }, time_range: WEB_PARAMETERS.search_web.properties.time_range }, required: ["question", "queries"], additionalProperties: false };
 /** Jev's share of a research call may be longer than a routing decision's. */
 const RESEARCH_JEV_MS = 4000;
 /** Hits asked of each query before they are merged and cut to 20. */
@@ -261,7 +261,7 @@ function researchTool(web: NonNullable<Config["tools"]["web"]>, deps: ChatToolDe
   const jev = deps.config.routing?.jev;
   return {
     name: "research_search",
-    description: 'Research the web in one call. Give the full question and 1-4 short search queries. Returns numbered sources with the passages that answer; cite them as [n]. Say what "not covered" lists.',
+    description: 'Research the web in one call. Give the full question and 1-4 short search queries. Returns numbered sources with the passages that answer; cite them as [n]. Say what "not covered" lists. Write the queries in more than one language: the question\'s language, English, and the language of the subject when it has one. Answer in the user\'s language.',
     parameters: RESEARCH_PARAMETERS,
     group: "search",
     async run(args, ctx) {
