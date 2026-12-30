@@ -2,6 +2,7 @@ import { expect, test } from "vitest";
 import { openDb } from "../src/store/db.ts";
 import { MemoryConflictError, MemoryStore, normalizeText, overlap, UNASSIGNED, wordSet, type MemoryInput } from "../src/memory/store.ts";
 import { redactSecrets } from "../src/safety/redact.ts";
+import { memoryProject } from "../src/memory/scope.ts";
 
 let clock = "2026-10-20T10:00:00.000Z";
 const fresh = () => new MemoryStore(openDb(":memory:"), (t) => redactSecrets(t), () => clock);
@@ -588,7 +589,6 @@ test("leakage: each scope sees only what it may", () => {
   check("space:s", [sp]);
 });
 
-import { memoryProject } from "../src/memory/scope.ts";
 test("memoryProject: a profile default is no project; anything else is kept", () => {
   expect(memoryProject("personal", ["personal"])).toBeNull();
   expect(memoryProject("WordJam", ["personal"])).toBe("WordJam");

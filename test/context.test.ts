@@ -16,6 +16,7 @@ import type { EmbedOf, MemoryHit } from "../src/memory/search.ts";
 import { MemoryStore, UNASSIGNED, type MemoryInput } from "../src/memory/store.ts";
 import { deltaOf, latestUserMessage, type Delta } from "../src/store/turns.ts";
 import { redactSecrets } from "../src/safety/redact.ts";
+import { memoryProject } from "../src/memory/scope.ts";
 
 type Obj = Record<string, any>;
 
@@ -644,7 +645,6 @@ test("stored block, no date header and every item gone: nothing is inserted", as
   expect(r.items).toEqual([]);
 });
 
-import { memoryProject } from "../src/memory/scope.ts";
 test("a request in a profile's default project reads the user level, not rows stored under that project", async () => {
   const { deps, store } = setup();
   const user1 = store.insert(mem("Deploy user", "deploy rule", null), null);

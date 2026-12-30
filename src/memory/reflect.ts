@@ -224,7 +224,7 @@ export type ReflectDeps = {
   withheldTools: string[];
   /** config.clients: whose profiles are agents (`recordedByOf`); absent = none. */
   clients?: Config["clients"];
-  /** `profileDefaults(config)`: a conversation in one of these projects saves at the user level; absent = none. */
+  /** `profileDefaults(config)`: a conversation in one of these projects saves as one with no project (`_unassigned`) until Task 3 gives each item a level; absent = none. */
   profileDefaults?: string[];
   /** eventSink().event: one reflection.results_withheld per run that withheld anything. */
   event?: (e: EventInput) => void;

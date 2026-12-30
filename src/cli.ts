@@ -41,7 +41,7 @@ import { backupDb } from "./store/backup.ts";
 import { appChat, createServer, type ServerDeps } from "./gateway/server.ts";
 import { createTools } from "./tools/server.ts";
 import { ChatStore } from "./app/chats.ts";
-import { loadSpace, spacesRoot } from "./app/spaces.ts";
+import { spaceMemoryUser, spacesRoot } from "./app/spaces.ts";
 import { execFileRunner, serviceRunner } from "./tools/reach/reach.ts";
 import { openCookbook } from "./tools/cookbook/cookbook.ts";
 import { todayIn } from "./core/time.ts";
@@ -205,7 +205,7 @@ function serve(): void {
   const warm = embedProvider?.key ? keepWarm(embedProvider.url ?? "https://api.openai.com/v1", embedProvider.key) : undefined;
   const requestEmbed = embedding ? requestEmbedOf(own, embedding) : null;
   // a space's memory.user switch, read from its space.yaml on each search
-  const spaceAccess = (id: string) => { const s = loadSpace(spacesRoot(config), id); return s && "def" in s ? s.def.memory.user : "preferences"; };
+  const spaceAccess = (id: string) => spaceMemoryUser(spacesRoot(config), id);
   const context = {
     db, store: new MemoryStore(db, (t: string) => store.mask(t), undefined, today(config), spaceAccess), limit: config.memory.inject_limit, budgetBytes: config.memory.inject_budget_bytes, timeoutMs: 3000, log,
     embedOf: warm && requestEmbed ? (text: string, conversationId?: string) => (warm.touch(), requestEmbed(text, conversationId)) : requestEmbed,

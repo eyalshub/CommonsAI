@@ -1,7 +1,7 @@
 import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { afterEach, expect, test } from "vitest";
-import { deleteSkill, listSkills, listSpaces, loadSpace, parseAgentFile, parseSkillFile, parseSpaceYaml, readSkill, spaceProject } from "../src/app/spaces.ts";
+import { deleteSkill, listSkills, listSpaces, loadSpace, parseAgentFile, parseSkillFile, parseSpaceYaml, readSkill, spaceMemoryUser, spaceProject } from "../src/app/spaces.ts";
 import { isSpaceProject } from "../src/memory/store.ts";
 
 const dirs: string[] = [];
@@ -48,6 +48,16 @@ test("space.yaml memory.user: defaults to preferences, off is read, a bad value 
   const root = tmp();
   makeSpace(root, "cook", SPACE + "memory: { user: all }\n");
   expect(loadSpace(root, "cook")).toMatchObject({ broken: expect.stringContaining("memory.user") });
+});
+
+test("spaceMemoryUser reads space.yaml alone: a broken agent file keeps off; missing or bad space.yaml is preferences", () => {
+  const root = tmp();
+  makeSpace(root, "cook", SPACE + "memory: { user: off }\n", "no frontmatter");
+  expect(loadSpace(root, "cook")).toMatchObject({ broken: expect.stringContaining("agents/lead.md") });
+  expect(spaceMemoryUser(root, "cook")).toBe("off");
+  makeSpace(root, "bad", "id: [");
+  expect(spaceMemoryUser(root, "bad")).toBe("preferences");
+  expect(spaceMemoryUser(root, "nope")).toBe("preferences");
 });
 
 test("loadSpace: good, bad yaml, missing lead file, no folder", () => {

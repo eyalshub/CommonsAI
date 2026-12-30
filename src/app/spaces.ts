@@ -108,6 +108,15 @@ export function parseSpaceYaml(text: string, id: string): SpaceDef {
   return r.data;
 }
 
+/** A space's `memory.user` switch from its `space.yaml` alone (a broken agent file keeps it); a missing or unparseable `space.yaml` reads `preferences`. */
+export function spaceMemoryUser(root: string, id: string): "preferences" | "off" {
+  try {
+    return parseSpaceYaml(readFileSync(join(root, id, "space.yaml"), "utf8"), id).memory.user;
+  } catch {
+    return "preferences";
+  }
+}
+
 /** null = no such folder; any read or parse problem becomes `broken`, never a throw. */
 export function loadSpace(root: string, id: string): Space | null {
   const dir = join(root, id);
