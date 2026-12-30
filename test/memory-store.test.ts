@@ -2,7 +2,8 @@ import { expect, test } from "vitest";
 import { openDb } from "../src/store/db.ts";
 import { MemoryConflictError, MemoryStore, normalizeText, overlap, UNASSIGNED, wordSet, type MemoryInput } from "../src/memory/store.ts";
 import { redactSecrets } from "../src/safety/redact.ts";
-import { memoryProject, projectNameError } from "../src/memory/scope.ts";
+import { memoryProject, profileDefaults, projectNameError } from "../src/memory/scope.ts";
+import type { Config } from "../src/core/config.ts";
 
 let clock = "2026-10-20T10:00:00.000Z";
 const fresh = () => new MemoryStore(openDb(":memory:"), (t) => redactSecrets(t), () => clock);
@@ -606,4 +607,11 @@ test("memoryProject: a profile default is no project; anything else is kept", ()
   expect(memoryProject("WordJam", ["personal"])).toBe("WordJam");
   expect(memoryProject("space:s", ["personal"])).toBe("space:s");
   expect(memoryProject(null, ["personal"])).toBeNull();
+});
+
+test("profileDefaults: the app profile's project counts, with appProfile's fallback", () => {
+  const cfg = (clients: Record<string, { project?: string }>) => ({ clients }) as unknown as Config;
+  expect(profileDefaults(cfg({}))).toEqual(["personal"]);
+  expect(profileDefaults(cfg({ openwebui: { project: "home" } }))).toEqual(["home"]);
+  expect(profileDefaults(cfg({ app: {}, cc: { project: "work" } })).sort()).toEqual(["personal", "work"]);
 });

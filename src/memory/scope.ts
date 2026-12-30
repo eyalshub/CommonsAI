@@ -1,8 +1,14 @@
 import type { Config } from "../core/config.ts";
 import { isSpaceProject, UNASSIGNED } from "./store.ts";
 
-/** The `project` values of `config.clients`: a profile's default project, which memory reads as no project. */
-export const profileDefaults = (config: Config): string[] => Object.values(config.clients).flatMap((p) => (p.project ? [p.project] : []));
+/** The Commons App's project: clients.app's, else "personal"; with no clients.app, Open WebUI's (spec §10a). gateway/profiles.ts `appProfile` uses it. */
+export const appProject = (config: Config): string =>
+  Object.hasOwn(config.clients, "app") ? (config.clients.app!.project ?? "personal") : (config.clients.openwebui?.project ?? "personal");
+
+/** The `project` values of `config.clients` and the app profile's: a profile's default project, which memory reads as no project. */
+export const profileDefaults = (config: Config): string[] => [
+  ...new Set([...Object.values(config.clients).flatMap((p) => (p.project ? [p.project] : [])), appProject(config)]),
+];
 
 /** The project memory reads and writes under: null (the user level) for a profile default, the project otherwise. */
 export const memoryProject = (project: string | null, defaults: string[]): string | null => (project !== null && defaults.includes(project) ? null : project);

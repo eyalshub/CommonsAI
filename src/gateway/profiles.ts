@@ -3,6 +3,7 @@ import type { IncomingHttpHeaders } from "node:http";
 import type { Format } from "../models/catalog.ts";
 import type { ClientProfile, Config } from "../core/config.ts";
 import type { Outbound } from "./forward.ts";
+import { appProject } from "../memory/scope.ts";
 
 export type Matched = { name: string; profile: ClientProfile };
 
@@ -28,8 +29,8 @@ export const APP_SESSION_HEADER = "x-commons-chat-id";
 export function appProfile(config: Config): Matched {
   const own = Object.hasOwn(config.clients, APP_PROFILE) ? config.clients[APP_PROFILE] : undefined;
   const profile: ClientProfile = own
-    ? { ...own, mode: "chat", project: own.project ?? "personal", session_header: own.session_header ?? APP_SESSION_HEADER }
-    : { mode: "chat", project: config.clients.openwebui?.project ?? "personal", side_models: [], session_header: APP_SESSION_HEADER };
+    ? { ...own, mode: "chat", project: appProject(config), session_header: own.session_header ?? APP_SESSION_HEADER }
+    : { mode: "chat", project: appProject(config), side_models: [], session_header: APP_SESSION_HEADER };
   return { name: APP_PROFILE, profile };
 }
 
