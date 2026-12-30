@@ -82,6 +82,14 @@ test("rescope: a silent or unusable answer is silent, and apply moves it only on
   expect(applyRescope(s, edited, ["personal"])).toEqual({ moved: [rows[0]!.id, rows[1]!.id], skipped: [rows[2]!.id, rows[3]!.id] });
 });
 
+test("applyRescope: a hand-typed word for the user level is skipped, never a project name", async () => {
+  const s = setup();
+  const rows = ["One", "Two", "Three"].map((c) => put(s, c, { project: "personal" }));
+  const list = await rescope(s, async () => ({ level: "user" }), ["personal"]);
+  const edited = ["User", "GLOBAL", "null"].map((to, i) => ({ ...list[i]!, to }));
+  expect(applyRescope(s, edited, ["personal"])).toEqual({ moved: [], skipped: rows.map((r) => r.id) });
+});
+
 test("readRescope: the JSON answer anywhere in the text, null without a known level", () => {
   expect(readRescope('ok {"level":"project","project":"WordJam"}')).toEqual({ level: "project", project: "WordJam" });
   expect(readRescope('{"level":"user"}')).toEqual({ level: "user" });

@@ -30,7 +30,7 @@ import { askReflection, type ReflectionRun } from "./memory/reflect.ts";
 import { makeJudge, saveMemory, writeDecision, type DecisionRecord, type Judge } from "./memory/save.ts";
 import { searchMemories } from "./memory/search.ts";
 import { applyReadmit, readmit, type Readmitted } from "./memory/readmit.ts";
-import { applyRescope, makeRescoper, rescope, type Rescoped } from "./memory/rescope.ts";
+import { applyRescope, isUserWord, makeRescoper, rescope, type Rescoped } from "./memory/rescope.ts";
 import { profileDefaults } from "./memory/scope.ts";
 import { MEMORY_KINDS, MEMORY_STATES, type MemoryKind, type MemoryRow, type MemoryState, MemoryStore, UNASSIGNED } from "./memory/store.ts";
 import { maintain, reflectNow, reflectQuiet, startWorker, type WorkerDeps } from "./memory/worker.ts";
@@ -507,14 +507,17 @@ async function memory(): Promise<void> {
       case "rescope": {
         const defaults = profileDefaults(config);
         if (flags.apply) {
-          const { moved, skipped } = applyRescope(store, JSON.parse(readFileSync(flags.apply, "utf8")) as Rescoped[], defaults);
+          const list = JSON.parse(readFileSync(flags.apply, "utf8")) as Rescoped[];
+          const { moved, skipped } = applyRescope(store, list, defaults);
+          const words = list.filter((r) => isUserWord(r.to) && skipped.includes(r.id));
+          if (words.length) console.log(`for the user level write JSON null in "to", without quotes, not a word: ${words.map((r) => `${r.id} (${JSON.stringify(r.to)})`).join(" ")}`);
           return console.log(`moved ${moved.length}, skipped ${skipped.length}${skipped.length ? ` (changed since, unreviewed or not a project name: ${skipped.join(" ")})` : ""}`);
         }
         const old = store.list({ state: "active" }).filter((r) => r.project !== null && defaults.includes(r.project)).length;
         console.log(`rescope: ${old} memories under a profile default, one ${config.memory.judge_model} call each`);
         if (!flags.yes) return console.log("nothing was sent; add --yes to spend");
         const list = await rescope(store, ownCalls(config, records, sink).rescoper, defaults);
-        for (const r of list) console.log(`${r.why === "silent" ? "silent" : (r.to ?? "user")}  ${r.id}  ${r.kind}  ${r.title}`);
+        for (const r of list) console.log(`${r.why === "silent" ? "silent" : r.to}  ${r.id}  ${r.kind}  ${r.title}`);
         const file = join(dirname(dbPath), "rescope-proposed.json");
         writeFileSync(file, JSON.stringify(list, null, 1));
         return console.log(`nothing was changed. Edit "to" in ${file} (null = the user level; a silent row also needs "why": "model" for that), then: commons memory rescope --apply ${file}`);

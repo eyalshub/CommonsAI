@@ -6,6 +6,9 @@ import type { MemoryKind, MemoryRow, MemoryStore } from "./store.ts";
 /** One row of the rescope list. `to` is what `applyRescope` acts on (null = the user level), so the person edits it in the file before applying. */
 export type Rescoped = { id: string; title: string; content: string; kind: MemoryKind; from: string; to: string | null; why: "model" | "silent" };
 
+/** A hand-typed word for the user level: refused, so it never becomes a project's name; the file says JSON null. */
+export const isUserWord = (to: unknown) => typeof to === "string" && /^\s*(user|global|null)\s*$/i.test(to);
+
 /** Memory scopes Task 6: a level for every active row still under a profile default, oldest first. Changes nothing. */
 export async function rescope(store: MemoryStore, ask: (row: MemoryRow, projects: string[]) => Promise<RescopeAnswer | null>, defaults: string[]): Promise<Rescoped[]> {
   const projects = [...new Set(store.list({}).flatMap((r) => (r.project !== null && !projectNameError(r.project, defaults) ? [r.project] : [])))].sort();
@@ -35,13 +38,13 @@ export const makeRescoper = (own: OwnCallDeps, model: string) => async (row: Mem
  * Moves what the reviewed list says, with no model call. Skipped: a row changed since the list was written, an unreviewed silent row
  * (never the user level by itself; name a project, or set `why` to "model" to accept the user level) and a name nobody may file under.
  */
-export function applyRescope(store: MemoryStore, list: Rescoped[], defaults: string[] = []): { moved: string[]; skipped: string[] } {
+export function applyRescope(store: MemoryStore, list: Rescoped[], defaults: string[]): { moved: string[]; skipped: string[] } {
   const moved: string[] = [];
   const skipped: string[] = [];
   store.tx(() => {
     for (const r of list) {
       const row = store.get(r.id);
-      const named = typeof r.to === "string" ? !projectNameError(r.to, defaults) : r.to === null && r.why !== "silent";
+      const named = typeof r.to === "string" ? !isUserWord(r.to) && !projectNameError(r.to, defaults) : r.to === null && r.why !== "silent";
       if (!named || row?.state !== "active" || row.content !== r.content || row.project !== r.from) skipped.push(r.id);
       else moved.push(store.move(r.id, r.to, "cli").id);
     }

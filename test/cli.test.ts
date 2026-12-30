@@ -6,7 +6,9 @@ import { createServer as createHttpServer } from "node:http";
 import { createServer as createNetServer, type AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { defaultConfigText } from "../src/core/config.ts";
+import { defaultConfigText, loadConfig } from "../src/core/config.ts";
+import { Catalog } from "../src/models/catalog.ts";
+import { makeRescoper } from "../src/memory/rescope.ts";
 import { openDb } from "../src/store/db.ts";
 import type { Identity } from "../src/gateway/identity.ts";
 import { MemoryStore, UNASSIGNED } from "../src/memory/store.ts";
@@ -1050,8 +1052,29 @@ test("cli: memory rescope without --yes sends nothing; --yes writes rescope-prop
   expect(run(dir, "memory", "rescope", "--yes").status).toBe(0); // no key: silent, no call
   const list = JSON.parse(readFileSync(file, "utf8"));
   expect(list).toMatchObject([{ id, from: "personal", to: null, why: "silent" }]);
+  writeFileSync(file, JSON.stringify([{ ...list[0], to: "user" }]));
+  expect(run(dir, "memory", "rescope", "--apply", file).stdout).toMatch(/write JSON null[^\n]*\("user"\)\nmoved 0, skipped 1/);
   writeFileSync(file, JSON.stringify([{ ...list[0], to: "shop" }]));
   expect(run(dir, "memory", "rescope", "--apply", file).stdout).toContain("moved 1, skipped 0");
   expect(run(dir, "memory", "list").stdout).toContain("  shop  ");
   expect(dbRows(dir, "select 1 from requests")).toEqual([]);
+});
+
+test("makeRescoper: a JSON answer from the provider is the level and project; an unusable one is null", async () => {
+  for (const [reply, expected] of [['Sure: {"level":"project","project":"WordJam"}', { level: "project", project: "WordJam" }], ["no idea", null]] as const) {
+    const dir = tmp();
+    const provider = await mockProvider(reply);
+    const db = openDb(join(dir, "commons.db"));
+    try {
+      const config = loadConfig(reflectConfig(dir, provider.url));
+      const store = new RecordStore(db, { trajectoriesDir: join(dir, "trajectories"), storeBodies: "full", maskSecrets: true, ownSecrets: [] });
+      const ask = makeRescoper({ catalog: new Catalog(config), store, conversationId: "cv_commons", log: () => {} }, "claude-haiku-5");
+      const row = new MemoryStore(db, (t) => t).insert({ kind: "fact", title: "WordJam", content: "WordJam uses SQLite", project: "personal" }, null);
+      expect(await ask(row, [])).toEqual(expected);
+      expect(dbRows(dir, "select purpose from requests")).toEqual([{ purpose: "judge" }]);
+    } finally {
+      db.close();
+      provider.close();
+    }
+  }
 });
