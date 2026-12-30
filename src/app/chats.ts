@@ -18,14 +18,14 @@ export type TaskRow = { id: string; title: string; status: "open" | "done" };
 export const TASKS_MAX = 100;
 /** One attached file without its text (schema 16). */
 export type FileRow = { id: string; chat_id: string; name: string; kind: string; bytes: number; chars: number; pages: number | null; sha256: string; created_at: string };
-export type ChatRow = { id: string; conversation_id: string; title: string | null; created_at: string; updated_at: string; last_model: string | null; space_id: string | null };
+export type ChatRow = { id: string; conversation_id: string; title: string | null; created_at: string; updated_at: string; last_model: string | null; space_id: string | null; project: string | null };
 export type ChatMessage = {
   id: string; chat_id: string; parent_id: string | null; role: "user" | "assistant"; parts: Part[]; redact_count: number;
   request_id: string | null; model: string | null; status: "done" | "stopped" | "error"; created_at: string;
 };
 type MessageRow = Omit<ChatMessage, "parts"> & { parts_json: string };
 
-const CHAT_COLS = "id, conversation_id, title, created_at, updated_at, last_model, space_id";
+const CHAT_COLS = "id, conversation_id, title, created_at, updated_at, last_model, space_id, project";
 const MSG_COLS = "id, chat_id, parent_id, role, parts_json, redact_count, request_id, model, status, created_at";
 const toMessage = ({ parts_json, ...r }: MessageRow): ChatMessage => ({ ...r, parts: JSON.parse(parts_json) as Part[] });
 
@@ -39,14 +39,20 @@ export class ChatStore {
     this.mask = mask;
   }
 
-  /** Creates the chat once; every call moves `updated_at` and `last_model`. `spaceId` is written on insert only: a chat's space is fixed. */
-  ensure(id: string, conversationId: string, model: string, now: string, spaceId: string | null = null): void {
+  /** Creates the chat once; every call moves `updated_at`, `last_model` and `project`. `spaceId` is written on insert only: a chat's space is fixed. */
+  ensure(id: string, conversationId: string, model: string, now: string, spaceId: string | null = null, project: string | null = null): void {
     this.db
       .prepare(
-        `insert into chats(id, conversation_id, created_at, updated_at, last_model, space_id) values (?, ?, ?, ?, ?, ?)
-         on conflict(id) do update set updated_at = excluded.updated_at, last_model = excluded.last_model`,
+        `insert into chats(id, conversation_id, created_at, updated_at, last_model, space_id, project) values (?, ?, ?, ?, ?, ?, ?)
+         on conflict(id) do update set updated_at = excluded.updated_at, last_model = excluded.last_model, project = excluded.project`,
       )
-      .run(id, conversationId, now, now, model, spaceId);
+      .run(id, conversationId, now, now, model, spaceId, project);
+  }
+
+  /** The chat's project (schema 19), null for none, undefined when there is no such chat. */
+  projectOf(chatId: string): string | null | undefined {
+    const r = this.db.prepare("select project from chats where id = ?").get(chatId) as { project: string | null } | undefined;
+    return r ? r.project : undefined;
   }
 
   /** The chat's space id, null for General, undefined when there is no such chat. */

@@ -48,6 +48,7 @@ beforeEach(async () => {
     if (path === "models") return json(200, { catalog: [{ name: "x/y" }] });
     if (path === "chats/chat_in_space") return json(200, { chat: { conversation_id: "cv2", title: "S", space_id: "cook" }, messages: [], run: null, tasks: [], files: [] });
     if (path.startsWith("chat/tools")) return json(200, { tools: (path.includes("space=") ? tools.space : tools.general).map((name) => ({ name, description: "", group: name === "search_web" ? "search" : "tools" })), web: { searxng: true, extract: true } });
+    if (path === "inbox") return json(200, { projects: ["Commons", "WordJam"] });
     if (path.startsWith("chats/")) return json(404, { error: "chat not found" });
     return json(200, { items: [] });
   });
@@ -237,4 +238,20 @@ test("Search stays on after a reload of the page", async () => {
   page.componentDidMount();
   await tick(20);
   expect(button("Search").props["aria-pressed"]).toBe("true");
+});
+
+test("the Project picker lists known projects and no project; the pick goes with the message, none sends null", async () => {
+  reply = refuse;
+  const select = () => node((n) => n.type === "select" && n.props["aria-label"] === "Project");
+  expect(select().props.children.flat().map(textOf)).toEqual(["No project", "Commons", "WordJam", "New project…"]);
+  select().props.onChange({ target: { value: "WordJam" } });
+  send("hello");
+  await tick(20);
+  expect(sent.at(-1).project).toBe("WordJam");
+  select().props.onChange({ target: { value: "" } });
+  send("again");
+  await tick(20);
+  expect(sent.at(-1).project).toBeNull();
+  await open("#/chat/chat_in_space", "chat_in_space");
+  expect(select()).toBeUndefined(); // a space has its own project
 });

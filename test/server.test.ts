@@ -2270,6 +2270,34 @@ test("space chat: a chat's space is fixed (another space, or one on a General ch
   expect(gb.status).toBe(400);
   expect(await gb.text()).toContain("a chat's space is fixed");
 });
+test("project chat: a project is stored and kept, a new one moves later turns, null clears; with space_id, a space: name or a profile default → 400", async () => {
+  const chat = await startApp({ web: {}, clients: { openwebui: CHAT_CLIENTS.openwebui! } }); // the app shares its profile default, as the live config does
+  const first = await appEvents(await chat({ ...APP_BODY, project: "WordJam" }));
+  expect(projectOf()).toBe("WordJam");
+  expect(spaceChats().projectOf("tab_abc12345")).toBe("WordJam");
+  let parent = named(first, "commons.done").message_id as string;
+  const turn = async (extra: Obj) => (parent = named(await appEvents(await chat({ ...APP_BODY, parent_id: parent, parts: say("more"), ...extra })), "commons.done").message_id as string);
+  await turn({}); // no field: the stored project
+  expect(projectOf()).toBe("WordJam");
+  await turn({ project: "Other" });
+  expect(projectOf()).toBe("Other");
+  expect(spaceChats().projectOf("tab_abc12345")).toBe("Other");
+  await turn({ project: null }); // "no project": back to the profile's default
+  expect(projectOf()).toBe("personal");
+  expect(spaceChats().projectOf("tab_abc12345")).toBeNull();
+  mkSpace();
+  const calls = c.mock.calls.length;
+  for (const [body, why] of [
+    [{ chat_id: "tab_new12345", space_id: "cook", project: "WordJam" }, "project: a chat in a space has the space's project"],
+    [{ chat_id: "tab_new12345", project: "space:cook" }, "project: a space: name belongs to a space"],
+    [{ chat_id: "tab_new12345", project: "personal" }, "project: personal is a profile default"],
+  ] as const) {
+    const res = await chat({ ...APP_BODY, ...body });
+    expect(res.status).toBe(400);
+    expect(await res.text()).toContain(why);
+  }
+  expect(c.mock.calls.length).toBe(calls);
+});
 const upstreamSystemAt = (i: number) => (JSON.parse(String(c.mock.calls[i]!.raw)) as Obj).messages[0].content as string;
 
 test("space chat: a requested tool must be granted and still requested; broken 409, unknown 404; nothing paid before", async () => {

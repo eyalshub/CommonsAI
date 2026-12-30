@@ -67,6 +67,9 @@ const thread = {
   /** @type {{ tools: { name: string, description: string, group: string }[], web: { searxng: boolean, extract: boolean } } | null} what GET chat/tools said */ toolList: null,
   /** @type {string | null} the chat's space (Agent Spaces): chosen before the first message, then fixed; null is General */ spaceId: null,
   /** @type {{ id: string, name: string }[] | null} the spaces that load, for the picker */ spaces: null,
+  /** @type {string | null} the chat's project outside a space (memory scopes): sent with every turn, null is none */ project: null,
+  /** @type {string[] | null} the project names memory already holds (GET inbox), for the picker */ projects: null,
+  /** a new project name is being typed */ newProject: false,
   draft: "",
   /** @type {AbortController | null} the reply being streamed */ ctrl: null,
 };
@@ -91,7 +94,7 @@ function resetTo(id) {
   if (thread.poll) clearTimeout(thread.poll);
   thread.poll = null;
   thread.run = null;
-  Object.assign(thread, { chatId: id, docs: [], fileNames: new Map(), conversationId: "", stored: [], leaf: null, pending: null, facts: new Map(), mems: [], tasks: [], editing: null, flag: null, loading: false, loadError: null, ctrl: null });
+  Object.assign(thread, { chatId: id, project: null, newProject: false, docs: [], fileNames: new Map(), conversationId: "", stored: [], leaf: null, pending: null, facts: new Map(), mems: [], tasks: [], editing: null, flag: null, loading: false, loadError: null, ctrl: null });
   if (id === null) Object.assign(thread, { draft: "", images: [], imageError: "" }); // docs and file names are reset above, for every chat
   caches.clear();
 }
@@ -128,7 +131,7 @@ async function refresh(chatId, turn) {
       if (!b.messages.some((/** @type {import("../lib/chat/view.js").Stored} */ m) => m.parent_id === turn.parentId && !known.has(m.id))) return false;
       thread.pending = null;
     }
-    Object.assign(thread, { conversationId: b.chat.conversation_id, stored: b.messages });
+    Object.assign(thread, { conversationId: b.chat.conversation_id, stored: b.messages, project: b.chat.project ?? null });
     if ((b.chat.space_id ?? null) !== thread.spaceId) {
       thread.spaceId = b.chat.space_id ?? null;
       void loadTools();
@@ -192,7 +195,7 @@ async function run({ parentId, parts }) {
   const before = thread.leaf;
   thread.leaf = parentId;
   thread.pending = [...(parts ? [/** @type {Msg} */ ({ id: `live${++seq}`, role: "user", text: parts.map((p) => (p.type === "text" ? p.text : "")).join(""), images: parts.flatMap((p) => (p.type === "image" ? [p.data_url] : [])), docs: parts.flatMap((p) => (p.type === "doc" ? [{ name: thread.fileNames.get(p.file_id) ?? p.file_id }] : [])) })] : []), reply];
-  const body = { chat_id: chatId, model: thread.model, parent_id: parentId, ...(parts ? { parts } : {}), ...(thread.spaceId ? { space_id: thread.spaceId } : {}), ...(names.length ? { tools: names } : {}) };
+  const body = { chat_id: chatId, model: thread.model, parent_id: parentId, ...(parts ? { parts } : {}), ...(thread.spaceId ? { space_id: thread.spaceId } : { project: thread.project }), ...(names.length ? { tools: names } : {}) };
   const ctrl = (thread.ctrl = new AbortController());
   notify();
   try {
@@ -647,6 +650,34 @@ function spaceControl() {
   </select>`;
 }
 
+const NEW_PROJECT = "\u0000new"; // the "New project…" option: a value no project name holds
+
+/** The Project picker beside the Space's: no project, the names memory holds, or a new one typed in; a change moves the turns after it. Hidden in a space, whose project is its own. Text inline: i18n.js is held by another session. */
+function projectControl() {
+  if (thread.spaceId) return null;
+  const set = (/** @type {string | null} */ p) => {
+    Object.assign(thread, { project: p, newProject: false });
+    notify();
+  };
+  if (thread.newProject)
+    return html`<input class="select" dir="auto" aria-label="New project" placeholder="New project" maxLength="200" autoFocus
+      onKeyDown=${(/** @type {KeyboardEvent} */ e) => { if (e.key === "Enter") { e.preventDefault(); /** @type {HTMLInputElement} */ (e.target).blur(); } else if (e.key === "Escape") set(thread.project); }}
+      onBlur=${(/** @type {Event} */ e) => set(/** @type {HTMLInputElement} */ (e.target).value.trim() || thread.project)} />`;
+  const names = [...new Set([...(thread.projects ?? []), ...(thread.project ? [thread.project] : [])])];
+  const pick = (/** @type {Event} */ e) => {
+    const v = /** @type {HTMLSelectElement} */ (e.target).value;
+    if (v === NEW_PROJECT) {
+      thread.newProject = true;
+      notify();
+    } else set(v || null);
+  };
+  return html`<select class="select" dir="auto" aria-label="Project" value=${thread.project ?? ""} onChange=${pick}>
+    <option value="">No project</option>
+    ${names.map((p) => html`<option key=${p} value=${p}>${p}</option>`)}
+    <option value=${NEW_PROJECT}>New project…</option>
+  </select>`;
+}
+
 /** @extends {Component<import("../app.js").PageProps, { v: number, draft: string, model: string, models: string[], app: import("../lib/chat/view.js").AppState | null, live: string }>} */
 export class Chat extends Component {
   /** @param {import("../app.js").PageProps} props */
@@ -783,6 +814,7 @@ export class Chat extends Component {
     }
     get("app").then((app) => this.setState({ app }), () => {}); // no answer, no warning: the chat still works
     void loadTools(); // no list, no Search and no picker
+    get("inbox").then((b) => { thread.projects = Array.isArray(b.projects) ? b.projects : []; notify(); }, () => {}); // no list: the picker offers no project and a new name
     get("spaces").then((b) => { thread.spaces = b.items.filter((/** @type {{ broken: string | null }} */ s) => !s.broken); notify(); }, () => {}); // no list, no space picker
     scrollTo(0, document.documentElement.scrollHeight);
     this.input?.focus();
@@ -851,6 +883,7 @@ export class Chat extends Component {
               </details>`
             : null}
           ${spaceControl()}
+          ${projectControl()}
           <select class="select" dir="ltr" aria-label=${t("chat.model")} value=${model} onChange=${this.onModel}>
             ${choices.map((m) => html`<option key=${m} value=${m}>${m}</option>`)}
           </select>
