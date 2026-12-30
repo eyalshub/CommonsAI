@@ -88,6 +88,7 @@ export type Config = {
   };
   clients: Record<string, ClientProfile>; // default {}
   require_token: boolean; // default false (D4)
+  agents?: Record<string, { url: string; token: string }>; // coding-agent adapters (C6, deploy/agents/claude-code); default {}
   timezone: string; // IANA; default the system zone
   listen_extra: string[]; // always []: a non-empty list is refused (Stage 0: a container reaches 127.0.0.1)
   dashboard: {
@@ -324,6 +325,9 @@ const schema = z
       })
       .prefault({}),
     require_token: z.boolean().default(false),
+    agents: z
+      .record(z.string().regex(/^[a-z][a-z0-9-]{0,39}$/), z.object({ url: z.string().regex(/^http:\/\/127\.0\.0\.1:\d+\/?$/, "must be http://127.0.0.1:<port>"), token: z.string() }).strict())
+      .default({}),
     timezone: z
       .string()
       .default(() => Intl.DateTimeFormat().resolvedOptions().timeZone),
@@ -719,6 +723,9 @@ export function loadConfig(
       throw new ConfigError(
         `clients.${name}.token: must be at least 16 characters`,
       );
+  for (const [name, a] of Object.entries(config.agents ?? {}))
+    if (a.token.length < 16 && !(opts.allowMissingKeys && a.token === ""))
+      throw new ConfigError(`agents.${name}.token: must be at least 16 characters`);
   if (config.routing.jev?.key === "" && !opts.allowMissingKeys)
     throw new ConfigError("routing.jev.key: must not be empty");
   return config;

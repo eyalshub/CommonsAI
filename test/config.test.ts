@@ -450,3 +450,12 @@ test("config: unknown prompt version is rejected", () => {
   expect(c.routing.ladder_prompt).toBe("v1");
   expect(c.routing.prompt_ab).toBeUndefined();
 });
+
+test("agents: a coding-agent adapter with a $ENV token; default {}; only 127.0.0.1; token ≥ 16 characters and among ownSecrets", () => {
+  expect(loadConfig(write(base), { A: "sk-x" }).agents).toEqual({});
+  const c = loadConfig(write(`${base}agents: { claude-code: { url: "http://127.0.0.1:4020", token: $T } }\n`), { A: "sk-x", T: "agent-token-0123456789" });
+  expect(c.agents?.["claude-code"]).toEqual({ url: "http://127.0.0.1:4020", token: "agent-token-0123456789" });
+  expect(ownSecrets(c)).toContain("agent-token-0123456789");
+  expect(() => loadConfig(write(`${base}agents: { x: { url: "http://example.com:4020", token: $T } }\n`), { A: "sk-x", T: "agent-token-0123456789" })).toThrow(/127\.0\.0\.1/);
+  expect(() => loadConfig(write(`${base}agents: { x: { url: "http://127.0.0.1:4020", token: $T } }\n`), { A: "sk-x", T: "short" })).toThrow(/at least 16/);
+});

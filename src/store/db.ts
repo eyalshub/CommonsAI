@@ -68,7 +68,7 @@ create table if not exists memory_saves(
   primary key (source_conversation_id, idempotency_key));
 `;
 
-export const SCHEMA_VERSION = 17; // 17 = reject_reason unsafe; 16 = chat_files (Documents Stage 1); 15 = request_meta.outbound_masked, pii_json, tool_result_secrets, pii_skipped (Outbound hardening Stage A); 14 = memories: rejected state, kinds identity/project/constraint, quote, reject_reason; memory_audit_meta source direct; reflection_runs.rejected; 13 = chats.space_id + space_tool_grants (Agent Spaces); 12 = request_meta.switch_reason + the request_gaps view; 8 = Jev router; 9 = Commons App chat store; 10 = chat_runs, the @read run record; 11 = chat_tasks (Guardrails' tables were cut 2026-12-13 and take the next free number if they return; user 2026-12-14)
+export const SCHEMA_VERSION = 18; // 18 = agent_runs + agent_events (coding agent bridge, C6); 17 = reject_reason unsafe; 16 = chat_files (Documents Stage 1); 15 = request_meta.outbound_masked, pii_json, tool_result_secrets, pii_skipped (Outbound hardening Stage A); 14 = memories: rejected state, kinds identity/project/constraint, quote, reject_reason; memory_audit_meta source direct; reflection_runs.rejected; 13 = chats.space_id + space_tool_grants (Agent Spaces); 12 = request_meta.switch_reason + the request_gaps view; 8 = Jev router; 9 = Commons App chat store; 10 = chat_runs, the @read run record; 11 = chat_tasks (Guardrails' tables were cut 2026-12-13 and take the next free number if they return; user 2026-12-14)
 
 // M6 spec §9.1, exactly as written there; the legacy run owns every row written before M6 (runs.ts LEGACY_RUN)
 const MIGRATION_1 = `
@@ -295,6 +295,16 @@ create table if not exists chat_runs(id text primary key, chat_id text not null 
 create index if not exists chat_runs_chat on chat_runs(chat_id, started_at);
 `;
 
+/** Coding agent bridge (schema 18): one row per coding-agent run (a task sent from an app chat to an adapter), and its numbered events. */
+const MIGRATION_AGENT_RUNS = `
+create table if not exists agent_runs(id text primary key, chat_id text not null references chats(id), agent text not null, project text not null,
+  model text not null, branch text, status text not null check (status in ('running','done','error','stopped','timeout','lost')),
+  started_at text not null, finished_at text, duration_ms integer, turns integer, usage_json text, cost_usd real, files_changed integer, summary text);
+create index if not exists agent_runs_chat on agent_runs(chat_id, started_at);
+create table if not exists agent_events(run_id text not null references agent_runs(id), seq integer not null, type text not null,
+  data_json text not null, primary key (run_id, seq));
+`;
+
 /** Commons App parity 1 (Task 5): the tasks a chat's model keeps with create_tasks and update_task. */
 const MIGRATION_TASKS = `
 create table if not exists chat_tasks(id text primary key, chat_id text not null references chats(id), title text not null,
@@ -384,7 +394,7 @@ alter table request_meta add column tool_result_secrets integer;
 alter table request_meta add column pii_skipped integer;
 `;
 
-const MIGRATIONS = [MIGRATION_1, MIGRATION_2, MIGRATION_3, MIGRATION_4, MIGRATION_5, MIGRATION_6, MIGRATION_7, MIGRATION_JEV, MIGRATION_CHATS, MIGRATION_RUNS, MIGRATION_TASKS, MIGRATION_SWITCH, MIGRATION_SPACES, MIGRATION_ADMISSION, MIGRATION_OUTBOUND, MIGRATION_FILES, MIGRATION_UNSAFE];
+const MIGRATIONS = [MIGRATION_1, MIGRATION_2, MIGRATION_3, MIGRATION_4, MIGRATION_5, MIGRATION_6, MIGRATION_7, MIGRATION_JEV, MIGRATION_CHATS, MIGRATION_RUNS, MIGRATION_TASKS, MIGRATION_SWITCH, MIGRATION_SPACES, MIGRATION_ADMISSION, MIGRATION_OUTBOUND, MIGRATION_FILES, MIGRATION_UNSAFE, MIGRATION_AGENT_RUNS];
 
 /**
  * The base schema and the migrations up to `version`, each once: the version is re-read under the write lock, so a second process opening the file skips it.

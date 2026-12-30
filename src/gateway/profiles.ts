@@ -49,7 +49,7 @@ export function outboundOf(config: Config): Outbound | undefined {
 }
 
 export function ownSecrets(config: Config): string[] {
-  return [...Object.values(config.providers).map((p) => p.key), ...Object.values(config.clients).map((c) => c.token), config.routing?.jev?.key].filter((k): k is string => !!k);
+  return [...Object.values(config.providers).map((p) => p.key), ...Object.values(config.clients).map((c) => c.token), ...Object.values(config.agents ?? {}).map((a) => a.token), config.routing?.jev?.key].filter((k): k is string => !!k);
 }
 
 /** Each UI's own memory block in a chat-mode system prompt (Stage 0, docs/notes/chat-clients.md); a match sets request_meta.ui_memory. */
