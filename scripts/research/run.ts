@@ -5,14 +5,16 @@
 import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import type { AddressInfo } from "node:net";
 import { pathToFileURL } from "node:url";
+import { DatabaseSync } from "node:sqlite";
 import { parseArgs } from "node:util";
 import { parse, stringify } from "yaml";
 import { readEvents } from "../../ui/lib/chat/sse.js";
 import { createFixtureServer } from "./fixture-server.ts";
-import { score, type Question, type Result } from "./score.ts";
+import { score, totalUsd, type Question, type Result } from "./score.ts";
+import { blind, compare, unblind } from "./compare.ts";
 
 export async function runAll(o: {
   questions: Question[]; runs: number; capUsd: number; done: Result[];
@@ -20,7 +22,7 @@ export async function runAll(o: {
 }): Promise<{ spent: number; left: string[]; stopped: string | null }> {
   const have = new Set(o.done.filter((r) => !r.error).map((r) => `${r.id}:${r.run}`));
   const todo = Array.from({ length: o.runs }, (_, i) => i + 1).flatMap((run) => o.questions.map((q) => ({ q, run }))).filter((t) => !have.has(`${t.q.id}:${t.run}`));
-  let spent = o.done.reduce((s, r) => s + (r.cost_usd ?? 0), 0);
+  let spent = o.done.reduce((s, r) => s + totalUsd(r), 0);
   let failures = 0;
   let stopped: string | null = null;
   let next = 0;
@@ -32,7 +34,7 @@ export async function runAll(o: {
     const { q, run } = todo[next++]!;
     const r = await o.ask(q, run);
     o.save(r);
-    spent += r.cost_usd ?? 0;
+    spent += totalUsd(r);
     failures = r.error ? failures + 1 : 0;
     if (!r.error && r.cost_usd === null) stopped = "a reply has no price, so the cap cannot hold";
     else if (failures >= 3) stopped = `3 errors in a row, the last: ${r.error}`;
@@ -40,15 +42,38 @@ export async function runAll(o: {
   return { spent, left: todo.slice(next).map((t) => `${t.q.id}:${t.run}`), stopped };
 }
 
+/** The questions named by --ids, in that order; all of them without it. */
+export function pick(questions: Question[], ids: string | undefined): Question[] {
+  if (ids === undefined) return questions;
+  return ids.split(",").map((id) => {
+    const q = questions.find((x) => x.id === id.trim());
+    if (!q) throw new Error(`--ids: no question ${id.trim()}`);
+    return q;
+  });
+}
+
+/** The `tools.research` events after row `since`: the stats of the reply just made (replies run one at a time) and their Jev cost. Read before the temporary folder goes. */
+export function researchEvents(dbFile: string, since: number) {
+  const db = new DatabaseSync(dbFile, { readOnly: true });
+  try {
+    const rows = db.prepare("select rowid as row, json from events where code = 'tools.research' and rowid > ? order by rowid").all(since) as { row: number; json: string }[];
+    const research = rows.map((x) => JSON.parse(x.json) as Record<string, unknown>);
+    return { last: rows.at(-1)?.row ?? since, research, jev_usd: research.reduce((s, x) => s + (Number(x.usd) || 0), 0) };
+  } finally {
+    db.close();
+  }
+}
+
 /** The user's config, cut down to a throwaway gateway: its own data dir and port, no memory, no backups, web tools only. */
-function evalConfig(path: string, o: { dataDir: string; port: number; extractUrl: string; capUsd: number }): string {
+export function evalConfig(path: string, o: { dataDir: string; port: number; extractUrl: string; capUsd: number; research: boolean }): string {
   const c = parse(readFileSync(path, "utf8")) as Record<string, any>;
   c.port = o.port;
   c.data_dir = o.dataDir;
   c.memory = { ...c.memory, enabled: false };
   c.backup = {}; // the real backup dir must never receive (or rotate for) a throwaway database
   delete c.guardrails;
-  c.tools = { web: { ...c.tools?.web, enabled: true, extract_url: o.extractUrl } };
+  if (o.research && !c.routing?.jev) throw new Error("--research needs routing.jev in the config");
+  c.tools = { web: { ...c.tools?.web, enabled: true, extract_url: o.extractUrl, research: { enabled: o.research } } };
   c.spend = { warn_usd: o.capUsd, hard_usd: o.capUsd, conversation_warn_usd: o.capUsd };
   return stringify(c);
 }
@@ -100,14 +125,39 @@ async function askApp(gw: { origin: string; headers: Record<string, string> }, m
 const readJson = <T>(path: string, otherwise: T): T => (existsSync(path) ? (JSON.parse(readFileSync(path, "utf8")) as T) : otherwise);
 
 async function main(): Promise<void> {
-  const { values: f } = parseArgs({
+  const { values: f, positionals } = parseArgs({
+    allowPositionals: true,
     options: {
+      research: { type: "boolean", default: false }, ids: { type: "string" }, compare: { type: "boolean", default: false }, blind: { type: "boolean", default: false },
       model: { type: "string" }, config: { type: "string", default: "commons.yaml" }, port: { type: "string", default: "4099" },
       cap: { type: "string", default: "10" }, runs: { type: "string", default: "3" }, out: { type: "string" },
       yes: { type: "boolean", default: false }, check: { type: "boolean", default: false }, score: { type: "string" },
     },
   });
   const questions = parse(readFileSync("evals/research/questions.yaml", "utf8")) as Question[];
+  if (f.compare || f.blind) {
+    const [a, b] = positionals;
+    if (!a || !b) throw new Error("give two results files: <a.json> <b.json>");
+    const [ra, rb] = [a, b].map((p) => {
+      if (!existsSync(p)) throw new Error(`no such file: ${p}`);
+      return readJson<Result[]>(p, []);
+    }) as [Result[], Result[]];
+    const stem = `${a.replace(/\.json$/, "")}.vs.${basename(b, ".json")}.blind`;
+    if (f.blind) {
+      // never over a sheet that may hold hand judgments
+      if (existsSync(`${stem}.json`)) throw new Error(`${stem}.json exists: delete it to make a new sheet`);
+      const made = blind(questions, ra, rb);
+      writeFileSync(`${stem}.md`, made.sheet);
+      writeFileSync(`${stem}.json`, JSON.stringify(made.judgments, null, 2));
+      writeFileSync(`${stem}.key.json`, JSON.stringify(made.key, null, 2));
+      console.log(`read ${stem}.md, fill ${stem}.json; do not open ${stem}.key.json`);
+      return;
+    }
+    const sheet = existsSync(`${stem}.json`) ? unblind(readJson(`${stem}.key.json`, {}), readJson(`${stem}.json`, {})) : null;
+    const judgments = (p: string) => readJson(p.replace(/\.json$/, ".judged.json"), {});
+    console.log(JSON.stringify(compare(questions, { results: ra, judgments: sheet?.a ?? judgments(a) }, { results: rb, judgments: sheet?.b ?? judgments(b) }), null, 2));
+    return;
+  }
   if (f.score) {
     const results = readJson<Result[]>(f.score, []);
     console.log(JSON.stringify(score(questions, results, readJson(f.score.replace(/\.json$/, ".judged.json"), {})), null, 2));
@@ -115,8 +165,9 @@ async function main(): Promise<void> {
   }
   const [capUsd, runs, port] = [Number(f.cap), Number(f.runs), Number(f.port)];
   if (!(capUsd > 0) || !(runs >= 1) || !(port > 0)) throw new Error("--cap, --runs and --port are positive numbers");
+  const asked = pick(questions, f.ids);
   if (!f.check && (!f.yes || !f.model)) {
-    console.log(`${questions.length} questions x ${runs} runs = ${questions.length * runs} paid replies, cap ${capUsd} USD. To run: --model <id> --yes`);
+    console.log(`${asked.length} questions x ${runs} runs = ${asked.length * runs} paid replies, research ${f.research ? "on" : "off"}, cap ${capUsd} USD. To run: --model <id> --yes`);
     return;
   }
   const web = (parse(readFileSync(f.config, "utf8")) as Record<string, any>).tools?.web ?? {};
@@ -134,25 +185,31 @@ async function main(): Promise<void> {
   let gw: Awaited<ReturnType<typeof startGateway>> | undefined;
   try {
     const configPath = join(dir, "commons.yaml");
-    writeFileSync(configPath, evalConfig(f.config, { dataDir, port, capUsd, extractUrl: `http://127.0.0.1:${(fixture.address() as AddressInfo).port}` }));
+    writeFileSync(configPath, evalConfig(f.config, { dataDir, port, capUsd, research: f.research, extractUrl: `http://127.0.0.1:${(fixture.address() as AddressInfo).port}` }));
     gw = await startGateway(configPath, port, dataDir);
     const session = gw;
     if (f.check) {
-      const tools = await (await fetch(`${session.origin}/_commons/api/v1/chat/tools`, { headers: session.headers })).text();
-      console.log(`gateway up, session ok, tools: ${tools.slice(0, 600)}`);
+      const { tools } = (await (await fetch(`${session.origin}/_commons/api/v1/chat/tools`, { headers: session.headers })).json()) as { tools: { name: string }[] };
+      console.log(`gateway up, session ok, tools: ${tools.map((t) => t.name).join(", ")}`);
       return;
     }
     const stamp = new Date().toISOString().replace(/\D/g, "").slice(0, 14);
     const out = f.out ?? `evals/research/results/${stamp}.json`;
     mkdirSync(dirname(out), { recursive: true });
     const results = readJson<Result[]>(out, []);
+    let seen = 0;
     const end = await runAll({
-      questions, runs, capUsd, done: results,
-      ask: (q, run) => askApp(session, f.model!, stamp, q, run),
+      questions: asked, runs, capUsd, done: results,
+      ask: async (q, run) => {
+        const r = await askApp(session, f.model!, stamp, q, run);
+        const { last, ...spent } = researchEvents(join(dataDir, "commons.db"), seen);
+        seen = last;
+        return { ...r, ...spent };
+      },
       save: (r) => {
         results.push(r);
         writeFileSync(out, JSON.stringify(results, null, 2));
-        console.log(`${r.id}:${r.run} ${(r.ms / 1000).toFixed(0)}s ${r.cost_usd ?? "?"} USD ${r.error ?? "ok"}`);
+        console.log(`${r.id}:${r.run} ${(r.ms / 1000).toFixed(0)}s ${r.cost_usd ?? "?"} USD + Jev ${(r.jev_usd ?? 0).toFixed(5)} ${r.error ?? "ok"}`);
       },
     });
     console.log(`${out}: spent ${end.spent.toFixed(3)} USD${end.stopped ? `; stopped: ${end.stopped}; left: ${end.left.join(" ")}` : ""}`);

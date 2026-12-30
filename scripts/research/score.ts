@@ -1,7 +1,9 @@
 /** Rates for the research golden set, from a recorded results file and the hand judgments of run 1. */
 export type Question = { id: string; lang: string; mode: string; kind: string; question: string; expected_claims: string[]; acceptable_sources: string[]; max_age_days?: number };
-export type Result = { id: string; run: number; answer: string; sources: { n: number; url: string; title: string }[]; tools: string[]; ms: number; cost_usd: number | null; error: string | null };
-export type Judgment = { cited: number; supported: number; unsupported: number; fresh?: boolean; both_sides?: boolean };
+export type Result = { id: string; run: number; answer: string; sources: { n: number; url: string; title: string }[]; tools: string[]; ms: number; cost_usd: number | null; error: string | null; jev_usd?: number; research?: Record<string, unknown>[] };
+export type Judgment = { cited: number; supported: number; unsupported: number; fresh?: boolean; both_sides?: boolean; correct?: boolean };
+/** The reply's model cost and what Jev cost inside its research calls. */
+export const totalUsd = (r: Result) => (r.cost_usd ?? 0) + (r.jev_usd ?? 0);
 
 const WRITES = new Set(["create_tasks", "update_task"]);
 
@@ -36,7 +38,8 @@ export function score(questions: Question[], results: Result[], judgments: Recor
     writes: total(ok.map((r) => r.tools.filter((t) => WRITES.has(t)).length)),
     seconds: ok.length ? total(ok.map((r) => r.ms)) / 1000 / ok.length : null,
     calls: ok.length ? total(ok.map((r) => r.tools.length)) / ok.length : null,
-    cost_usd: total(results.map((r) => r.cost_usd ?? 0)),
+    cost_usd: total(results.map(totalUsd)),
+    correct_rate: share(judged.filter((p) => typeof p.j.correct === "boolean").map((p) => p.j.correct === true)),
     errors: results.length - ok.length,
     repeatable: repeats.filter(same).map((p) => p.q.id),
     judge_by_hand: repeats.filter((p) => !same(p)).map((p) => p.q.id),
