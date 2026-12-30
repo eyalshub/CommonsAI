@@ -31,12 +31,17 @@ export function dayStart(date: string, timeZone: string): string {
   let fmt = formats.get(timeZone);
   if (!fmt)
     formats.set(timeZone, (fmt = new Intl.DateTimeFormat("en-US", { timeZone, hourCycle: "h23", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit" })));
-  const offset = (t: number) => {
+  const wallAt = (t: number) => {
     const p = Object.fromEntries(fmt.formatToParts(new Date(t)).map((x) => [x.type, x.value]));
-    return Date.UTC(+p.year!, +p.month! - 1, +p.day!, +p.hour!, +p.minute!, +p.second!) - Math.floor(t / 1000) * 1000;
+    return Date.UTC(+p.year!, +p.month! - 1, +p.day!, +p.hour!, +p.minute!, +p.second!);
   };
+  const offset = (t: number) => wallAt(t) - Math.floor(t / 1000) * 1000;
   let t = wall;
   for (let i = 0; i < 2; i++) t = wall - offset(t); // the second pass settles a guess that landed across a DST change
+  // A zone that springs forward at midnight (America/Santiago, America/Havana, Atlantic/Azores)
+  // has no local 00:00 that day: the iteration settles an hour early, at 23:00 the day before.
+  // The day then begins at the first instant that exists, 01:00 local.
+  if (wallAt(t) < wall) t += wall - wallAt(t);
   return new Date(t).toISOString();
 }
 

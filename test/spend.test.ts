@@ -6,7 +6,7 @@ import { loadConfig } from "../src/core/config.ts";
 import { openDb } from "../src/store/db.ts";
 import { eventSink } from "../src/store/events.ts";
 import { startRun } from "../src/store/runs.ts";
-import { allowSpend, backgroundPause, spendLimit, spentTodayAll } from "../src/models/spend.ts";
+import { allowSpend, backgroundPause, dayStart, spendLimit, spentTodayAll } from "../src/models/spend.ts";
 import type { Config } from "../src/core/config.ts";
 import { Catalog } from "../src/models/catalog.ts";
 
@@ -112,4 +112,16 @@ test("backgroundPause: false under the limit, true at it, one event a day; a fai
   db.close();
   expect(paused()).toBe(true);
   expect(logs.map((l) => l.code)).toEqual(["spend.check_failed"]);
+});
+
+test("dayStart: a zone whose DST jump skips midnight starts the day at 01:00 local, not 23:00 the day before", () => {
+  // These zones spring forward at 00:00, so local midnight does not exist that day:
+  // the day's first instant is 01:00 local. Returning an hour earlier would put the
+  // previous day's last hour into this day's spend window (and cut it from its own).
+  expect(dayStart("2026-09-06", "America/Santiago")).toBe("2026-09-06T04:00:00.000Z");
+  expect(dayStart("2026-03-08", "America/Havana")).toBe("2026-03-08T05:00:00.000Z");
+  expect(dayStart("2026-03-29", "Atlantic/Azores")).toBe("2026-03-29T01:00:00.000Z");
+  // Ordinary DST days (the jump is at 02:00) still start at local midnight.
+  expect(dayStart("2026-03-08", "America/New_York")).toBe("2026-03-08T05:00:00.000Z");
+  expect(dayStart("2026-11-01", "America/New_York")).toBe("2026-11-01T04:00:00.000Z");
 });
