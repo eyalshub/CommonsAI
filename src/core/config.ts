@@ -924,5 +924,9 @@ outbound:
   mask_secrets: true        # secrets (keys, tokens, passwords, private keys ...) leave as SECRET_<12 hex>, tool results included; the value is put back in the answer before the client gets it
   pii_detect: true          # count personal data (Israeli ID with a keyword, phone, email, card, IBAN) in new text; nothing is changed or stored, only kinds and counts
   pii_max_scan_chars: 100000  # a body with more new text than this is not scanned
+
+# Coding agents (deploy/agents/claude-code, contract C6): the Commons App sends coding tasks to an adapter on this machine.
+# agents:
+#   claude-code: { url: http://127.0.0.1:4020, token: $COMMONS_AGENT_TOKEN }   # 16+ characters; the same value the adapter reads
 `;
 }
