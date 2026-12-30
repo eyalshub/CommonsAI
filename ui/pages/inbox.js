@@ -20,16 +20,16 @@ async function verdict(id, label) {
   const flag = await post(path, body);
   if (label === "good_example") await post(`annotations/${encodeURIComponent(flag.id)}/resolve`, { status: "resolved" });
 }
-/** @param {string} id */
-const admit = (id) => {
-  const { path, body } = actionRequest("admit", id, {});
+/** @param {string} id @param {string} project empty unless the row needs one */
+const admit = (id, project) => {
+  const { path, body } = actionRequest("admit", id, { project });
   return post(path, body);
 };
 
 /**
  * One automatic save or refusal: what was stored, the person's own words behind it, where it came from, and the buttons.
  * @typedef {{ m: any, tz: string, reload: () => void }} ReviewProps
- * @extends {Component<ReviewProps, { busy: boolean, error: Error | null }>}
+ * @extends {Component<ReviewProps, { busy: boolean, error: Error | null, project: string }>}
  */
 export class ReviewItem extends Component {
   /** @param {ReviewProps} props */
@@ -37,7 +37,7 @@ export class ReviewItem extends Component {
     super(props);
     /** @type {ReviewProps} */
     this.props = props;
-    this.state = { busy: false, error: null };
+    this.state = { busy: false, error: null, project: "" };
   }
   /** @param {() => Promise<any>} work */
   async run(work) {
@@ -52,7 +52,7 @@ export class ReviewItem extends Component {
   }
   render() {
     const { m, tz } = this.props;
-    const { busy, error } = this.state;
+    const { busy, error, project } = this.state;
     const rejected = m.state === "rejected";
     const facts = [m.kind, projectText(m.project), rejected ? m.reject_reason : m.outcome, ...(m.judge ? [t("review.judge", { judge: m.judge })] : []), whenCell(m.at, tz).text];
     return html`<li class="review">
@@ -60,7 +60,9 @@ export class ReviewItem extends Component {
       ${m.quote ? html`<blockquote dir="auto">${m.quote}</blockquote>` : null}
       <p class="muted">${facts.join(" · ")}${m.source_conversation_id ? html` · <a href=${link("conversations", m.source_conversation_id)}>${t("col.conversation")}</a>` : null}</p>
       <div class="actions row">${rejected
-        ? html`<button type="button" disabled=${busy} onClick=${() => this.run(() => admit(m.id))}>${t("review.admit")}</button>`
+        ? html`${m.reject_reason === "needs_project"
+            ? html`<input list="known-projects" aria-label=${t("col.project")} placeholder=${t("col.project")} maxLength="200" value=${project} onInput=${(/** @type {any} */ e) => this.setState({ project: e.target.value })} />`
+            : null}<button type="button" disabled=${busy} onClick=${() => this.run(() => admit(m.id, project))}>${t("review.admit")}</button>`
         : VERDICTS.map(([label, key]) => html`<button type="button" disabled=${busy} aria-pressed=${String(m.label === label)} onClick=${() => this.run(() => verdict(m.id, label))}>${t(key)}</button>`)}</div>
       <${ErrorBox} error=${error} />
     </li>`;
@@ -79,6 +81,7 @@ export function reviewView(inbox, tz, reload) {
     ${items.length ? html`<ul class="reviews">${items.map((m) => html`<${ReviewItem} key=${m.id} m=${m} tz=${tz} reload=${reload} />`)}</ul>` : html`<p class="empty">${none}</p>`}
   </section>`;
   return [
+    html`<datalist id="known-projects">${(inbox.projects ?? []).map((/** @type {string} */ p) => html`<option value=${p} />`)}</datalist>`,
     list("saved", t("review.saved"), inbox.saved, t("review.savedScore", { ok, reviewed: ok + wrong, share: share(ok, ok + wrong) }), t("review.noSaved")),
     list("rejected", t("review.rejected"), inbox.rejected, t("review.rejectedScore", { admitted, total, share: share(admitted, total) }), t("review.noRejected")),
   ];

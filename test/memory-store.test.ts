@@ -2,7 +2,7 @@ import { expect, test } from "vitest";
 import { openDb } from "../src/store/db.ts";
 import { MemoryConflictError, MemoryStore, normalizeText, overlap, UNASSIGNED, wordSet, type MemoryInput } from "../src/memory/store.ts";
 import { redactSecrets } from "../src/safety/redact.ts";
-import { memoryProject } from "../src/memory/scope.ts";
+import { memoryProject, projectNameError } from "../src/memory/scope.ts";
 
 let clock = "2026-10-20T10:00:00.000Z";
 const fresh = () => new MemoryStore(openDb(":memory:"), (t) => redactSecrets(t), () => clock);
@@ -561,6 +561,18 @@ test("admit: a rejected row dated later waits as scheduled; the reason is cleare
   const row = store.reject({ kind: "fact", title: "Move", content: "Moves to Haifa", project: "p", valid_from: "2026-12-01", quote: "moving to Haifa" }, "too_vague");
   expect(store.admit(row.id, "dashboard")).toMatchObject({ state: "scheduled", reject_reason: null, quote: "moving to Haifa" });
   expect(() => store.admit(row.id)).toThrow(/is scheduled, not rejected/);
+});
+
+test("admit: a needs_project row goes into the given project and throws without one", () => {
+  const store = fresh();
+  const row = store.reject(fact("word lists", null), "needs_project");
+  expect(() => store.admit(row.id, "dashboard")).toThrow(/needs a project/);
+  expect(store.admit(row.id, "dashboard", "WordJam")).toMatchObject({ state: "active", project: "WordJam", reject_reason: null });
+});
+
+test("projectNameError: blank, space:, a profile default and _unassigned are refused", () => {
+  for (const bad of ["", "  ", "space:x", "personal", UNASSIGNED]) expect(projectNameError(bad, ["personal"])).toEqual(expect.any(String));
+  expect(projectNameError("WordJam", ["personal"])).toBeNull();
 });
 
 test("reject keeps needs_project", () => {

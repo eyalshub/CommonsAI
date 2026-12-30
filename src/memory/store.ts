@@ -213,11 +213,13 @@ export class MemoryStore {
     }));
   }
 
-  /** The user takes back a refusal (Stage 2 §11): the row is a memory from now on, with no judge; one dated later waits as scheduled. It has no vector until the next maintenance pass. */
-  admit(id: string, source?: AuditSource): MemoryRow {
+  /** The user takes back a refusal (Stage 2 §11): the row is a memory from now on, with no judge; one dated later waits as scheduled. It has no vector until the next maintenance pass. A `needs_project` row goes into `project`; any other keeps its own. */
+  admit(id: string, source?: AuditSource, project?: string): MemoryRow {
     return this.as(source, () => this.tx(() => {
       const row = this.must(id, "rejected");
-      return this.setValues(id, { state: row.valid_from > this.today() ? "scheduled" : "active", reject_reason: null }, this.now(), "admitted_by_user", row.reject_reason);
+      const needs = row.reject_reason === "needs_project";
+      if (needs && !project) throw new Error(`memory ${id} needs a project`);
+      return this.setValues(id, { ...(needs ? { project: project! } : {}), state: row.valid_from > this.today() ? "scheduled" : "active", reject_reason: null }, this.now(), "admitted_by_user", row.reject_reason);
     }));
   }
 

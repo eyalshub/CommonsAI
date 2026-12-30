@@ -355,6 +355,8 @@ export function inbox(db: DatabaseSync, now = new Date()) {
     parked: db.prepare("select id, project, last_failure, reflected_through, last_at from conversations where last_failure = 'save' order by last_at desc").all(),
     ...memoryReview(db, now),
     baseline_sample: baselineSample(db, now),
+    // the names the Inbox offers when it admits a needs_project row
+    projects: db.prepare("select distinct project from memories where project is not null and project != ? and project not like 'space:%' order by project").all(UNASSIGNED).map((r) => r.project as string),
   };
 }
 

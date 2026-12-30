@@ -8,6 +8,7 @@ import { CompareError, runCompare } from "../measure/compare.ts";
 import { defaultConfigText, SETUP_KEYS, setupNeeded, writeEnvKey } from "../core/config.ts";
 import { COMPARE_LABELS, dryRun, recordVerdict, requestOf, runEval, type EvalDeps } from "../measure/eval.ts";
 import { correctMemory, saveMemory, writeDecision, type SaveDeps } from "../memory/save.ts";
+import { profileDefaults, projectNameError } from "../memory/scope.ts";
 import { MEMORY_KINDS, MemoryConflictError, UNASSIGNED, type MemoryRow } from "../memory/store.ts";
 import { maintain, reflectNow } from "../memory/worker.ts";
 import { ChatStore } from "../app/chats.ts";
@@ -362,7 +363,15 @@ export function writeRoutes(deps: DashboardDeps): Route[] {
         if (!deps.memory.get(memoryId!)) throw new Error(`memory ${memoryId} not found`);
         return { deleted: deps.memory.remove(memoryId!, "dashboard", "dashboard") };
       })),
-    post("/memories/:id/admit", ({ id: memoryId }) => refused(() => memoryOut(deps.memory.admit(memoryId!, "dashboard")))),
+    post("/memories/:id/admit", ({ id: memoryId }, __, body) => {
+      const { project } = parse(z.object({ project: z.string().trim().max(200).optional() }), body);
+      // only a needs_project row takes the name; any other keeps its own project
+      if (deps.memory.get(memoryId!)?.reject_reason === "needs_project") {
+        const why = project === undefined ? "admitting this memory needs a project" : projectNameError(project, profileDefaults(config));
+        if (why) throw new ApiError(400, `project: ${why}`);
+      }
+      return refused(() => memoryOut(deps.memory.admit(memoryId!, "dashboard", project)));
+    }),
     // as the CLI dispatches: a row still here is a superseded value to swap back; a missing one is a delete to undo
     post("/memories/:id/restore", ({ id: memoryId }) =>
       refused(() => (deps.memory.get(memoryId!) ? { restored: memoryOut(deps.memory.restore(memoryId!, "dashboard")) } : { undeleted: deps.memory.undelete(memoryId!, "dashboard").map(memoryOut) }))),

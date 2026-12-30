@@ -698,6 +698,20 @@ test("POST /spaces/builder provisions space-architect once, keeps an existing on
   expect(readFileSync(join(c.config.data_dir, "spaces", "space-architect", "space.yaml"), "utf8")).toBe("id: [");
 });
 
+test("admit of a needs_project row takes a project: 400 without one or with a reserved name (Review Focus 3)", async () => {
+  const c = await start();
+  c.config.clients.app = { ...c.config.clients.app, project: "personal" } as (typeof c.config.clients)[string];
+  const id = c.memories.reject({ kind: "fact", title: "Lists", content: "Word lists live in data/", project: null }, "needs_project", "reflection").id;
+  for (const [body, why] of [[{}, /needs a project/], [{ project: "  " }, /empty/], [{ project: "space:x" }, /space/], [{ project: "personal" }, /profile default/]] as const) {
+    const r = await c.post(`/memories/${id}/admit`, body);
+    expect(r.status).toBe(400);
+    expect(JSON.stringify(r.body)).toMatch(why);
+  }
+  expect((await c.get("/inbox")).body.projects).toEqual([]);
+  expect(await c.post(`/memories/${id}/admit`, { project: "WordJam" })).toMatchObject({ status: 200, body: { id, state: "active", project: "WordJam" } });
+  expect((await c.get("/inbox")).body.projects).toEqual(["WordJam"]);
+});
+
 test("Inbox review: 7 days of saves and refusals with quote, reason and decision; labels and admits are counted; admit makes a rejected row active and 409s on any other", async () => {
   const c = await start();
   const decide = (memoryId: string, outcome: string, at: string, source = "reflection", judge = "distinct") =>

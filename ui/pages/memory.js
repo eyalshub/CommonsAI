@@ -224,7 +224,7 @@ export function actionRequest(action, id, input, kind = "memory") {
     case "undelete": // the server dispatches as the CLI does: a row still here is restored, a missing one undeleted
       return { path: `${at}/restore`, body: {} };
     case "admit":
-      return { path: `${at}/admit`, body: {} };
+      return { path: `${at}/admit`, body: given({ project: input.project }) };
     case "flag":
       return { path: "annotations", body: given({ target_kind: kind, target_id: id, label: input.label, ref_id: input.ref_id, note: input.note }) };
     case "run":
@@ -362,7 +362,8 @@ export class Act extends Dialog {
   /** An action that needs no input goes straight to its confirmation. */
   formless() {
     const { action, id } = this.props;
-    return ["delete", "restore", "undelete", "admit", "benchmark_remove"].includes(action) || ((action === "run" || action === "eval") && id !== null);
+    if (action === "admit") return this.props.memory?.reject_reason !== "needs_project";
+    return ["delete", "restore", "undelete", "benchmark_remove"].includes(action) || ((action === "run" || action === "eval") && id !== null);
   }
 
   /** The confirmation for this input, with the estimate when the action may spend. @param {Record<string, any>} input */
@@ -374,6 +375,7 @@ export class Act extends Dialog {
   fields() {
     const { action, memory, project, id, kind = "memory", defaults = {} } = this.props;
     const d = (/** @type {string} */ k) => defaults[k] ?? "";
+    if (action === "admit") return field("project", "Project", { required: true, maxLength: 200 });
     if (action === "run") return field("conversation_id", "Conversation", { required: true, value: d("conversation_id"), size: 30 });
     if (action === "dry_run")
       return html`${id === null ? field("conversation_id", "Conversation", { required: true, value: d("conversation_id"), size: 30 }) : null}
