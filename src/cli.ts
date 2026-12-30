@@ -361,7 +361,7 @@ function ownCalls(config: Config, store: RecordStore, sink: EventSink, conversat
 function workerDeps(config: Config, records: RecordStore, sink: EventSink, runId: string, purposePrefix?: string): WorkerDeps {
   const { db } = records;
   const log = lineLog(sink);
-  const store = new MemoryStore(db, (t) => records.mask(t), undefined, today(config));
+  const store = new MemoryStore(db, (t) => records.mask(t), undefined, today(config), (id) => spaceMemoryUser(spacesRoot(config), id)); // serve's spaceAccess: an `off` space's judge sees no user row
   const onDecision = (d: DecisionRecord) => writeDecision(db, runId, d);
   const save = (conversationId: string, reflectionRunId?: string, direct = false) => {
     const { embedOf, judge } = ownCalls(config, records, sink, conversationId, reflectionRunId, purposePrefix, direct);

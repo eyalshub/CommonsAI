@@ -105,3 +105,22 @@ test("a \"remember that\" said inside a project saves at the user level", async 
   await directOnce(s.deps);
   expect(s.store.list({}).map(({ content, project }) => ({ content, project }))).toEqual([{ content: "I like short answers", project: null }]);
 });
+
+test("in a real project a preference goes to the user level and any other kind stays in the project; a profile default is no project", async () => {
+  const s = setup([{ text: "remember that this repo deploys with rsync", project: "WordJam" }, { text: "remember that my plan is ready", project: "personal" }], () => ({ label: "distinct", kind: "fact" }));
+  (s.deps.reflect as { profileDefaults?: string[] }).profileDefaults = ["personal"];
+  await directOnce(s.deps);
+  expect(s.store.list({}).map(({ content, project }) => ({ content, project })).sort((a, b) => a.content.localeCompare(b.content))).toEqual([
+    { content: "my plan is ready", project: null },
+    { content: "this repo deploys with rsync", project: "WordJam" },
+  ]);
+});
+
+test("in a space whose memory.user is off, a user-level row is not seen: the same words are saved in the space", async () => {
+  const s = setup([{ text: "remember that I like short answers", project: "space:s" }]);
+  const store = new MemoryStore(s.db, (t) => t, () => NOW, undefined, () => "off");
+  store.insert({ kind: "preference", title: "I like short answers", content: "I like short answers", project: null }, null);
+  s.deps.direct = () => ({ store, ...s.deps.save });
+  await directOnce(s.deps);
+  expect(store.list({}).map(({ project }) => project).sort()).toEqual([null, "space:s"]);
+});

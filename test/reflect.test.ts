@@ -952,3 +952,15 @@ test("recorded_by: the agent profile of the conversation's first request; a chat
     expect(new MemoryStore(s.db, (t) => t).list({}).map((m) => m.recorded_by), String(profile)).toEqual([want, want]);
   }
 });
+
+test("in a project, a user item the judge refuses needs_project is saved in the conversation's project, not the Inbox", async () => {
+  const r = reflector(twoTurns(), [reply([{ ...m3[0]!, level: "user" }])]);
+  const base = r.deps.saveDeps;
+  r.deps.saveDeps = (id, run) => ({ ...base(id, run), source: "reflection", judge: async () => ({ label: "reject", reason: "needs_project" }) });
+  expect(await r.run()).toMatchObject({ saved: 1, rejected: 0 });
+  expect(r.memStore.list({}).map(({ project, state }) => ({ project, state }))).toEqual([{ project: "shop", state: "active" }]);
+});
+
+test("an unknown level reads as here, not as an invalid item; only user is the user level", () => {
+  expect(parseReflection(reply([{ ...m3[0]!, level: "global" }]), 5)).toMatchObject({ ok: true, invalid: 0, memories: [{ title: "Package manager", level: "here" }] });
+});

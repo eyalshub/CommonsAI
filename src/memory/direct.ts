@@ -1,6 +1,6 @@
 import { recordedByOf } from "./reflect.ts";
 import { saveMemory, type SaveDeps } from "./save.ts";
-import { isSpaceProject } from "./store.ts";
+import { memoryProject } from "./scope.ts";
 import { COMMONS_CONVERSATION } from "../models/llm.ts";
 import type { WorkerDeps } from "./worker.ts";
 
@@ -54,7 +54,7 @@ export async function directOnce(deps: WorkerDeps): Promise<number> {
     try {
       const save: SaveDeps = { ...deps.direct(t.conversation_id), source: "direct" };
       await saveMemory(save, {
-        kind: "fact", title: content.slice(0, TITLE_MAX), content, project: isSpaceProject(t.project) ? t.project : null, quote: text.slice(0, QUOTE_MAX),
+        kind: "fact", title: content.slice(0, TITLE_MAX), content, project: memoryProject(t.project, deps.reflect.profileDefaults ?? []), quote: text.slice(0, QUOTE_MAX),
         source_conversation_id: t.conversation_id, idempotency_key: `direct:${t.id}`,
       });
       saved++;

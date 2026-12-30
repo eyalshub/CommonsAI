@@ -119,7 +119,7 @@ const Item = z.object({
   about: z.enum(["user", "other_person", "world", "task"]),
   quote: z.string().min(1).max(300), // kept as written: the quote check (admit.ts) normalizes, parsing does not touch the user's words
   once: z.boolean().default(false),
-  level: z.enum(["user", "here"]).default("here"), // a reply without it must never leak to the user level
+  level: z.enum(["user", "here"]).catch("here"), // a reply without it, or with any other word, must never leak to the user level
   title: oneLine.pipe(z.string().min(1).max(200)),
   content: oneLine.pipe(z.string().min(1).max(1000)),
   valid_from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine(realDate).nullish(),
@@ -348,7 +348,7 @@ export async function reflectConversation(deps: ReflectDeps, conversationId: str
       if (m.valid_from) input.valid_from = m.valid_from;
       try {
         const refused = admission(m, chunk.userText, deps.mask) ?? ("refuse" in target ? target.refuse : null);
-        const d = refused ? await rejectMemory(saveDeps, input, refused) : await saveMemory(saveDeps, input);
+        const d = refused ? await rejectMemory(saveDeps, input, refused) : await saveMemory(input.project === null && project !== null ? { ...saveDeps, projectHere: project } : saveDeps, input);
         if (d.outcome === "unchanged") run.unchanged++;
         else if (d.outcome === "rejected") run.rejected++;
         else run.saved++;
