@@ -8,7 +8,7 @@ import type { Config } from "../src/core/config.ts";
 
 // --- a mock adapter: scripted per test -------------------------------------
 type Ev = { seq: number; type: string; [k: string]: unknown };
-let script: { status?: number; body?: unknown; events: Ev[]; open: string[] } = { events: [], open: [] };
+let script: { status?: number; body?: unknown; events: Ev[]; open: string[]; gone?: string[] } = { events: [], open: [] };
 const calls: { method: string; url: string; body: unknown }[] = [];
 const adapter: Server = createServer((req, res) => {
   let raw = "";
@@ -18,6 +18,7 @@ const adapter: Server = createServer((req, res) => {
     const url = new URL(req.url!, "http://x");
     if (req.method === "POST" && url.pathname === "/runs") return void res.writeHead(script.status ?? 201, { "content-type": "application/json" }).end(JSON.stringify(script.body ?? { run_id: "x", branch: "agent/claude-code/c" }));
     if (url.pathname.endsWith("/events")) {
+      if (script.gone?.some((id) => url.pathname === `/runs/${id}/events`)) return void res.writeHead(404).end("{}");
       const from = Number(url.searchParams.get("from"));
       res.writeHead(200, { "content-type": "text/event-stream" });
       for (const e of script.events.filter((e) => e.seq >= from)) res.write(`event: agent\ndata: ${JSON.stringify(e)}\n\n`);
@@ -112,7 +113,7 @@ test("reattach: stored 1–3, the adapter has 1–5: 4 and 5 are stored once; a 
   runs.begin({ id: "ar_gone", chatId: "chat-0001", agent: "claude-code", project: "commons", model: "sonnet" });
   const five = [...RUN.slice(0, 3), { seq: 4, type: "step", text: "more" }, { seq: 5, type: "done", outcome: "success", summary: "ok" }];
   for (const e of five.slice(0, 3)) runs.event("ar_live", e);
-  script = { events: five, open: ["ar_live"] };
+  script = { events: five, open: ["ar_live"], gone: ["ar_gone"] };
   await reattach(d);
   await new Promise((ok) => setTimeout(ok, 200));
   const seqs = (d.db.prepare("select seq from agent_events where run_id = 'ar_live' order by seq").all() as { seq: number }[]).map((r) => r.seq);
@@ -166,4 +167,33 @@ test("agent_approve: a run that ends while the question is open is denied", asyn
   run.end();
   const r = (await pending).body as { result: { content: { text: string }[] } };
   expect(JSON.parse(r.result.content[0]!.text)).toMatchObject({ behavior: "deny" });
+});
+
+test("review #5: a run that finished while serve was down is followed to its end, not closed as lost", async () => {
+  const d = deps();
+  d.db.prepare("insert into chats(id, conversation_id, title, created_at, updated_at) values ('chat-0001', 'cv', null, 'n', 'n')").run();
+  new AgentRunStore(d.db, (t) => t).begin({ id: "ar_fin", chatId: "chat-0001", agent: "claude-code", project: "commons", model: "sonnet" });
+  script = { events: RUN, open: [] }; // the adapter no longer lists it as open, but still has its events
+  await reattach(d);
+  await new Promise((ok) => setTimeout(ok, 200));
+  expect(d.db.prepare("select status, files_changed from agent_runs where id = 'ar_fin'").get()).toEqual({ status: "done", files_changed: 1 });
+});
+
+test("review #7: a second approval in the same chat waits for the first instead of being denied", async () => {
+  const run = registerRun("tok-q-0001", "ar_q", "chat-0004");
+  const frames: { ask_id: string }[] = [];
+  run.frame = (_, data) => frames.push(data as { ask_id: string });
+  try {
+    const call = (n: number) => agentMcp("Bearer tok-q-0001", rpc("tools/call", { name: "agent_approve", arguments: { tool_name: "Bash", input: { n } } }, n));
+    const first = call(1);
+    const second = call(2);
+    await new Promise((ok) => setTimeout(ok, 20));
+    expect(frames).toHaveLength(1);
+    asks.answer("chat-0004", frames[0]!.ask_id, "allow");
+    await new Promise((ok) => setTimeout(ok, 20));
+    expect(frames).toHaveLength(2);
+    asks.answer("chat-0004", frames[1]!.ask_id, "allow");
+    const texts = await Promise.all([first, second].map(async (p) => JSON.parse(((await p).body as { result: { content: { text: string }[] } }).result.content[0]!.text)));
+    expect(texts.map((t) => t.behavior)).toEqual(["allow", "allow"]);
+  } finally { run.end(); }
 });

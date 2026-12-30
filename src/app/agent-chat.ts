@@ -33,6 +33,8 @@ export function registerRun(token: string, runId: string, chatId: string): LiveR
   return run;
 }
 
+const queue = new Map<string, Promise<void>>(); // the chat's approval questions, in order
+
 const APPROVE_TOOL = {
   name: "agent_approve",
   description: "Asks the user in the Commons App whether the coding agent may run this tool call. Answers in Claude Code's permission-prompt shape.",
@@ -60,6 +62,11 @@ export async function agentMcp(authorization: string | undefined, msg: unknown):
       if (params.name !== "agent_approve" || typeof args.tool_name !== "string") return ok({ content: [{ type: "text", text: "unknown tool or arguments" }], isError: true });
       const input = args.input && typeof args.input === "object" ? args.input : {};
       let decision: { behavior: "allow"; updatedInput: unknown } | { behavior: "deny"; message: string };
+      const before = queue.get(run.chatId) ?? Promise.resolve();
+      let release = () => {};
+      const mine = new Promise<void>((ok) => (release = ok));
+      queue.set(run.chatId, before.then(() => mine));
+      await before; // one question at a time per chat: a parallel tool call waits its turn
       try {
         const { id, answer } = asks.open(run.chatId, `${args.tool_name}: ${JSON.stringify(input)}`, ["allow", "deny"], run.ended, ASK_TIMEOUT_MS);
         run.frame("commons.agent.ask", { ask_id: id, tool: args.tool_name, input });
@@ -67,6 +74,8 @@ export async function agentMcp(authorization: string | undefined, msg: unknown):
         decision = text === "allow" ? { behavior: "allow", updatedInput: input } : { behavior: "deny", message: "The user denied this in the Commons App." };
       } catch (e) {
         decision = { behavior: "deny", message: `Not approved: ${(e as Error).message}.` };
+      } finally {
+        release();
       }
       return ok({ content: [{ type: "text", text: JSON.stringify(decision) }] });
     }
@@ -167,22 +176,13 @@ export async function agentStop(deps: AgentDeps, chatId: string): Promise<{ stop
   return (await r.json()) as { stopped: boolean };
 }
 
-/** After a serve start: follow each run still open in the database; one the adapter no longer has is closed as `lost`. */
+/** After a serve start: follow each run still open in the database from its last stored seq; the adapter's 404 (it no longer has the run) closes it as `lost`. */
 export async function reattach(deps: AgentDeps): Promise<void> {
-  const runs = new AgentRunStore(deps.db, deps.mask);
   const rows = deps.db.prepare("select id, chat_id, agent from agent_runs where status = 'running'").all() as { id: string; chat_id: string; agent: string }[];
-  const tails: Promise<void>[] = [];
-  for (const row of rows) {
-    let open: string[] = [];
-    try {
-      const { base, headers } = adapterOf(deps.config, row.agent);
-      const r = await (deps.fetch ?? fetch)(`${base}/runs?open=1`, { headers });
-      open = ((await r.json()) as { runs: { run_id: string }[] }).runs.map((x) => x.run_id);
-    } catch { /* an unreachable adapter has lost its runs */ }
+  const tails = rows.map((row) => {
     const parent = (deps.db.prepare("select id from chat_messages where chat_id = ? and role = 'user' order by created_at desc limit 1").get(row.chat_id) as { id: string } | undefined)?.id ?? null;
-    if (open.includes(row.id)) tails.push(follow(deps, row.agent, row.id, row.chat_id, parent, () => {}));
-    else runs.finish(row.id, { seq: 0, type: "done", outcome: "lost", summary: "the adapter no longer has this run" });
-  }
+    return follow(deps, row.agent, row.id, row.chat_id, parent, () => {});
+  });
   void Promise.allSettled(tails);
 }
 
