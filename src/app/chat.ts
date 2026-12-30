@@ -210,6 +210,11 @@ export async function chatRoute(deps: DashboardDeps, req: IncomingMessage, res: 
   // like the space, a chat's project is fixed when it starts: a later turn moving it would re-file the turns not yet reflected
   const storedProject = chats.projectOf(b.chat_id);
   if (storedProject !== undefined && b.project !== undefined && b.project !== storedProject) throw new ApiError(400, "project: a chat's project is fixed");
+  // no chat row yet, but its conversation may be recorded already (a first turn that failed before the row): that project is fixed the same way
+  if (storedProject === undefined && b.project !== undefined) {
+    const conv = deps.db.prepare("select project from conversations where id = ?").get(conversationIdOf(b.chat_id)) as { project: string | null } | undefined;
+    if (conv && conv.project !== (b.project ?? appProfile(deps.config).profile.project)) throw new ApiError(400, "project: a chat's project is fixed");
+  }
   const nameError = typeof b.project === "string" ? projectNameError(b.project, profileDefaults(deps.config)) : null;
   if (nameError !== null) throw new ApiError(400, `project: ${nameError}`);
   let space: Extract<Space, { def: SpaceDef }> | null = null;

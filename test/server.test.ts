@@ -2304,6 +2304,18 @@ test("project chat: the first turn's project is the conversation's and is fixed;
   }
   expect(c.mock.calls.length).toBe(calls);
 });
+test("project chat: with no chat row yet, a conversation already recorded under the chat's id keeps its project; another one → 400 before any call", async () => {
+  const chat = await startApp({ web: {}, clients: { openwebui: CHAT_CLIENTS.openwebui! } });
+  const at = new Date().toISOString();
+  c.db.prepare("insert into conversations(id, conversation_key, client, project, first_at, last_at) values (?, 'k', 'app', 'WordJam', ?, ?)").run(conversationIdOf("tab_orphan12"), at, at);
+  const calls = c.mock.calls.length;
+  for (const project of ["Other", null]) {
+    const res = await chat({ ...APP_BODY, chat_id: "tab_orphan12", project });
+    expect(res.status).toBe(400);
+    expect(await res.text()).toContain("project: a chat's project is fixed");
+  }
+  expect(c.mock.calls.length).toBe(calls);
+});
 const upstreamSystemAt = (i: number) => (JSON.parse(String(c.mock.calls[i]!.raw)) as Obj).messages[0].content as string;
 
 test("space chat: a requested tool must be granted and still requested; broken 409, unknown 404; nothing paid before", async () => {
