@@ -367,7 +367,7 @@ test("the Memory page's actions, sent as the page builds them (actionRequest), l
     expect(r.status, `${action}: ${JSON.stringify(r.body)}`).toBe(200);
     return r.body;
   };
-  const id = (await send("add", null, { kind: "fact", title: "Editor", content: "uses vim", project: "personal", valid_from: "" })).memoryId as string;
+  const id = (await send("add", null, { kind: "fact", title: "Editor", content: "uses vim", project: "WordJam", valid_from: "" })).memoryId as string;
   const old = (await send("correct", id, { content: "uses helix", title: "", valid_from: "" })).superseded.id as string;
   await send("restore", old, {});
   await send("move", id, { global: true }); // D3: promote a chat memory to global
@@ -380,7 +380,7 @@ test("the Memory page's actions, sent as the page builds them (actionRequest), l
   const db = openDb(":memory:");
   const store = new MemoryStore(db, (t) => t);
   const deps = (source: "cli" | "correction") => ({ store, embedOf: null, judge: async () => null, today: () => TODAY, log: () => {}, source, onDecision: (x: any) => writeDecision(db, "run_cli", x) });
-  const d = await saveMemory(deps("cli"), { kind: "fact", title: "Editor", content: "uses vim", project: "personal" });
+  const d = await saveMemory(deps("cli"), { kind: "fact", title: "Editor", content: "uses vim", project: "WordJam" });
   const out = await correctMemory(deps("correction"), d.memoryId, { content: "uses helix" });
   store.restore((out as { superseded: { id: string } }).superseded.id, "cli");
   store.move(d.memoryId, null, "cli");
@@ -696,6 +696,24 @@ test("POST /spaces/builder provisions space-architect once, keeps an existing on
   writeFileSync(join(c.config.data_dir, "spaces", "space-architect", "space.yaml"), "id: [");
   expect((await c.post("/spaces/builder", {})).status).toBe(409);
   expect(readFileSync(join(c.config.data_dir, "spaces", "space-architect", "space.yaml"), "utf8")).toBe("id: [");
+});
+
+test("admit of a rejected row under a profile default takes a project or null (the user level); add and move refuse a reserved name", async () => {
+  const c = await start();
+  const reject = (title: string) => c.memories.reject({ kind: "fact", title, content: `${title} row`, project: "personal" }, "world_fact", "reflection").id;
+  const [a, b] = [reject("One"), reject("Two")];
+  for (const [body, why] of [[{}, /profile default: name a project, or null/], [{ project: "personal" }, /profile default/], [{ project: "space:x" }, /space/]] as const) {
+    const r = await c.post(`/memories/${a}/admit`, body);
+    expect(r.status).toBe(400);
+    expect(JSON.stringify(r.body)).toMatch(why);
+  }
+  expect(await c.post(`/memories/${a}/admit`, { project: "WordJam" })).toMatchObject({ status: 200, body: { id: a, state: "active", project: "WordJam" } });
+  expect(await c.post(`/memories/${b}/admit`, { project: null })).toMatchObject({ status: 200, body: { id: b, state: "active", project: null } });
+  for (const name of ["personal", "space:x", "_unassigned"]) {
+    expect((await c.post("/memories", { kind: "fact", title: "t", content: "c", project: name })).status).toBe(400);
+    expect((await c.post(`/memories/${a}/move`, { project: name })).status).toBe(400);
+  }
+  expect((await c.post(`/memories/${a}/move`, { global: true })).status).toBe(200);
 });
 
 test("admit of a needs_project row takes a project: 400 without one or with a reserved name (Review Focus 3)", async () => {

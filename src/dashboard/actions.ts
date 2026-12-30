@@ -9,7 +9,7 @@ import { defaultConfigText, SETUP_KEYS, setupNeeded, writeEnvKey } from "../core
 import { COMPARE_LABELS, dryRun, recordVerdict, requestOf, runEval, type EvalDeps } from "../measure/eval.ts";
 import { correctMemory, saveMemory, writeDecision, type SaveDeps } from "../memory/save.ts";
 import { profileDefaults, projectNameError } from "../memory/scope.ts";
-import { MEMORY_KINDS, MemoryConflictError, UNASSIGNED, type MemoryRow } from "../memory/store.ts";
+import { MEMORY_KINDS, MemoryConflictError, type MemoryRow } from "../memory/store.ts";
 import { maintain, reflectNow } from "../memory/worker.ts";
 import { ChatStore } from "../app/chats.ts";
 import { asks } from "../app/ask.ts";
@@ -175,7 +175,8 @@ export function writeRoutes(deps: DashboardDeps): Route[] {
   const estimate = {
     add: (body: unknown) => {
       const p = parse(z.intersection(z.object({ kind: z.enum(MEMORY_KINDS), title: z.string().min(1).max(200), content: z.string().min(1).max(1000), valid_from: date.optional() }), target), body);
-      if (p.project === UNASSIGNED) throw new ApiError(400, `project: ${UNASSIGNED} is reserved for memories with no project yet`);
+      const why = p.project === undefined ? null : projectNameError(p.project, profileDefaults(config));
+      if (why) throw new ApiError(400, `project: ${why}`);
       return { p, parts: [...judgePart(1), ...embedPart(p.title.length + p.content.length)] };
     },
     correct: (body: unknown) => {
@@ -273,7 +274,8 @@ export function writeRoutes(deps: DashboardDeps): Route[] {
     }),
     post("/memories/:id/move", ({ id: memoryId }, __, body) => {
       const p = parse(target, body);
-      if (p.project === UNASSIGNED) throw new ApiError(400, `project: ${UNASSIGNED} is reserved for memories with no project yet`);
+      const why = p.project === undefined ? null : projectNameError(p.project, profileDefaults(config));
+      if (why) throw new ApiError(400, `project: ${why}`);
       return refused(() => memoryOut(deps.memory.move(memoryId!, p.project ?? null, "dashboard")));
     }),
     // Commons App Stage 2 (G3): a deleted chat is soft-deleted and can be neither renamed nor deleted again
@@ -364,13 +366,23 @@ export function writeRoutes(deps: DashboardDeps): Route[] {
         return { deleted: deps.memory.remove(memoryId!, "dashboard", "dashboard") };
       })),
     post("/memories/:id/admit", ({ id: memoryId }, __, body) => {
-      const { project } = parse(z.object({ project: z.string().trim().max(200).optional() }), body);
-      // only a needs_project row takes the name; any other keeps its own project
-      if (deps.memory.get(memoryId!)?.reject_reason === "needs_project") {
-        const why = project === undefined ? "admitting this memory needs a project" : projectNameError(project, profileDefaults(config));
+      const { project } = parse(z.object({ project: z.string().trim().max(200).nullable().optional() }), body);
+      const row = deps.memory.get(memoryId!);
+      const defaults = profileDefaults(config);
+      const needs = row?.reject_reason === "needs_project";
+      // a rejected row still under a profile default would come back stranded there: it takes a project, or null for the user level
+      const stranded = row?.state === "rejected" && !needs && row.project !== null && defaults.includes(row.project);
+      // any other row keeps its own project
+      if (needs || stranded) {
+        const why = project === undefined || (project === null && needs)
+          ? (needs ? "admitting this memory needs a project" : `${row!.project} is a profile default: name a project, or null for the user level`)
+          : project === null ? null : projectNameError(project, defaults);
         if (why) throw new ApiError(400, `project: ${why}`);
       }
-      return refused(() => memoryOut(deps.memory.admit(memoryId!, "dashboard", project)));
+      return refused(() => memoryOut(deps.memory.tx(() => {
+        const admitted = deps.memory.admit(memoryId!, "dashboard", needs ? project! : undefined);
+        return stranded ? deps.memory.move(admitted.id, project!, "dashboard") : admitted;
+      })));
     }),
     // as the CLI dispatches: a row still here is a superseded value to swap back; a missing one is a delete to undo
     post("/memories/:id/restore", ({ id: memoryId }) =>

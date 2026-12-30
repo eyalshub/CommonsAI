@@ -30,9 +30,9 @@ import { askReflection, type ReflectionRun } from "./memory/reflect.ts";
 import { makeJudge, saveMemory, writeDecision, type DecisionRecord, type Judge } from "./memory/save.ts";
 import { searchMemories } from "./memory/search.ts";
 import { applyReadmit, readmit, type Readmitted } from "./memory/readmit.ts";
-import { applyRescope, isUserWord, makeRescoper, rescope, type Rescoped } from "./memory/rescope.ts";
-import { profileDefaults } from "./memory/scope.ts";
-import { MEMORY_KINDS, MEMORY_STATES, type MemoryKind, type MemoryRow, type MemoryState, MemoryStore, UNASSIGNED } from "./memory/store.ts";
+import { applyRescope, isUserWord, makeRescoper, movable, rescope, type Rescoped } from "./memory/rescope.ts";
+import { profileDefaults, projectNameError } from "./memory/scope.ts";
+import { MEMORY_KINDS, MEMORY_STATES, type MemoryKind, type MemoryRow, type MemoryState, MemoryStore } from "./memory/store.ts";
 import { maintain, reflectNow, reflectQuiet, startWorker, type WorkerDeps } from "./memory/worker.ts";
 import { outboundOf, ownSecrets } from "./gateway/profiles.ts";
 import { RecordStore, type TypedError } from "./store/record.ts";
@@ -334,9 +334,10 @@ const STATES: readonly string[] = MEMORY_STATES;
 const line = (r: MemoryRow) => `${r.id}  ${r.state}  ${r.kind}  ${r.project ?? "global"}  ${r.valid_from}  ${r.title}: ${r.content.length > 80 ? `${r.content.slice(0, 80)}…` : r.content}`;
 
 /** --project P or --global, exactly one; usage otherwise. */
-function target(): string | null {
+function target(config: Config): string | null {
   if (!!flags.project === flags.global) return fail(USAGE, 2);
-  if (flags.project === UNASSIGNED) return fail(`--project: ${UNASSIGNED} is reserved for memories with no project yet`);
+  const why = flags.project === undefined ? null : projectNameError(flags.project, profileDefaults(config));
+  if (why) return fail(`--project: ${why}`);
   return flags.project ?? null;
 }
 
@@ -479,7 +480,7 @@ async function memory(): Promise<void> {
       case "search":
         return print(await searchMemories(store, ownCalls(config, records, sink).embedOf, { query: id!, project: flags.project ?? null }));
       case "add": {
-        const project = target();
+        const project = target(config);
         const { kind, title, content, from } = flags;
         if (!kind || !title || !content) return fail(USAGE, 2);
         if (!KINDS.includes(kind)) return fail(`--kind: ${kind} is not one of ${KINDS.join(", ")}`);
@@ -513,7 +514,7 @@ async function memory(): Promise<void> {
           if (words.length) console.log(`for the user level write JSON null in "to", without quotes, not a word: ${words.map((r) => `${r.id} (${JSON.stringify(r.to)})`).join(" ")}`);
           return console.log(`moved ${moved.length}, skipped ${skipped.length}${skipped.length ? ` (changed since, unreviewed or not a project name: ${skipped.join(" ")})` : ""}`);
         }
-        const old = store.list({ state: "active" }).filter((r) => r.project !== null && defaults.includes(r.project)).length;
+        const old = store.list({}).filter((r) => movable(r) && r.project !== null && defaults.includes(r.project)).length;
         console.log(`rescope: ${old} memories under a profile default, one ${config.memory.judge_model} call each`);
         if (!flags.yes) return console.log("nothing was sent; add --yes to spend");
         const list = await rescope(store, ownCalls(config, records, sink).rescoper, defaults);
@@ -530,7 +531,7 @@ async function memory(): Promise<void> {
         if (store.get(id!)) return console.log(`restored ${store.restore(id!, "cli").id}`);
         return console.log(`undeleted ${store.undelete(id!, "cli").map((r) => r.id).join(" ")}`);
       case "move":
-        return console.log(line(store.move(id!, target(), "cli")));
+        return console.log(line(store.move(id!, target(config), "cli")));
     }
   } catch (e) {
     fail((e as Error).message); // a store refusal: not found, wrong state

@@ -358,6 +358,11 @@ test("cli: memory move refuses a superseded row and _unassigned; add refuses _un
     expect(r.status).toBe(1);
     expect(r.stderr).toMatch(/--project: _unassigned is reserved/);
   }
+  for (const [name, why] of [["personal", /profile default/], ["space:x", /belongs to a space/]] as const)
+    for (const r of [run(dir, "memory", "move", id, "--project", name), add(dir, "--title", "x", "--content", "y", "--project", name)]) {
+      expect(r.status).toBe(1);
+      expect(r.stderr).toMatch(why);
+    }
   const bad = add(dir, "--title", "x", "--content", "y", "--global", "--from", "2026-02-30");
   expect(bad.status).toBe(1);
   expect(bad.stderr).toMatch(/--from: 2026-02-30 is not a YYYY-MM-DD date/);
@@ -1043,7 +1048,10 @@ test("cli: memory rescope without --yes sends nothing; --yes writes rescope-prop
   const dir = tmp();
   memoryConfig(dir);
   appendFileSync(join(dir, "commons.yaml"), "clients:\n  chat: { mode: chat, token: test-token-0123456789 }\n");
-  const id = idOf(add(dir, "--title", "editor", "--content", "uses vim", "--project", "personal").stdout);
+  expect(add(dir, "--title", "editor", "--content", "uses vim", "--project", "personal").stderr).toMatch(/profile default/);
+  const db = openDb(join(dir, "commons.db"));
+  const { id } = new MemoryStore(db, (t) => t).insert({ kind: "fact", title: "editor", content: "uses vim", project: "personal" }, null);
+  db.close();
   const file = join(dir, "rescope-proposed.json");
   const dry = run(dir, "memory", "rescope");
   expect(dry.status).toBe(0);

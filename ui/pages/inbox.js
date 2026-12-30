@@ -20,16 +20,16 @@ async function verdict(id, label) {
   const flag = await post(path, body);
   if (label === "good_example") await post(`annotations/${encodeURIComponent(flag.id)}/resolve`, { status: "resolved" });
 }
-/** @param {string} id @param {string} project empty unless the row needs one */
-const admit = (id, project) => {
-  const { path, body } = actionRequest("admit", id, { project });
+/** @param {string} id @param {string} project empty unless the row needs one @param {boolean} [global] the user level, for a row under a profile default */
+const admit = (id, project, global = false) => {
+  const { path, body } = actionRequest("admit", id, { project, global });
   return post(path, body);
 };
 
 /**
  * One automatic save or refusal: what was stored, the person's own words behind it, where it came from, and the buttons.
  * @typedef {{ m: any, tz: string, reload: () => void }} ReviewProps
- * @extends {Component<ReviewProps, { busy: boolean, error: Error | null, project: string }>}
+ * @extends {Component<ReviewProps, { busy: boolean, error: Error | null, project: string, global: boolean, stranded: boolean }>}
  */
 export class ReviewItem extends Component {
   /** @param {ReviewProps} props */
@@ -37,7 +37,7 @@ export class ReviewItem extends Component {
     super(props);
     /** @type {ReviewProps} */
     this.props = props;
-    this.state = { busy: false, error: null, project: "" };
+    this.state = { busy: false, error: null, project: "", global: false, stranded: false };
   }
   /** @param {() => Promise<any>} work */
   async run(work) {
@@ -47,12 +47,13 @@ export class ReviewItem extends Component {
       this.setState({ busy: false });
       this.props.reload();
     } catch (err) {
-      this.setState({ busy: false, error: /** @type {Error} */ (err) });
+      // a row under a profile default: the server asks for a project or the user level, so the field stays open from here on
+      this.setState({ busy: false, error: /** @type {Error} */ (err), ...(/profile default: name a project/.test(/** @type {Error} */ (err).message) ? { stranded: true } : {}) });
     }
   }
   render() {
     const { m, tz } = this.props;
-    const { busy, error, project } = this.state;
+    const { busy, error, project, global, stranded } = this.state;
     const rejected = m.state === "rejected";
     const facts = [m.kind, projectText(m.project), rejected ? m.reject_reason : m.outcome, ...(m.judge ? [t("review.judge", { judge: m.judge })] : []), whenCell(m.at, tz).text];
     return html`<li class="review">
@@ -60,9 +61,11 @@ export class ReviewItem extends Component {
       ${m.quote ? html`<blockquote dir="auto">${m.quote}</blockquote>` : null}
       <p class="muted">${facts.join(" · ")}${m.source_conversation_id ? html` · <a href=${link("conversations", m.source_conversation_id)}>${t("col.conversation")}</a>` : null}</p>
       <div class="actions row">${rejected
-        ? html`${m.reject_reason === "needs_project"
+        ? html`${m.reject_reason === "needs_project" || stranded
             ? html`<input list="known-projects" aria-label=${t("col.project")} placeholder=${t("col.project")} maxLength="200" value=${project} onInput=${(/** @type {any} */ e) => this.setState({ project: e.target.value })} />`
-            : null}<button type="button" disabled=${busy} onClick=${() => this.run(() => admit(m.id, project))}>${t("review.admit")}</button>`
+            : null}${stranded
+            ? html`<label><input type="checkbox" checked=${global} onChange=${(/** @type {any} */ e) => this.setState({ global: e.target.checked })} /> global (every project)</label>`
+            : null}<button type="button" disabled=${busy} onClick=${() => this.run(() => admit(m.id, project, stranded && global))}>${t("review.admit")}</button>`
         : VERDICTS.map(([label, key]) => html`<button type="button" disabled=${busy} aria-pressed=${String(m.label === label)} onClick=${() => this.run(() => verdict(m.id, label))}>${t(key)}</button>`)}</div>
       <${ErrorBox} error=${error} />
     </li>`;

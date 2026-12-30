@@ -10,7 +10,7 @@ export type Rescoped = { id: string; title: string; content: string; kind: Memor
 export const isUserWord = (to: unknown) => typeof to === "string" && /^\s*(user|global|null)\s*$/i.test(to);
 
 /** A row rescope may move: an active one (its history and scheduled values follow), or a scheduled one with no live row (the worker saves it under its own project). */
-const movable = (r: MemoryRow) => r.state === "active" || (r.state === "scheduled" && r.superseded_by === null);
+export const movable = (r: MemoryRow) => r.state === "active" || (r.state === "scheduled" && r.superseded_by === null);
 
 /** Memory scopes Task 6: a level for every movable row still under a profile default, oldest first. Changes nothing. */
 export async function rescope(store: MemoryStore, ask: (row: MemoryRow, projects: string[]) => Promise<RescopeAnswer | null>, defaults: string[]): Promise<Rescoped[]> {
