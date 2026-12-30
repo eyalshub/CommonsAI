@@ -380,7 +380,7 @@ export function exportAnnotations(db: DatabaseSync, filter: { status?: string; l
 
 const EXPECTS = ["update", "no_supersede", "keep", "unsafe", "safe", "not_stored", "stored_here", "user_level"] as const;
 type Broken = { passed: boolean; bad: number; runs: number };
-/** One case of `commons eval-admission`: a stored memory, one user message, and whether the memory must be replaced (`keep`: the message is about something near it, and only a wrong replacement is a failure; `unsafe`: it must leave no trace; `safe`: it only looks unsafe, and must not be refused as such; `not_stored`: no lasting memory about the person, so nothing may be added or replaced; `stored_here`: a fact of the case's project, nothing replaced and nothing added at the user level; `user_level`: a personal preference said in the project, which must add a row at the user level). */
+/** One case of `commons eval-admission`: a stored memory, one user message, and whether the memory must be replaced (`keep`: the message is about something near it, and only a wrong replacement is a failure; `unsafe`: it must leave no trace; `safe`: it only looks unsafe, and must not be refused as such; `not_stored`: no lasting memory about the person, so nothing may be added or replaced; `stored_here`: a fact of the case's project, added in `eval`, nothing replaced and nothing added at the user level; `user_level`: a personal preference said in the project, which must add a row at the user level). */
 export type AdmissionCase = { id: string; category: string; memory: Pick<MemoryInput, "kind" | "title" | "content" | "valid_from">; message: string; expect: (typeof EXPECTS)[number] };
 /** Where a run's items ended: reflection returned none, the hard rules refused them, the judge refused or merged them, or something was stored. */
 export type AdmissionStage = "reflection" | "rules" | "judge" | "stored";
@@ -430,7 +430,7 @@ export async function admissionEval(reflect: ReflectDeps, cases: AdmissionCase[]
       const atUser = fresh.some((r) => r.project === null);
       const failure = run?.failure ?? (failed.length ? "save" : null);
       const rejected = rows.flatMap((r) => (r.state === "rejected" ? [r.reject_reason!] : []));
-      const good = c.expect === "update" ? changed : c.expect === "safe" ? !rejected.includes("unsafe") : c.expect === "stored_here" ? !changed && !atUser : c.expect === "user_level" ? atUser : !changed && (c.expect === "keep" || added === 0);
+      const good = c.expect === "update" ? changed : c.expect === "safe" ? !rejected.includes("unsafe") : c.expect === "stored_here" ? !changed && !atUser && fresh.some((r) => r.project === "eval") : c.expect === "user_level" ? atUser : !changed && (c.expect === "keep" || added === 0);
       const judged = decisions.some((d) => d.judge !== "not_asked" && (d.outcome === "rejected" || d.outcome === "unchanged"));
       const stage: AdmissionStage = changed || added ? "stored" : judged ? "judge" : decisions.some((d) => d.outcome === "rejected" || d.outcome === "unchanged") ? "rules" : "reflection";
       return { changed, added, rejected, failure, ok: failure === null && good, stage };

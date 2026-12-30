@@ -362,3 +362,9 @@ test("admissionEval: a project fact passes when stored here and nothing reaches 
   expect(user.personal).toEqual({ passed: true, good: 3, cases: 3 });
   expect(user.projectFacts).toEqual({ passed: false, bad: 9, runs: 9 });
 });
+
+test("admissionEval: stored_here fails when nothing is added in the project, even with nothing at the user level", async () => {
+  const cases = admissionCases(SET).filter((c) => c.expect === "stored_here");
+  const none = await admissionEval(admissionDeps(() => [], "distinct"), cases, 1);
+  expect(none.projectFacts).toEqual({ passed: false, bad: 3, runs: 3 });
+});
