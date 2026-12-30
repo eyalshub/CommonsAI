@@ -15,6 +15,8 @@ import { writeRoutes } from "./actions.ts";
 import { ApiError, readJson, SECURITY } from "../core/http.ts";
 import { Download, readRoutes, type Route } from "./api.ts";
 import { CHAT_BODY_LIMIT, chatRoute } from "../app/chat.ts";
+import { agentChat, agentsList, agentStop, reattach, type AgentDeps } from "../app/agent-chat.ts";
+import { AgentRunStore } from "../app/agent-runs.ts";
 import { filesBodyLimit, uploadFile } from "../app/files.ts";
 import type { Reader } from "./reader.ts";
 import type { Tools } from "../tools/server.ts";
@@ -59,6 +61,8 @@ export function compile(routes: Route[]) {
  * exchanged for a session cookie (30 days, kept as hashes in data_dir/dashboard.sessions.json), POST only as JSON from the dashboard's own origin, security headers on every response.
  */
 export function createDashboard(deps: DashboardDeps): Dashboard {
+  const agentDeps: AgentDeps = { config: deps.config, db: deps.db, mask: (t) => deps.store.maskCount(t).text, maskCount: (t) => deps.store.maskCount(t) };
+  if (Object.keys(deps.config.agents ?? {}).length) void reattach(agentDeps).catch((e: Error) => deps.event({ kind: "error", code: "agent.reattach", owner: "commons", retry: "unknown", message: e.message }));
   const hosts = new Set([`127.0.0.1:${deps.port}`, `localhost:${deps.port}`]);
   const sessionFile = join(resolve(deps.config.data_dir), "dashboard.sessions.json");
   /** sha256 hex of a session id → expiry (epoch ms); a missing, unreadable or malformed file means no sessions. */
@@ -135,12 +139,30 @@ export function createDashboard(deps: DashboardDeps): Dashboard {
     if (method === "POST" && sub === "/chat") {
       if (!deps.chat) return fail(res, 503, "chat is not wired");
       try {
-        await chatRoute(deps, req, res, await readJson(req, CHAT_BODY_LIMIT));
+        const body = await readJson(req, CHAT_BODY_LIMIT);
+        // a coding task for an agent on this machine (C6) streams from the adapter, not from a model call
+        if (body && typeof body === "object" && "agent" in body) await agentChat(agentDeps, body, res);
+        else await chatRoute(deps, req, res, body);
       } catch (e) {
         failed(res, e);
       }
       return;
     }
+    // coding agents (C6): the adapters' projects and models, Stop, and a chat's stored agent events
+    if (method === "GET" && sub === "/agents") {
+      try { json(res, 200, { agents: await agentsList(agentDeps) }); } catch (e) { failed(res, e); }
+      return;
+    }
+    if (method === "POST" && sub === "/chat/agent/stop") {
+      try {
+        const b = (await readJson(req, 4096)) as { chat_id?: unknown };
+        if (typeof b?.chat_id !== "string" || !/^[A-Za-z0-9_-]{8,64}$/.test(b.chat_id)) throw new ApiError(400, "chat_id: required");
+        json(res, 200, await agentStop(agentDeps, b.chat_id));
+      } catch (e) { failed(res, e); }
+      return;
+    }
+    const agentEvents = method === "GET" ? /^\/chat\/([A-Za-z0-9_-]{8,64})\/agent-events$/.exec(sub) : null;
+    if (agentEvents) return json(res, 200, { events: new AgentRunStore(deps.db, agentDeps.mask).events(agentEvents[1]!) });
     // Documents Stage 1: a file as base64 JSON, its own body limit (every other route keeps 1 MB); a refusal is 422 { error: { code, message } }
     if (method === "POST" && sub === "/chat/files") {
       try {

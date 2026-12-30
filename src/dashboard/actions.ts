@@ -25,6 +25,7 @@ import { outboundOf } from "../gateway/profiles.ts";
 import * as q from "../measure/queries.ts";
 import { rebuildClientBody } from "../measure/rebuild.ts";
 import { allowSpend, DASHBOARD_PURPOSE, estimateUsd, spendLimit, spentToday, tokens } from "../models/spend.ts";
+import { agentForget } from "../app/agent-chat.ts";
 
 type Obj = Record<string, any>;
 
@@ -283,6 +284,7 @@ export function writeRoutes(deps: DashboardDeps): Route[] {
     }),
     post("/chats/:id/delete", ({ id: chatId }) => {
       if (!chats().remove(chatId!, new Date().toISOString())) throw new ApiError(404, `chat ${chatId} not found`);
+      void agentForget({ config, db, mask: (t) => deps.store.maskCount(t).text, maskCount: (t) => deps.store.maskCount(t) }, chatId!); // its coding-agent worktree goes, the branch stays
       return { deleted: true };
     }),
     // Agent Spaces Stage 1: create from a template, save one file (optimistic), approve or revoke a tool

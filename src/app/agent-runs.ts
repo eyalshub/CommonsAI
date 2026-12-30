@@ -5,7 +5,12 @@ export type AgentEvent = { seq: number; type: string; [k: string]: unknown };
 
 /** The coding-agent runs of app chats and their events (schema 18). Text is masked before it is stored. */
 export class AgentRunStore {
-  constructor(private readonly db: DatabaseSync, private readonly mask: (t: string) => string) {}
+  private readonly db: DatabaseSync;
+  private readonly mask: (t: string) => string;
+  constructor(db: DatabaseSync, mask: (t: string) => string) {
+    this.db = db;
+    this.mask = mask;
+  }
 
   begin(r: { id: string; chatId: string; agent: string; project: string; model: string }): void {
     this.db.prepare("insert into agent_runs(id, chat_id, agent, project, model, status, started_at) values (?, ?, ?, ?, ?, 'running', ?)")
