@@ -65,10 +65,10 @@ test("a judge that answers reject or one_off, or is silent, still yields an acti
   expect(s.store.list({}).map((r) => r.state).sort()).toEqual(["active", "superseded"]);
 });
 
-test("a space turn and a turn with no project save at the user level, as every direct turn; a skipped project and a turn older than a day are passed over", async () => {
+test("a space turn saves into its space, a turn with no project at the user level; a skipped project and a turn older than a day are passed over", async () => {
   const s = setup([{ text: "Remember that I cook on Fridays", project: "space:x" }, { text: "Remember that I run daily", project: null }, { text: "Remember that a", project: "smoke" }, { text: "Remember that b", at: "2026-10-20T11:00:00.000Z" }]);
   await directOnce(s.deps);
-  expect(s.store.list({}).map((r) => r.project).sort()).toEqual([null, null]);
+  expect(s.store.list({}).map((r) => r.project).sort()).toEqual([null, "space:x"]);
 });
 
 test("a failed save is logged, does not stop the others, and is tried again on the next poll", async () => {
