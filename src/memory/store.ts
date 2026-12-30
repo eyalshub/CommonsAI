@@ -436,8 +436,8 @@ export class MemoryStore {
   move(id: string, project: string | null, source?: AuditSource): MemoryRow {
     return this.as(source, () => this.tx(() => {
       const row = this.must(id);
-      // A moved history row would leave its chain split across scopes, and a scheduled one would lose the move at promotion.
-      if (row.state !== "active") throw new Error(`memory ${id} is ${row.state}; move the live row, its history follows`);
+      // A moved history row would leave its chain split across scopes, and a scheduled one with a live row would lose the move at promotion (one with none is saved under its own project).
+      if (row.state !== "active" && !(row.state === "scheduled" && row.superseded_by === null)) throw new Error(`memory ${id} is ${row.state}; move the live row, its history follows`);
       // A history row keeps its updated_at: for a superseded row it is the supersede time expireSuperseded counts from.
       for (const child of this.select(["superseded_by = ?"], [id])) this.setValues(child.id, { project }, child.updated_at, "move", null);
       return this.setValues(id, { project }, this.now(), "move", null);

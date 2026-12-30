@@ -9,11 +9,14 @@ export type Rescoped = { id: string; title: string; content: string; kind: Memor
 /** A hand-typed word for the user level: refused, so it never becomes a project's name; the file says JSON null. */
 export const isUserWord = (to: unknown) => typeof to === "string" && /^\s*(user|global|null)\s*$/i.test(to);
 
-/** Memory scopes Task 6: a level for every active row still under a profile default, oldest first. Changes nothing. */
+/** A row rescope may move: an active one (its history and scheduled values follow), or a scheduled one with no live row (the worker saves it under its own project). */
+const movable = (r: MemoryRow) => r.state === "active" || (r.state === "scheduled" && r.superseded_by === null);
+
+/** Memory scopes Task 6: a level for every movable row still under a profile default, oldest first. Changes nothing. */
 export async function rescope(store: MemoryStore, ask: (row: MemoryRow, projects: string[]) => Promise<RescopeAnswer | null>, defaults: string[]): Promise<Rescoped[]> {
   const projects = [...new Set(store.list({}).flatMap((r) => (r.project !== null && !projectNameError(r.project, defaults) ? [r.project] : [])))].sort();
   const out: Rescoped[] = [];
-  for (const row of store.list({ state: "active" }).filter((r) => r.project !== null && defaults.includes(r.project)).sort((a, b) => a.created_at.localeCompare(b.created_at))) {
+  for (const row of store.list({}).filter((r) => movable(r) && r.project !== null && defaults.includes(r.project)).sort((a, b) => a.created_at.localeCompare(b.created_at))) {
     const v = await ask(row, projects);
     // a project the model did not name, or one nobody may file under, is no answer: the person decides
     const to = v?.level === "user" ? null : v?.project && !projectNameError(v.project, defaults) ? v.project : undefined;
@@ -44,9 +47,10 @@ export function applyRescope(store: MemoryStore, list: Rescoped[], defaults: str
   store.tx(() => {
     for (const r of list) {
       const row = store.get(r.id);
-      const named = typeof r.to === "string" ? !isUserWord(r.to) && !projectNameError(r.to, defaults) : r.to === null && r.why !== "silent";
-      if (!named || row?.state !== "active" || row.content !== r.content || row.project !== r.from) skipped.push(r.id);
-      else moved.push(store.move(r.id, r.to, "cli").id);
+      const to = typeof r.to === "string" ? r.to.trim() : r.to;
+      const named = typeof to === "string" ? !isUserWord(to) && !projectNameError(to, defaults) : to === null && r.why !== "silent";
+      if (!named || !row || !movable(row) || row.content !== r.content || row.project !== r.from) skipped.push(r.id);
+      else moved.push(store.move(r.id, to, "cli").id);
     }
   });
   return { moved, skipped };

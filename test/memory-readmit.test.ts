@@ -95,3 +95,22 @@ test("readRescope: the JSON answer anywhere in the text, null without a known le
   expect(readRescope('{"level":"user"}')).toEqual({ level: "user" });
   expect(readRescope('{"level":"here"}')).toBeNull();
 });
+
+test("rescope: a scheduled row with no live row is listed and moved; one waiting on a listed row follows it", async () => {
+  const s = setup();
+  const live = put(s, "Deploy day Monday", { project: "personal" });
+  const next = s.schedule(live.id, { kind: "fact", title: "Deploy", content: "Deploy day Friday", project: "personal", valid_from: "2027-01-05" }, null, "conflict");
+  const later = s.insert({ kind: "fact", title: "Ship", content: "Ships in March", project: "personal", valid_from: "2027-03-01" }, null, "scheduled");
+  const list = await rescope(s, async () => ({ level: "project", project: "WordJam" }), ["personal"]);
+  expect(list.map((r) => r.id)).toEqual([live.id, later.id]);
+  expect(applyRescope(s, list, ["personal"])).toEqual({ moved: [live.id, later.id], skipped: [] });
+  expect([live, next, later].map((r) => s.get(r.id)!.project)).toEqual(["WordJam", "WordJam", "WordJam"]);
+});
+
+test("applyRescope: a name with spaces around it is trimmed before it is checked and moved", async () => {
+  const s = setup();
+  const [a, b] = ["One", "Two"].map((c) => put(s, c, { project: "personal" }));
+  const list = await rescope(s, async () => ({ level: "project", project: "WordJam" }), ["personal"]);
+  expect(applyRescope(s, [{ ...list[0]!, to: "  WordJam " }, { ...list[1]!, to: " personal " }], ["personal"])).toEqual({ moved: [a!.id], skipped: [b!.id] });
+  expect(s.get(a!.id)!.project).toBe("WordJam");
+});
