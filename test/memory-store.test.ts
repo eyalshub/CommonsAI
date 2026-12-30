@@ -559,7 +559,7 @@ test("4b undelete: quote and reject_reason come back; audit JSON from before sch
 test("admit: a rejected row dated later waits as scheduled; the reason is cleared, the quote kept", () => {
   const store = new MemoryStore(openDb(":memory:"), (t) => t, () => "2026-10-21T10:00:00.000Z");
   const row = store.reject({ kind: "fact", title: "Move", content: "Moves to Haifa", project: "p", valid_from: "2026-12-01", quote: "moving to Haifa" }, "too_vague");
-  expect(store.admit(row.id, "dashboard")).toMatchObject({ state: "scheduled", reject_reason: null, quote: "moving to Haifa" });
+  expect(store.admit(row.id, "dashboard", "WordJam")).toMatchObject({ state: "scheduled", project: "p", reject_reason: null, quote: "moving to Haifa" }); // only needs_project takes a project
   expect(() => store.admit(row.id)).toThrow(/is scheduled, not rejected/);
 });
 
