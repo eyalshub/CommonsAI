@@ -117,3 +117,6 @@ export function spendText(known, unknownRows) {
   if (unknownRows && !known) return `unknown (${unknownRows} rows)`;
   return unknownRows ? `${money(known)} + ${unknownRows} unknown` : money(known);
 }
+
+/** The known total of a spend (agent + side + overhead), or null with none. @param {{ agent: number, side: number, overhead: number } | null | undefined} s */
+export const knownOf = (s) => (s ? Math.round((s.agent + s.side + s.overhead) * 1e6) / 1e6 : null);

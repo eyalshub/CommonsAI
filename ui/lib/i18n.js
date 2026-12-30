@@ -526,6 +526,7 @@ export const EN = {
   "tools.offeredNeverCalled": "Offered, never called",
   "tools.oversizedResults": "Oversized results",
   "tools.tools": "Tools",
+  "chart.vsPrevious": "vs the period before",
   "view.table": "Table",
   "view.tableScroll": "Table (scrolls sideways)",
   "view.nothing": "Nothing here yet.",

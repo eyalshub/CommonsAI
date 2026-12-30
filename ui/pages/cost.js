@@ -4,8 +4,8 @@
 import { html, Load, table, facts, figure, whenCell } from "../lib/view.js";
 import { get } from "../lib/api.js";
 import { link } from "../lib/url.js";
-import { dayRange, money, num, spendText, when } from "../lib/format.js";
-import { stackedBar } from "../lib/chart.js";
+import { dayRange, knownOf, money, num, spendText, when } from "../lib/format.js";
+import { hero, legend, stackedBar } from "../lib/chart.js";
 import { t } from "../lib/i18n.js";
 
 export const GROUPS = ["day", "model", "provider", "profile", "project", "purpose"];
@@ -75,8 +75,7 @@ export function view(cost, tz, ladder = []) {
       [t("label.total"), spendText(Math.round((s.agent + s.side + s.overhead) * 1e6) / 1e6, s.unknown_rows)],
       [t("label.agentKnown"), money(s.agent)], [t("label.sideModelsKnown"), money(s.side)], [t("label.commonsOverheadKnown"), money(s.overhead)], [t("label.rowsOfUnknownCost"), num(s.unknown_rows)],
     ])}
-    <ul class="legend">${series.map((x, i) => html`<li><span class=${`key s${i}`}></span>${x.name}</li>`)}</ul>
-    ${figure(stackedBar({ title: t("cost.knownBy", { group: cost.group }), labels, series, format: money }))}
+    <section class="chart-card">${hero(t("cost.knownBy", { group: cost.group }), money(knownOf(s)), knownOf(s), knownOf(cost.previous))}${legend(series, money)}${figure(stackedBar({ title: t("cost.knownBy", { group: cost.group }), labels, series, format: money }))}</section>
     ${table(costTable(cost.groups, cost.group, ladder))}
     <p>Saved by routing ${typeof cost.saved_usd === "number" ? money(cost.saved_usd) : "n/a"} · <a href=${link("routing", null)}>Routing →</a></p>
     <h2>${t("cost.unknownCost")}</h2>
@@ -94,5 +93,5 @@ export function Cost({ state, tz }) {
   return html`<h1>${t("cost.cost")}</h1>
     <nav class="seg" aria-label=${t("common.range")}>${RANGES.map(([k, label]) => html`<a href=${link("cost", null, { range: k, group })} aria-current=${k === range ? "true" : undefined}>${label}</a>`)}</nav>
     <nav class="seg" aria-label="Group by">${GROUPS.map((g) => html`<a href=${link("cost", null, { range, group: g })} aria-current=${g === group ? "true" : undefined}>${g}</a>`)}</nav>
-    <${Load} load=${() => Promise.all([get("cost", { range, tz, group }), group === "model" ? get("routing", { range, tz }).catch(() => null) : null])} poll view=${(/** @type {any} */ [d, r]) => view(d, tz, r?.ladder ?? [])} />`;
+    <${Load} load=${() => Promise.all([get("cost", { range, tz, group, compare: "1" }), group === "model" ? get("routing", { range, tz }).catch(() => null) : null])} poll view=${(/** @type {any} */ [d, r]) => view(d, tz, r?.ladder ?? [])} />`;
 }

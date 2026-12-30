@@ -139,5 +139,5 @@ pre.snippet { background: var(--c-panel); border: 1px solid var(--c-line); borde
 @media (forced-colors: active) {
   .badge, .tag, .trend, .rail-badge, .alert-banner, .error:not(.toast, .badge) { border: 1px solid CanvasText; }
   .btn-primary, .btn[aria-pressed="true"] { border-color: Highlight; }
-  svg.chart .bar { stroke: CanvasText; }
+  svg.chart .bar { stroke: CanvasText; } svg.chart .grid, svg.chart .base { stroke: GrayText; }
 }

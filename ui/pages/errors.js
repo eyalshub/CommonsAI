@@ -5,7 +5,7 @@ import { html, Load, table, figure, whenCell } from "../lib/view.js";
 import { get } from "../lib/api.js";
 import { link } from "../lib/url.js";
 import { dayRange, num, when } from "../lib/format.js";
-import { stackedBar } from "../lib/chart.js";
+import { legend, stackedBar } from "../lib/chart.js";
 import { t } from "../lib/i18n.js";
 
 const RANGES = [["1d", "Today"], ["7d", "7 days"], ["30d", "30 days"]];
@@ -44,8 +44,7 @@ export const sampleTable = (samples, tz) => ({
 /** The page body for one answer (exported for the XSS test). @param {any} d @param {string} tz */
 export function view(d, tz) {
   const { labels, series } = trendSeries(d.groups, d.range);
-  return html`${d.groups.length ? html`<ul class="legend">${series.map((x, i) => html`<li><span class=${`key s${i}`}></span>${x.name}</li>`)}</ul>
-      ${figure(stackedBar({ title: t("title.eventsPerDaySix"), labels, series }))}` : null}
+  return html`${d.groups.length ? html`<section class="chart-card">${legend(series, num)}${figure(stackedBar({ title: t("title.eventsPerDaySix"), labels, series }))}</section>` : null}
     ${table(errorTable(d.groups, d.range, tz))}
     <h2>${t("errors.samples")}</h2>
     ${d.groups.map((/** @type {any} */ g) => html`<details class="request">

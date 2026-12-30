@@ -303,6 +303,7 @@ export const HE = {
   "tools.offeredNeverCalled": "הוצעו, לא נקראו מעולם",
   "tools.oversizedResults": "תוצאות גדולות",
   "tools.tools": "כלים",
+  "chart.vsPrevious": "מול התקופה הקודמת",
   "view.table": "טבלה",
   "view.tableScroll": "טבלה (גוללת הצידה)",
   "view.nothing": "עוד אין כאן כלום.",

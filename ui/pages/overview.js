@@ -3,8 +3,8 @@
 import { html, Load, table, facts, figure } from "../lib/view.js";
 import { get, post } from "../lib/api.js";
 import { link } from "../lib/url.js";
-import { bytes, dayRange, metricText, money, num, pct, spendText } from "../lib/format.js";
-import { stackedBar } from "../lib/chart.js";
+import { bytes, dayRange, knownOf, metricText, money, num, pct, spendText } from "../lib/format.js";
+import { hero, legend, stackedBar } from "../lib/chart.js";
 import { t } from "../lib/i18n.js";
 
 /** D1: the two chat UIs and the agent are always side by side, in this order. */
@@ -73,12 +73,14 @@ const tile = (t) => html`<div class=${`tile${t.warn ? " warn" : ""}`}>
   <div class=${`value${t.na ? " na" : ""}`}>${t.text}</div>
 </div>`;
 
-/** Spend by local day, agent / side / overhead stacked, from `cost?group=day`. @param {any} cost @param {{ from: string, to: string }} range */
-function spendChart(cost, range) {
+/** Spend by local day, agent / side / overhead stacked, from `cost?group=day&compare=1`: its total against the period before, the day's warning level as a line. @param {any} cost @param {{ from: string, to: string }} range @param {number | null} [warn] */
+function spendChart(cost, range, warn = null) {
   const by = new Map((cost.groups ?? []).map((/** @type {any} */ g) => [g.key, g]));
   const labels = dayRange(range.from, range.to);
   const series = ["agent", "side", "overhead"].map((k) => ({ name: k, values: labels.map((d) => /** @type {any} */ (by.get(d))?.[k] ?? 0) }));
-  return html`<ul class="legend">${series.map((s, i) => html`<li><span class=${`key s${i}`}></span>${s.name}</li>`)}</ul>${figure(stackedBar({ title: t("title.spendPerDayKnown"), labels, series, format: money }))}`;
+  const now = knownOf(cost.spend);
+  const ref = warn === null ? undefined : { value: warn, label: "warn" };
+  return html`<section class="chart-card">${hero(t("title.spendPerDayKnown"), money(now), now, knownOf(cost.previous))}${legend(series, money, ref)}${figure(stackedBar({ title: t("title.spendPerDayKnown"), labels, series, format: money, ref }))}</section>`;
 }
 
 /**
@@ -128,7 +130,7 @@ export function view({ overview: o, metrics, cost, sensors }) {
     ])}
     <div class="tiles">${tile(questionTile(metrics.metrics))}</div>
     ${spendToday(o.spend_today)}
-    ${spendChart(cost, o.range)}
+    ${spendChart(cost, o.range, o.spend_today?.warn_usd ?? null)}
     <h2>${t("overview.clientsSideBySide")}</h2>
     <p class="muted">LibreChat and Open WebUI (chat profiles) and the agent (requests with no profile), ${o.range.from} to ${o.range.to}. Turns and context status count turn-starting requests; cost is known cost, unknown rows beside it.</p>
     ${table(profileTable(o.profiles))}
@@ -152,7 +154,7 @@ export function view({ overview: o, metrics, cost, sensors }) {
 export function Overview({ state, tz }) {
   const range = ["1d", "7d", "30d"].includes(state.range ?? "") ? /** @type {string} */ (state.range) : "7d";
   const load = async () => {
-    const [overview, metrics, cost, sensors] = await Promise.all([get("overview", { range, tz }), get("metrics", { range, tz }), get("cost", { range, tz, group: "day" }), get("sensors").catch(() => null)]); // a failed /sensors leaves the rest of Overview working (no pipeline section)
+    const [overview, metrics, cost, sensors] = await Promise.all([get("overview", { range, tz }), get("metrics", { range, tz }), get("cost", { range, tz, group: "day", compare: "1" }), get("sensors").catch(() => null)]); // a failed /sensors leaves the rest of Overview working (no pipeline section)
     return { overview, metrics, cost, sensors };
   };
   return html`<h1>${t("overview.overview")}</h1>
