@@ -2574,3 +2574,44 @@ test("no thinking log when input_transformations is absent or empty", async () =
   expect(thinkingEvents()).toEqual([]);
   expect(rowDeltas().map((d) => "thinkingDropped" in d)).toEqual([false, false]);
 });
+
+// --- research_search: one call that searches, reads and filters, behind tools.web.research.enabled ---
+/** Jev as a local stand-in: scores the candidates, keeps every part, says they answer. */
+const jevStub = () =>
+  webStub((body) => {
+    const q = JSON.parse(body).questions as Record<string, { type: string }>;
+    return JSON.stringify({ model: "j", usage: { input_tokens: 500 }, answers: Object.fromEntries(Object.entries(q).map(([k, v]) => [k, v.type === "score" ? { type: "score", score: 1 } : { type: "noul", noul: 0.9 }])) });
+  });
+async function startResearch(reply: (body: Obj) => ReturnType<ReturnType<typeof loopReply>>) {
+  const searxng = await webStub(() => JSON.stringify({ results: [{ title: "Doc A", url: "https://93.184.216.34/a", content: "lemons" }] }));
+  const extract = await webStub(() => JSON.stringify([{ page_content: "lemons need twenty litres of water in summer. ".repeat(20), metadata: { title: "Lemon care" } }]));
+  const jev = await jevStub();
+  const routing = { fallback: true, jev: { key: "k-jev-test-0000001", model: "j", url: jev.url, timeout_ms: 1000, price_in_per_mtok: 0.042 } } as unknown as Config["routing"];
+  return startApp({ web: { searxng_url: searxng.url, extract_url: extract.url, research: { enabled: true } }, routing, reply });
+}
+const offeredTools = () => (c.mock.calls[0]!.body as Obj).tools.map((t: Obj) => t.function.name);
+
+test("app chat swaps search_web for research_search, and the result is a read source with an event", async () => {
+  const chat = await startResearch(loopReply(asksFor(callOf("call_1", "research_search", { question: "how much water do lemons need?", queries: ["lemons water"] }))));
+  const evs = await appEvents(await chat({ ...APP_BODY, ...SEARCH_ON }));
+  expect(offeredTools()).toEqual(["fetch_url", "research_search"]);
+  expect(upstream(0)[0]!.content).toContain("Prefer one research_search");
+  expect(toolMsgs(1)[0]).toContain("[1] Lemon care\nhttps://93.184.216.34/a");
+  const card = evs.filter((e) => e.event === "commons.tool").map((e) => JSON.parse(e.data))[1];
+  expect(card).toMatchObject({ name: "research_search", status: "ok", sources: [{ n: 1, url: "https://93.184.216.34/a", title: "Lemon care" }] });
+  expect(card.sources[0]).not.toHaveProperty("text");
+  const event = c.db.prepare("select kind, json from events where code = 'tools.research'").get() as Obj;
+  expect(event.kind).toBe("tool");
+  expect(JSON.parse(event.json)).toMatchObject({ queries: 1, candidates: 1, pagesRead: 1, stop: "enough", jevError: null });
+  expect(event.json).not.toContain("lemons");
+});
+
+test("a space keeps its granted search_web with the research setting on", async () => {
+  const chat = await startResearch(() => undefined);
+  mkSpace();
+  writeFileSync(join(spacesRoot(c.config), "cook", "space.yaml"), "id: cook\nname: Cooking\nlead: lead\nagents: [lead]\ntools: [search_web]\n");
+  new SpaceGrants(c.db).grant("cook", "search_web", "2026-12-20T10:00:00Z");
+  await appEvents(await chat({ ...APP_BODY, space_id: "cook", tools: ["search_web"] }));
+  expect(offeredTools()).toContain("search_web");
+  expect(offeredTools()).not.toContain("research_search");
+});

@@ -1,4 +1,6 @@
 import { expect, test, vi } from "vitest";
+import type { ChatTool } from "../src/app/chat-tools.ts";
+import { runRounds } from "../src/app/chat-loop.ts";
 import { SourceBook } from "../src/research/evidence.ts";
 import type { JevPost } from "../src/routing/jev.ts";
 import { packageText, research, sourceBlocks, type ResearchDeps } from "../src/tools/research/research.ts";
@@ -114,4 +116,19 @@ test("package fits the cap, and each source block holds only its own page", asyn
   expect(blocks[0]).toContain("site1w");
   expect(blocks[0]).not.toContain("site2w");
   expect(blocks[0]).toContain("Published: 2026-01-02");
+});
+
+test("each source is verified against its own text", async () => {
+  const tool: ChatTool = {
+    name: "research_search", description: "", parameters: {}, group: "search",
+    run: async () => ({ ok: true, text: "[1] A\n42 litres\n\n[2] B\nno number", summary: "2 sources", sources: [{ n: 1, url: "https://a.example/", title: "A", text: "[1] A\n42 litres" }, { n: 2, url: "https://b.example/", title: "B", text: "[2] B\nno number" }] }),
+  };
+  const rounds = [{ text: "", tool_calls: [{ id: "c1", name: "research_search", arguments: "{}" }] }, { text: "It takes 42 litres [2].", tool_calls: [] }];
+  const emit = vi.fn();
+  await runRounds({
+    messages: [], tools: [tool], maxRounds: 3, client: "app", chatId: "c1", spaceId: null, ask: async () => "", signal: new AbortController().signal, mask: (t) => t, emit, separate: () => {},
+    round: async (_m, _t, n) => ({ refusal: null, done: { ...rounds[n - 1]!, usage: { input: 1, output: 1, cache_read: null, cache_write: null }, cost_usd: 0, duration_ms: 1, fallback: null, error: null } as never }),
+  });
+  const cites = emit.mock.calls.find(([name]) => name === "commons.cites")![1];
+  expect(cites.missing).toEqual([{ n: [2], values: ["42"] }]);
 });

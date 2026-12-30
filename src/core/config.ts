@@ -59,7 +59,7 @@ export type ToolsConfig = {
   };
   cookbook: { enabled: boolean; db: string; max_chars: number };
   scrape?: { enabled: boolean; url: string; timeout_ms: number; max_concurrency: number }; // geo_scrape / geo_compare: the scrape sidecar (deploy/chat-uis/scrape); optional so hand-built configs read as off
-  web?: { enabled: boolean; searxng_url: string; extract_url: string; timeout_ms: number; max_chars: number }; // search_web / fetch_url for the app chat (src/tools/web); optional so hand-built configs read as off
+  web?: { enabled: boolean; searxng_url: string; extract_url: string; timeout_ms: number; max_chars: number; research?: { enabled: boolean } }; // search_web / fetch_url for the app chat (src/tools/web); research: research_search, needs routing.jev; optional so hand-built configs read as off
   documents?: { enabled: boolean; pdf_url?: string; file_max_bytes: number; files_max: number; full_text_chars: number; pdf_pages_max: number; unpacked_max_bytes: number }; // attach files in the app chat (src/app/documents, deploy/chat-uis/parse); optional so hand-built configs read as off
   mcp_upstream?: McpUpstreamConfig; // outside MCP servers mounted on /tools (docs/superpowers/specs/2026-12-20-mcp-upstream-client-design.md); optional so hand-built configs read as off
   mcp?: { enabled: boolean }; // /tools/mcp, the MCP endpoint (mcp-tool-server spec §5.2); optional so hand-built configs read as off
@@ -478,6 +478,7 @@ const schema = z
             extract_url: z.string().url().default("http://127.0.0.1:8889"),
             timeout_ms: z.number().int().min(1000).default(15000),
             max_chars: z.number().int().min(100).default(12000),
+            research: z.object({ enabled: z.boolean().default(false) }).prefault({}),
           })
           .prefault({}),
         documents: z
@@ -540,6 +541,7 @@ const schema = z
         path,
         message: `${name} is not a provider`,
       });
+    if (c.tools.web.research.enabled && !c.routing.jev) ctx.addIssue({ code: "custom", path: ["tools", "web", "research"], message: "needs routing.jev" });
     c.models.forEach(
       (m, i) =>
         m.provider in c.providers || bad(["models", i, "provider"], m.provider),
@@ -884,6 +886,8 @@ tools:
     extract_url: http://127.0.0.1:8889
     timeout_ms: 15000
     max_chars: 12000        # one tool result as the model reads it
+    research:
+      enabled: false        # true: the app chat's Search uses research_search (one call, Jev ranks and filters); needs routing.jev
   documents:
     enabled: true           # attach PDF, docx, txt, md, csv, json and html files in the Commons App chat
     # pdf_url: http://127.0.0.1:8892   # the parse service (deploy/chat-uis/parse); without it a PDF is refused, other files still work

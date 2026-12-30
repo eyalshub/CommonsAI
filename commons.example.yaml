@@ -123,6 +123,8 @@ tools:
     extract_url: http://127.0.0.1:8889
     timeout_ms: 15000
     max_chars: 12000        # one tool result as the model reads it
+    research:
+      enabled: false        # true: the app chat's Search uses research_search (one call, Jev ranks and filters); needs routing.jev
   documents:
     enabled: true           # attach PDF, docx, txt, md, csv, json and html files in the Commons App chat
     # pdf_url: http://127.0.0.1:8892   # the parse service (deploy/chat-uis/parse); without it a PDF is refused, other files still work

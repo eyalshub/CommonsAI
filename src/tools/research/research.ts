@@ -43,11 +43,12 @@ export async function research(args: ResearchArgs, deps: ResearchDeps): Promise<
   const t0 = performance.now();
   const stats: ResearchOutcome["stats"] = { queries: 0, candidates: 0, pagesRead: 0, jevTokens: 0, usd: 0, ms: 0, jevError: null, stop: "read_all" };
 
+  const filters: SearchFilters = { ...(args.language ? { language: args.language } : {}), ...(args.time_range ? { time_range: args.time_range } : {}) };
   const found: SearchHit[] = [];
   const refused = new Set<string>();
   for (const query of args.queries) {
     try {
-      const answer = await deps.search(query, args.time_range ? { time_range: args.time_range } : {});
+      const answer = await deps.search(query, filters);
       stats.queries++;
       found.push(...answer.hits);
       for (const engine of answer.refused) refused.add(engine);
