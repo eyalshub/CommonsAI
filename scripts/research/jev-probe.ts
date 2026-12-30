@@ -79,7 +79,7 @@ for (const [n, set] of sets.entries()) {
   bm25Right += Number(bmOk);
   const bestWrong = Math.max(...(p as number[]).filter((_, i) => i !== right));
   console.log(`${n + 1}\tjev ${jevOk ? "ok" : "MISS"}\tbm25 ${bmOk ? "ok" : "MISS"}\tright ${p[right]!.toFixed(3)}\tbest wrong ${bestWrong.toFixed(3)}`);
-  if (!jevOk) console.log(`  preferred (${bestWrong.toFixed(3)}): ${set.passages[(p as number[]).findIndex((x, i) => i !== right && x === bestWrong)]}`);
+  console.log(`  best wrong (${bestWrong.toFixed(3)}): ${set.passages[(p as number[]).findIndex((x, i) => i !== right && x === bestWrong)]}`);
 }
 times.sort((a, b) => a - b);
 const median = (times[Math.floor((times.length - 1) / 2)]! + times[Math.ceil((times.length - 1) / 2)]!) / 2;
