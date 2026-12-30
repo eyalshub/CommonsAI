@@ -561,3 +561,7 @@ test("admit: a rejected row dated later waits as scheduled; the reason is cleare
   expect(store.admit(row.id, "dashboard")).toMatchObject({ state: "scheduled", reject_reason: null, quote: "moving to Haifa" });
   expect(() => store.admit(row.id)).toThrow(/is scheduled, not rejected/);
 });
+
+test("reject keeps needs_project", () => {
+  expect(fresh().reject(fact("no project here", null), "needs_project")).toMatchObject({ state: "rejected", reject_reason: "needs_project" });
+});
