@@ -113,7 +113,7 @@ const two = "providers: { anthropic: { kind: anthropic, key: $A }, oa: { kind: o
 
 test("memory defaults: enabled, quiet 15, judge and reflection model = first fast model, inject 5", () => {
   const c = loadConfig(write(two), { A: "k" });
-  expect(c.memory).toEqual({ enabled: true, quiet_minutes: 15, judge_model: "small", reflection_model: "small", max_memories_per_pass: 5, inject_limit: 5, inject_budget_bytes: 32768, skip_projects: [], withheld_tools: ["search_web", "web_search_local", "fetch_url", "web_search", "webSearch", "WebSearch", "WebFetch", "reach_read", "reach_search", "reach_subtitle", "dish_lookup", "pantry_match", "cookbook_read", "geo_scrape", "geo_compare"] });
+  expect(c.memory).toEqual({ enabled: true, quiet_minutes: 15, judge_model: "small", reflection_model: "small", max_memories_per_pass: 5, inject_limit: 5, inject_budget_bytes: 32768, skip_projects: [], withheld_tools: ["search_web", "research_search", "web_search_local", "fetch_url", "web_search", "webSearch", "WebSearch", "WebFetch", "reach_read", "reach_search", "reach_subtitle", "dish_lookup", "pantry_match", "cookbook_read", "geo_scrape", "geo_compare"] });
   const given = loadConfig(write(two + "memory: { judge_model: big }\n"), { A: "k" });
   expect(given.memory.judge_model).toBe("big");
   expect(given.memory.reflection_model).toBe("small");
@@ -228,8 +228,8 @@ test("listen_extra: a non-empty list is a ConfigError naming the field (a contai
   expect(loadConfig(write(base), { A: "k" }).listen_extra).toEqual([]);
 });
 
-test("config: memory.withheld_tools defaults to the fourteen names; an empty list is accepted; a non-string entry is a ConfigError", () => {
-  expect(loadConfig(write(base), { A: "k" }).memory.withheld_tools).toEqual(["search_web", "web_search_local", "fetch_url", "web_search", "webSearch", "WebSearch", "WebFetch", "reach_read", "reach_search", "reach_subtitle", "dish_lookup", "pantry_match", "cookbook_read", "geo_scrape", "geo_compare"]);
+test("config: memory.withheld_tools defaults to its sixteen names; an empty list is accepted; a non-string entry is a ConfigError", () => {
+  expect(loadConfig(write(base), { A: "k" }).memory.withheld_tools).toEqual(["search_web", "research_search", "web_search_local", "fetch_url", "web_search", "webSearch", "WebSearch", "WebFetch", "reach_read", "reach_search", "reach_subtitle", "dish_lookup", "pantry_match", "cookbook_read", "geo_scrape", "geo_compare"]);
   expect(loadConfig(write(base + "memory: { withheld_tools: [] }\n"), { A: "k" }).memory.withheld_tools).toEqual([]);
   expect(() => loadConfig(write(base + "memory: { withheld_tools: [search_web, 3] }\n"), { A: "k" })).toThrow(ConfigError);
   expect(() => loadConfig(write(base + "memory: { withheld_tools: [search_web, 3] }\n"), { A: "k" })).toThrow(/^memory\.withheld_tools\[1\]: /);
@@ -306,7 +306,7 @@ test("config backup: off by default, keep 7; ~ in dir is the home folder (M10.5 
 test("measure: defaults", () => {
   const file = write(base);
   expect(loadConfig(file, { A: "k" }).measure).toEqual({
-    tool_result_warn_chars: 30000, search_tools: ["search_web", "web_search_local", "geo_scrape", "geo_compare"], baselines_dir: join(dirname(file), "docs/notes/baselines"), review_model: null, review_max_chars: 12000,
+    tool_result_warn_chars: 30000, search_tools: ["search_web", "research_search", "web_search_local", "geo_scrape", "geo_compare"], baselines_dir: join(dirname(file), "docs/notes/baselines"), review_model: null, review_max_chars: 12000,
   });
 });
 

@@ -16,6 +16,7 @@ import {
 } from "../models/catalog.ts";
 import { priceRequests, type PricedRow } from "../models/cost.ts";
 import { hasImage } from "../routing/classify.ts";
+import { RESEARCH_CAP } from "../core/tool-name.ts";
 import type { Config, Family, Rung } from "../core/config.ts";
 import {
   applyContext,
@@ -462,6 +463,7 @@ export function guardToolContext(
   maxChars: number,
   maxRounds: number,
   trim?: ToolTrim | false,
+  caps: Record<string, number> = {}, // a tool whose result may be longer than maxChars, by the name of the call it answers
 ): Record<string, unknown> {
   const msgs = Array.isArray(body.messages)
     ? [...(body.messages as Record<string, unknown>[])]
@@ -482,11 +484,19 @@ export function guardToolContext(
     }
   }
 
-  const trimText = (s: string) => {
-    if (s.length <= maxChars) return s;
-    const head = Math.floor(maxChars * 0.75);
-    const tail = maxChars - head;
-    return `${s.slice(0, head)}\n\n...[truncated ${s.length - maxChars} chars for context efficiency]...\n\n${s.slice(-tail)}`;
+  const names = new Map<string, string>(); // tool call id → tool name
+  for (const m of msgs as Record<string, any>[]) {
+    if (m?.role !== "assistant") continue;
+    for (const c of Array.isArray(m.tool_calls) ? m.tool_calls : []) names.set(String(c?.id), String(c?.function?.name));
+    for (const b of Array.isArray(m.content) ? m.content : []) if (b?.type === "tool_use") names.set(String(b.id), String(b.name));
+  }
+  const capOf = (id: unknown) => caps[names.get(String(id)) ?? ""] ?? maxChars;
+
+  const trimText = (s: string, max: number) => {
+    if (s.length <= max) return s;
+    const head = Math.floor(max * 0.75);
+    const tail = max - head;
+    return `${s.slice(0, head)}\n\n...[truncated ${s.length - max} chars for context efficiency]...\n\n${s.slice(-tail)}`;
   };
 
   let changed = false;
@@ -497,9 +507,9 @@ export function guardToolContext(
       format === "openai" &&
       m.role === "tool" &&
       typeof m.content === "string" &&
-      m.content.length > maxChars
+      m.content.length > capOf(m.tool_call_id)
     ) {
-      msgs[i] = { ...m, content: trimText(m.content) };
+      msgs[i] = { ...m, content: trimText(m.content, capOf(m.tool_call_id)) };
       changed = true;
     } else if (
       format === "anthropic" &&
@@ -509,8 +519,8 @@ export function guardToolContext(
       const blocks = m.content.map((b: Record<string, unknown>) =>
         b?.type === "tool_result" &&
         typeof b.content === "string" &&
-        b.content.length > maxChars
-          ? { ...b, content: trimText(b.content) }
+        b.content.length > capOf(b.tool_use_id)
+          ? { ...b, content: trimText(b.content, capOf(b.tool_use_id)) }
           : b,
       );
       msgs[i] = { ...m, content: blocks };
@@ -1008,6 +1018,7 @@ async function handle(
     deps.config.routing.tool_result_max_chars ?? 4000,
     app ? deps.config.routing.max_tool_rounds ?? 6 : Infinity, // outside agents run their own tool loops; cutting their tools breaks them
     deps.config.routing.tool_trim,
+    { research_search: Math.max(deps.config.routing.tool_result_max_chars ?? 4000, RESEARCH_CAP) },
   );
   const captured = await forward(
     {

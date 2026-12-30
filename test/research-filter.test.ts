@@ -1,6 +1,8 @@
 import { expect, test, vi } from "vitest";
 import type { ChatTool } from "../src/app/chat-tools.ts";
 import { runRounds } from "../src/app/chat-loop.ts";
+import { emptyReply } from "../ui/lib/chat/reducer.js";
+import { footerModel, toolSummary } from "../ui/lib/chat/view.js";
 import { SourceBook } from "../src/research/evidence.ts";
 import type { JevPost } from "../src/routing/jev.ts";
 import { packageText, research, sourceBlocks, type ResearchDeps } from "../src/tools/research/research.ts";
@@ -131,4 +133,11 @@ test("each source is verified against its own text", async () => {
   });
   const cites = emit.mock.calls.find(([name]) => name === "commons.cites")![1];
   expect(cites.missing).toEqual([{ n: [2], values: ["42"] }]);
+});
+
+test("a research card counts as a search", () => {
+  const call = { id: "1", name: "research_search", status: "ok" as const, args: "{}", summary: "", ms: 1 };
+  const view = footerModel({ ...emptyReply(), searchOn: true, status: "done", tools: [call] });
+  expect(view.items).not.toContain("Search was on, not used");
+  expect(toolSummary([call])).toBe("Searched the web");
 });

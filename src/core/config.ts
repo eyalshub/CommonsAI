@@ -267,6 +267,7 @@ const schema = z
           .array(z.string())
           .default([
             "search_web",
+            "research_search",
             "web_search_local",
             "fetch_url",
             "web_search",
@@ -363,7 +364,7 @@ const schema = z
     measure: z
       .object({
         tool_result_warn_chars: z.number().int().min(1000).default(30000),
-        search_tools: z.array(z.string().min(1)).default(["search_web", "web_search_local", "geo_scrape", "geo_compare"]),
+        search_tools: z.array(z.string().min(1)).default(["search_web", "research_search", "web_search_local", "geo_scrape", "geo_compare"]),
         baselines_dir: z.string().min(1).default("docs/notes/baselines"),
         review_model: z
           .string()
@@ -796,7 +797,7 @@ memory:
   max_memories_per_pass: 5
   inject_limit: 5
   inject_budget_bytes: 32768   # bytes of memory items across one conversation; a turn over it gets no new memories
-  withheld_tools: [search_web, web_search_local, fetch_url, web_search, webSearch, WebSearch, WebFetch, reach_read, reach_search, reach_subtitle, dish_lookup, pantry_match, cookbook_read, geo_scrape, geo_compare]   # results reflection never reads; exact names; [] to turn off
+  withheld_tools: [search_web, research_search, web_search_local, fetch_url, web_search, webSearch, WebSearch, WebFetch, reach_read, reach_search, reach_subtitle, dish_lookup, pantry_match, cookbook_read, geo_scrape, geo_compare]   # results reflection never reads; exact names; [] to turn off
   skip_projects: []            # projects never reflected (smokes, tests), e.g. [model-trial]
 
 spend:                    # USD per local day over every request except dashboard actions
@@ -811,7 +812,7 @@ backup:
 
 measure:
   tool_result_warn_chars: 30000   # a tool result longer than this is flagged on the Tools page and in the Inbox
-  search_tools: [search_web, web_search_local, geo_scrape, geo_compare]      # tool names counted as searches per turn
+  search_tools: [search_web, research_search, web_search_local, geo_scrape, geo_compare]      # tool names counted as searches per turn
   baselines_dir: docs/notes/baselines   # where commons baseline writes its snapshot files; relative to this file
   # review_model: claude-sonnet-5       # catalog model for the optional paid benchmark review; off while unset
   review_max_chars: 12000

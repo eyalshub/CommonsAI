@@ -2615,3 +2615,21 @@ test("a space keeps its granted search_web with the research setting on", async 
   expect(offeredTools()).toContain("search_web");
   expect(offeredTools()).not.toContain("research_search");
 });
+
+test("guardToolContext keeps a research result up to 10,000", async () => {
+  const { guardToolContext } = await import("../src/gateway/server.ts");
+  const long = "x".repeat(9000);
+  const caps = { research_search: 10_000 };
+  const openai = guardToolContext(
+    { messages: [{ role: "user", content: "go" }, { role: "assistant", tool_calls: [{ id: "r", type: "function", function: { name: "research_search", arguments: "{}" } }, { id: "s", type: "function", function: { name: "search_web", arguments: "{}" } }] }, { role: "tool", tool_call_id: "r", content: long }, { role: "tool", tool_call_id: "s", content: long }] },
+    "openai", 4000, 6, false, caps,
+  ).messages as Obj[];
+  expect(openai[2]!.content).toBe(long);
+  expect(openai[3]!.content).toContain("truncated 5000 chars");
+  const anthropic = guardToolContext(
+    { messages: [{ role: "user", content: "go" }, { role: "assistant", content: [{ type: "tool_use", id: "r", name: "research_search", input: {} }, { type: "tool_use", id: "s", name: "search_web", input: {} }] }, { role: "user", content: [{ type: "tool_result", tool_use_id: "r", content: long }, { type: "tool_result", tool_use_id: "s", content: long }] }] },
+    "anthropic", 4000, 6, false, caps,
+  ).messages as Obj[];
+  expect(anthropic[2]!.content[0].content).toBe(long);
+  expect(anthropic[2]!.content[1].content).toContain("truncated 5000 chars");
+});

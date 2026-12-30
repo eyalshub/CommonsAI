@@ -16,16 +16,18 @@ import { pathTo, siblings } from "./tree.js";
 export const replyText = (r) => r.parts.map((p) => (p.type === "text" ? p.text : "")).join("");
 
 export const SEARCH_TOOLS = ["search_web", "fetch_url"];
+/** Calls that count as having searched. `research_search` is the engine's swap for `search_web`, so the toggle never sends it. */
+const SEARCHED = [...SEARCH_TOOLS, "research_search"];
 
 /** The tool names a request turns on: Search means the two web tools, `picked` the rest; each once. @param {{ search: boolean, picked: Iterable<string> }} s @returns {string[]} */
 export const toolsFor = ({ search, picked }) => [...new Set([...(search ? SEARCH_TOOLS : []), ...picked])];
 
 /** One line for the calls of a reply: "Searched the web · 3 pages read · Used reach_read, dish_lookup"; a search that only failed is "Web search failed"; empty when none ran. @param {import("./reducer.js").ToolCall[]} tools */
 export function toolSummary(tools) {
-  const searches = tools.filter((c) => c.name === "search_web" && c.status !== "running"); // a running one says so on its own card
+  const searches = tools.filter((c) => (c.name === "search_web" || c.name === "research_search") && c.status !== "running"); // a running one says so on its own card
   const searched = !searches.length ? "" : searches.some((c) => c.status === "ok") ? t("chat.tool.searched") : t("chat.tool.searchFailed");
   const pages = tools.filter((c) => c.name === "fetch_url" && c.status === "ok").length;
-  const others = [...new Set(tools.filter((c) => !SEARCH_TOOLS.includes(c.name)).map((c) => c.name))];
+  const others = [...new Set(tools.filter((c) => !SEARCHED.includes(c.name)).map((c) => c.name))];
   return [searched, pages ? (pages === 1 ? t("chat.tool.pageRead") : t("chat.tool.pagesRead", { n: pages })) : "", others.length ? t("chat.tool.used", { names: others.join(", ") }) : ""].filter(Boolean).join(" · ");
 }
 
@@ -91,7 +93,7 @@ export function footerModel(r) {
   const n = memory?.items?.length ?? 0;
   if (n) items.push(n === 1 ? t("chat.memory") : t("chat.memories", { n }));
   if (typeof done?.duration_ms === "number") items.push(t("chat.seconds", { s: (done.duration_ms / 1000).toFixed(1) }));
-  if (r.searchOn && r.status === "done" && !r.tools.some((c) => SEARCH_TOOLS.includes(c.name))) items.push(t("chat.searchUnused"));
+  if (r.searchOn && r.status === "done" && !r.tools.some((c) => SEARCHED.includes(c.name))) items.push(t("chat.searchUnused"));
   if (done?.budget) items.push(done.budget.reason === "unknown_cost" ? t("chat.budgetUnknown", { model: done.budget.model }) : t("chat.budget"));
   if (done?.fallback) items.push(t("chat.fallback", { from: done.fallback.from }));
   return { items, recordHref: done?.conversation_id ? link("conversations", done.conversation_id) : null };
