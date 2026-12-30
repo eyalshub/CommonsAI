@@ -1,7 +1,9 @@
 import { DatabaseSync } from "node:sqlite";
 import { expect, test } from "vitest";
 import { openDb } from "../src/store/db.ts";
+import { readRescope } from "../src/memory/prompts.ts";
 import { applyReadmit, readmit } from "../src/memory/readmit.ts";
+import { applyRescope, rescope } from "../src/memory/rescope.ts";
 import { MemoryStore, type MemoryInput } from "../src/memory/store.ts";
 import type { Judge } from "../src/memory/save.ts";
 
@@ -48,4 +50,67 @@ test("applyReadmit: a row edited, removed or already out since the dry run is sk
   s.remove(a.id, "test");
   expect(applyReadmit(s, [...list.slice(0, 1), { ...list[1]!, content: "another text" }])).toEqual({ rejected: [], skipped: [a.id, b.id] });
   expect(s.get(b.id)!.state).toBe("active");
+});
+
+test("rescope: a preference goes to the user level, a WordJam fact to WordJam; apply moves them and skips a row edited since (Review Focus 5)", async () => {
+  const s = setup();
+  const pref = put(s, "Answer in Hebrew", { kind: "preference", project: "personal" });
+  const fact = put(s, "WordJam uses SQLite", { project: "personal" });
+  const late = put(s, "WordJam ships Friday", { project: "personal" });
+  put(s, "Elsewhere row", { project: "shop" });
+  put(s, "Space row", { project: "space:x" });
+  const seen: string[][] = [];
+  const list = await rescope(s, async (row, projects) => (seen.push(projects), row.content.startsWith("Answer") ? { level: "user" } : { level: "project", project: "WordJam" }), ["personal"]);
+  expect(list.map((r) => [r.id, r.from, r.to, r.why])).toEqual([[pref.id, "personal", null, "model"], [fact.id, "personal", "WordJam", "model"], [late.id, "personal", "WordJam", "model"]]);
+  expect(seen[0]).toEqual(["shop"]);
+  expect(s.get(pref.id)!.project).toBe("personal");
+  s.merge(late.id, { content: "WordJam ships Monday", confidenceDelta: 0, material: true }, "test");
+  expect(applyRescope(s, list, ["personal"])).toEqual({ moved: [pref.id, fact.id], skipped: [late.id] });
+  expect([s.get(pref.id)!.project, s.get(fact.id)!.project, s.get(late.id)!.project]).toEqual([null, "WordJam", "personal"]);
+  expect(applyRescope(s, list, ["personal"]).moved).toEqual([]); // the project changed since the list was written
+});
+
+test("rescope: a silent or unusable answer is silent, and apply moves it only once the person names a usable target", async () => {
+  const s = setup();
+  const rows = ["One", "Two", "Three", "Four"].map((c) => put(s, c, { project: "personal" }));
+  const answers = [null, { level: "project" }, { level: "project", project: "space:x" }, { level: "project", project: "personal" }] as const;
+  let n = 0;
+  const list = await rescope(s, async () => answers[n++]!, ["personal"]);
+  expect(list.map((r) => [r.to, r.why])).toEqual(Array(4).fill([null, "silent"]));
+  expect(applyRescope(s, list, ["personal"])).toEqual({ moved: [], skipped: rows.map((r) => r.id) });
+  const edited = [{ ...list[0]!, to: "shop" }, { ...list[1]!, why: "model" as const }, { ...list[2]!, to: "space:x" }, { ...list[3]!, to: "personal" }];
+  expect(applyRescope(s, edited, ["personal"])).toEqual({ moved: [rows[0]!.id, rows[1]!.id], skipped: [rows[2]!.id, rows[3]!.id] });
+});
+
+test("applyRescope: a hand-typed word for the user level is skipped, never a project name", async () => {
+  const s = setup();
+  const rows = ["One", "Two", "Three"].map((c) => put(s, c, { project: "personal" }));
+  const list = await rescope(s, async () => ({ level: "user" }), ["personal"]);
+  const edited = ["User", "GLOBAL", "null"].map((to, i) => ({ ...list[i]!, to }));
+  expect(applyRescope(s, edited, ["personal"])).toEqual({ moved: [], skipped: rows.map((r) => r.id) });
+});
+
+test("readRescope: the JSON answer anywhere in the text, null without a known level", () => {
+  expect(readRescope('ok {"level":"project","project":"WordJam"}')).toEqual({ level: "project", project: "WordJam" });
+  expect(readRescope('{"level":"user"}')).toEqual({ level: "user" });
+  expect(readRescope('{"level":"here"}')).toBeNull();
+});
+
+test("rescope: a scheduled row with no live row is listed and moved; one waiting on a listed row follows it", async () => {
+  const s = setup();
+  const live = put(s, "Deploy day Monday", { project: "personal" });
+  const next = s.schedule(live.id, { kind: "fact", title: "Deploy", content: "Deploy day Friday", project: "personal", valid_from: "2027-01-05" }, null, "conflict");
+  const later = s.insert({ kind: "fact", title: "Ship", content: "Ships in March", project: "personal", valid_from: "2027-03-01" }, null, "scheduled");
+  const list = await rescope(s, async () => ({ level: "project", project: "WordJam" }), ["personal"]);
+  expect(list.map((r) => r.id)).toEqual([live.id, later.id]);
+  expect(applyRescope(s, list, ["personal"])).toEqual({ moved: [live.id, later.id], skipped: [] });
+  expect([live, next, later].map((r) => s.get(r.id)!.project)).toEqual(["WordJam", "WordJam", "WordJam"]);
+});
+
+test("applyRescope: a name with spaces around it is trimmed before it is checked and moved", async () => {
+  const s = setup();
+  const [a, b] = ["One", "Two"].map((c) => put(s, c, { project: "personal" }));
+  const list = await rescope(s, async () => ({ level: "project", project: "WordJam" }), ["personal"]);
+  expect(applyRescope(s, [{ ...list[0]!, to: "  WordJam " }, { ...list[1]!, to: " personal " }], ["personal"])).toEqual({ moved: [a!.id], skipped: [b!.id] });
+  expect(s.get(a!.id)!.project).toBe("WordJam");
 });

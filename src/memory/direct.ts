@@ -1,6 +1,6 @@
 import { recordedByOf } from "./reflect.ts";
 import { saveMemory, type SaveDeps } from "./save.ts";
-import { UNASSIGNED } from "./store.ts";
+import { memoryProject } from "./scope.ts";
 import { COMMONS_CONVERSATION } from "../models/llm.ts";
 import type { WorkerDeps } from "./worker.ts";
 
@@ -28,7 +28,7 @@ const oneLine = (s: string) => s.replace(/\s+/g, " ").trim();
 
 /**
  * One scan for turns that start with a direct phrase: each is saved at once, without waiting for a quiet conversation, and never refused (the judge
- * only names the kind and a duplicate or update). An agent's conversation is passed over, whatever its project. A failed save is logged and tried again on the next poll. Returns how many turns were saved.
+ * only names the kind and a duplicate or update), at the user level, except in a space, which never writes out of itself (spec §5.2, §5.5). An agent's conversation is passed over, whatever its project. A failed save is logged and tried again on the next poll. Returns how many turns were saved.
  */
 export async function directOnce(deps: WorkerDeps): Promise<number> {
   if (!deps.direct) return 0;
@@ -54,7 +54,7 @@ export async function directOnce(deps: WorkerDeps): Promise<number> {
     try {
       const save: SaveDeps = { ...deps.direct(t.conversation_id), source: "direct" };
       await saveMemory(save, {
-        kind: "fact", title: content.slice(0, TITLE_MAX), content, project: t.project ?? UNASSIGNED, quote: text.slice(0, QUOTE_MAX),
+        kind: "fact", title: content.slice(0, TITLE_MAX), content, project: memoryProject(t.project, deps.reflect.profileDefaults ?? []), quote: text.slice(0, QUOTE_MAX),
         source_conversation_id: t.conversation_id, idempotency_key: `direct:${t.id}`,
       });
       saved++;

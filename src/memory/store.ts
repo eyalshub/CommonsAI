@@ -70,12 +70,16 @@ const toBlob = (v: Float32Array | null) => (v ? Buffer.from(v.buffer, v.byteOffs
 const fromDb = (r: DbRow): MemoryRow => ({ ...r, embedding: r.embedding ? new Float32Array(r.embedding.buffer.slice(r.embedding.byteOffset, r.embedding.byteOffset + r.embedding.byteLength)) : null });
 // Audit JSON holds the whole row; the vector as a plain array so it can be read back.
 const auditJson = (r: MemoryRow | undefined) => (r ? JSON.stringify({ ...r, embedding: r.embedding ? Array.from(r.embedding) : null }) : null);
-/** `project is null` for a global scope; P plus global otherwise. `_unassigned` is scoped as global only. A space project (`space:<id>`) sees its own rows plus global rows of kind `preference` only. */
-const scope = (project: string | null, col = "project", kindCol = "kind") =>
+/** What a space reads of the user level (its `space.yaml` `memory.user`). */
+export type SpaceAccess = (spaceId: string) => "preferences" | "off";
+/** `project is null` for a global scope; P plus global otherwise. `_unassigned` is scoped as global only. A space project (`space:<id>`) sees its own rows plus, unless its switch is `off`, global rows of kind `preference`. */
+const scope = (project: string | null, access: SpaceAccess, col = "project", kindCol = "kind") =>
   project === null || project === UNASSIGNED
     ? { sql: `${col} is null`, args: [] as string[] }
     : isSpaceProject(project)
-      ? { sql: `(${col} = ? or (${col} is null and ${kindCol} = 'preference'))`, args: [project] }
+      ? access(project.slice("space:".length)) === "off"
+        ? { sql: `${col} = ?`, args: [project] }
+        : { sql: `(${col} = ? or (${col} is null and ${kindCol} = 'preference'))`, args: [project] }
       : { sql: `(${col} is null or ${col} = ?)`, args: [project] };
 
 export function normalizeText(s: string): string {
@@ -98,8 +102,11 @@ export class MemoryStore {
   private today: () => string; // the configured zone's date, for a default valid_from (M6 §9.1)
   private source: AuditSource | undefined; // the running public call's source, read by writeAudit
 
-  constructor(db: DatabaseSync, mask: (text: string) => string, now: () => string = () => new Date().toISOString(), today: () => string = () => now().slice(0, 10)) {
+  private spaceAccess: SpaceAccess;
+
+  constructor(db: DatabaseSync, mask: (text: string) => string, now: () => string = () => new Date().toISOString(), today: () => string = () => now().slice(0, 10), spaceAccess: SpaceAccess = () => "preferences") {
     this.db = db;
+    this.spaceAccess = spaceAccess;
     this.mask = mask;
     this.now = now;
     this.today = today;
@@ -206,11 +213,13 @@ export class MemoryStore {
     }));
   }
 
-  /** The user takes back a refusal (Stage 2 §11): the row is a memory from now on, with no judge; one dated later waits as scheduled. It has no vector until the next maintenance pass. */
-  admit(id: string, source?: AuditSource): MemoryRow {
+  /** The user takes back a refusal (Stage 2 §11): the row is a memory from now on, with no judge; one dated later waits as scheduled. It has no vector until the next maintenance pass. A `needs_project` row goes into `project`; any other keeps its own. */
+  admit(id: string, source?: AuditSource, project?: string): MemoryRow {
     return this.as(source, () => this.tx(() => {
       const row = this.must(id, "rejected");
-      return this.setValues(id, { state: row.valid_from > this.today() ? "scheduled" : "active", reject_reason: null }, this.now(), "admitted_by_user", row.reject_reason);
+      const needs = row.reject_reason === "needs_project";
+      if (needs && !project) throw new Error(`memory ${id} needs a project`);
+      return this.setValues(id, { ...(needs ? { project: project! } : {}), state: row.valid_from > this.today() ? "scheduled" : "active", reject_reason: null }, this.now(), "admitted_by_user", row.reject_reason);
     }));
   }
 
@@ -238,13 +247,13 @@ export class MemoryStore {
 
   /** Active rows of the project plus global; never `_unassigned`. Most recently updated first. */
   candidates(project: string | null): MemoryRow[] {
-    const s = scope(project);
+    const s = scope(project, this.spaceAccess);
     return this.select(["state = 'active'", s.sql], s.args);
   }
 
   /** Active and scheduled rows of the project plus global: what search sees. */
   visible(project: string | null): MemoryRow[] {
-    const s = scope(project);
+    const s = scope(project, this.spaceAccess);
     return this.select(["state in ('active', 'scheduled')", s.sql], s.args);
   }
 
@@ -252,7 +261,7 @@ export class MemoryStore {
   keyword(query: string, project: string | null, limit: number): { id: string; rank: number }[] {
     const words = normalizeText(query).split(" ").filter(Boolean);
     if (words.length === 0) return [];
-    const s = scope(project, "m.project", "m.kind");
+    const s = scope(project, this.spaceAccess, "m.project", "m.kind");
     return this.db
       .prepare(
         `select m.id, bm25(memories_fts) as rank from memories_fts f join memories m on m.rowid = f.rowid
@@ -427,8 +436,8 @@ export class MemoryStore {
   move(id: string, project: string | null, source?: AuditSource): MemoryRow {
     return this.as(source, () => this.tx(() => {
       const row = this.must(id);
-      // A moved history row would leave its chain split across scopes, and a scheduled one would lose the move at promotion.
-      if (row.state !== "active") throw new Error(`memory ${id} is ${row.state}; move the live row, its history follows`);
+      // A moved history row would leave its chain split across scopes, and a scheduled one with a live row would lose the move at promotion (one with none is saved under its own project).
+      if (row.state !== "active" && !(row.state === "scheduled" && row.superseded_by === null)) throw new Error(`memory ${id} is ${row.state}; move the live row, its history follows`);
       // A history row keeps its updated_at: for a superseded row it is the supersede time expireSuperseded counts from.
       for (const child of this.select(["superseded_by = ?"], [id])) this.setValues(child.id, { project }, child.updated_at, "move", null);
       return this.setValues(id, { project }, this.now(), "move", null);

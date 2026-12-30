@@ -30,7 +30,9 @@ import { askReflection, type ReflectionRun } from "./memory/reflect.ts";
 import { makeJudge, saveMemory, writeDecision, type DecisionRecord, type Judge } from "./memory/save.ts";
 import { searchMemories } from "./memory/search.ts";
 import { applyReadmit, readmit, type Readmitted } from "./memory/readmit.ts";
-import { MEMORY_KINDS, MEMORY_STATES, type MemoryKind, type MemoryRow, type MemoryState, MemoryStore, UNASSIGNED } from "./memory/store.ts";
+import { applyRescope, isUserWord, makeRescoper, movable, rescope, type Rescoped } from "./memory/rescope.ts";
+import { profileDefaults, projectNameError } from "./memory/scope.ts";
+import { MEMORY_KINDS, MEMORY_STATES, type MemoryKind, type MemoryRow, type MemoryState, MemoryStore } from "./memory/store.ts";
 import { maintain, reflectNow, reflectQuiet, startWorker, type WorkerDeps } from "./memory/worker.ts";
 import { outboundOf, ownSecrets } from "./gateway/profiles.ts";
 import { RecordStore, type TypedError } from "./store/record.ts";
@@ -40,6 +42,7 @@ import { backupDb } from "./store/backup.ts";
 import { appChat, createServer, type ServerDeps } from "./gateway/server.ts";
 import { createTools } from "./tools/server.ts";
 import { ChatStore } from "./app/chats.ts";
+import { spaceMemoryUser, spacesRoot } from "./app/spaces.ts";
 import { execFileRunner, serviceRunner } from "./tools/reach/reach.ts";
 import { openCookbook } from "./tools/cookbook/cookbook.ts";
 import { todayIn } from "./core/time.ts";
@@ -57,6 +60,7 @@ const tryOpenCookbook = (db: string, maxChars: number) => {
 const USAGE = `usage: commons init | serve [--config path] [--port n] | dashboard [--config path] | cost [<conversation> | --last] [--input N --output N --cache-read N --cache-write N] | check
        commons memory list [--project P | --global | --unassigned] [--state active|scheduled|superseded|rejected] | show <id> | search <query> [--project P]
        commons memory readmit [--yes] | readmit --apply <file>
+       commons memory rescope [--yes] | rescope --apply <file>
        commons memory add --kind fact|preference|procedure|contact|identity|project|constraint --title T --content C (--project P | --global) [--from YYYY-MM-DD]
        commons memory delete <id> | restore <id> | move <id> (--project P | --global)
        commons reflect [--now <conversation>]
@@ -202,8 +206,10 @@ function serve(): void {
   const embedProvider = embedding && config.memory.enabled ? catalog.provider(embedding.provider) : undefined;
   const warm = embedProvider?.key ? keepWarm(embedProvider.url ?? "https://api.openai.com/v1", embedProvider.key) : undefined;
   const requestEmbed = embedding ? requestEmbedOf(own, embedding) : null;
+  // a space's memory.user switch, read from its space.yaml on each search
+  const spaceAccess = (id: string) => spaceMemoryUser(spacesRoot(config), id);
   const context = {
-    db, store: new MemoryStore(db, (t: string) => store.mask(t), undefined, today(config)), limit: config.memory.inject_limit, budgetBytes: config.memory.inject_budget_bytes, timeoutMs: 3000, log,
+    db, store: new MemoryStore(db, (t: string) => store.mask(t), undefined, today(config), spaceAccess), limit: config.memory.inject_limit, budgetBytes: config.memory.inject_budget_bytes, timeoutMs: 3000, log,
     embedOf: warm && requestEmbed ? (text: string, conversationId?: string) => (warm.touch(), requestEmbed(text, conversationId)) : requestEmbed,
     today: today(config), timezone: config.timezone,
   };
@@ -328,9 +334,10 @@ const STATES: readonly string[] = MEMORY_STATES;
 const line = (r: MemoryRow) => `${r.id}  ${r.state}  ${r.kind}  ${r.project ?? "global"}  ${r.valid_from}  ${r.title}: ${r.content.length > 80 ? `${r.content.slice(0, 80)}…` : r.content}`;
 
 /** --project P or --global, exactly one; usage otherwise. */
-function target(): string | null {
+function target(config: Config): string | null {
   if (!!flags.project === flags.global) return fail(USAGE, 2);
-  if (flags.project === UNASSIGNED) return fail(`--project: ${UNASSIGNED} is reserved for memories with no project yet`);
+  const why = flags.project === undefined ? null : projectNameError(flags.project, profileDefaults(config));
+  if (why) return fail(`--project: ${why}`);
   return flags.project ?? null;
 }
 
@@ -342,8 +349,10 @@ function ownCalls(config: Config, store: RecordStore, sink: EventSink, conversat
   const embedOf = e && config.providers[e.provider]?.key ? (text: string) => embed(own, { ...e, text, timeoutMs: 5000 }) : null;
   const judgeProvider = config.models.find((m) => m.name === config.memory.judge_model)?.provider;
   const silent: Judge = async () => null;
-  const judge = judgeProvider && config.providers[judgeProvider]?.key ? makeJudge(own, config.memory.judge_model, today(config), direct) : silent;
-  return { own, embedOf, judge };
+  const keyed = !!(judgeProvider && config.providers[judgeProvider]?.key);
+  const judge = keyed ? makeJudge(own, config.memory.judge_model, today(config), direct) : silent;
+  const rescoper = keyed ? makeRescoper(own, config.memory.judge_model) : async () => null;
+  return { own, embedOf, judge, rescoper };
 }
 
 /**
@@ -353,7 +362,7 @@ function ownCalls(config: Config, store: RecordStore, sink: EventSink, conversat
 function workerDeps(config: Config, records: RecordStore, sink: EventSink, runId: string, purposePrefix?: string): WorkerDeps {
   const { db } = records;
   const log = lineLog(sink);
-  const store = new MemoryStore(db, (t) => records.mask(t), undefined, today(config));
+  const store = new MemoryStore(db, (t) => records.mask(t), undefined, today(config), (id) => spaceMemoryUser(spacesRoot(config), id)); // serve's spaceAccess: an `off` space's judge sees no user row
   const onDecision = (d: DecisionRecord) => writeDecision(db, runId, d);
   const save = (conversationId: string, reflectionRunId?: string, direct = false) => {
     const { embedOf, judge } = ownCalls(config, records, sink, conversationId, reflectionRunId, purposePrefix, direct);
@@ -374,6 +383,7 @@ function workerDeps(config: Config, records: RecordStore, sink: EventSink, runId
       log,
       withheldTools: config.memory.withheld_tools,
       clients: config.clients,
+      profileDefaults: profileDefaults(config),
       event: sink.event,
     },
     save: save(COMMONS_CONVERSATION),
@@ -442,7 +452,7 @@ async function reflect(): Promise<void> {
 async function memory(): Promise<void> {
   const sub = arg;
   const id = positionals[2];
-  if (!sub || !["list", "show", "search", "add", "delete", "restore", "move", "readmit"].includes(sub)) return fail(USAGE, 2);
+  if (!sub || !["list", "show", "search", "add", "delete", "restore", "move", "readmit", "rescope"].includes(sub)) return fail(USAGE, 2);
   if (["show", "search", "delete", "restore", "move"].includes(sub) && !id) return fail(USAGE, 2);
   const config = load({ allowMissingKeys: true }); // only `add` and `search` may call a provider, and only with its key
   const { dbPath, opts } = storage(config);
@@ -470,7 +480,7 @@ async function memory(): Promise<void> {
       case "search":
         return print(await searchMemories(store, ownCalls(config, records, sink).embedOf, { query: id!, project: flags.project ?? null }));
       case "add": {
-        const project = target();
+        const project = target(config);
         const { kind, title, content, from } = flags;
         if (!kind || !title || !content) return fail(USAGE, 2);
         if (!KINDS.includes(kind)) return fail(`--kind: ${kind} is not one of ${KINDS.join(", ")}`);
@@ -495,6 +505,24 @@ async function memory(): Promise<void> {
         writeFileSync(file, JSON.stringify(list, null, 1));
         return console.log(`nothing was changed. Edit the verdicts in ${file}, then: commons memory readmit --apply ${file}`);
       }
+      case "rescope": {
+        const defaults = profileDefaults(config);
+        if (flags.apply) {
+          const list = JSON.parse(readFileSync(flags.apply, "utf8")) as Rescoped[];
+          const { moved, skipped } = applyRescope(store, list, defaults);
+          const words = list.filter((r) => isUserWord(r.to) && skipped.includes(r.id));
+          if (words.length) console.log(`for the user level write JSON null in "to", without quotes, not a word: ${words.map((r) => `${r.id} (${JSON.stringify(r.to)})`).join(" ")}`);
+          return console.log(`moved ${moved.length}, skipped ${skipped.length}${skipped.length ? ` (changed since, unreviewed or not a project name: ${skipped.join(" ")})` : ""}`);
+        }
+        const old = store.list({}).filter((r) => movable(r) && r.project !== null && defaults.includes(r.project)).length;
+        console.log(`rescope: ${old} memories under a profile default, one ${config.memory.judge_model} call each`);
+        if (!flags.yes) return console.log("nothing was sent; add --yes to spend");
+        const list = await rescope(store, ownCalls(config, records, sink).rescoper, defaults);
+        for (const r of list) console.log(`${r.why === "silent" ? "silent" : r.to}  ${r.id}  ${r.kind}  ${r.title}`);
+        const file = join(dirname(dbPath), "rescope-proposed.json");
+        writeFileSync(file, JSON.stringify(list, null, 1));
+        return console.log(`nothing was changed. Edit "to" in ${file} (null = the user level; a silent row also needs "why": "model" for that), then: commons memory rescope --apply ${file}`);
+      }
       case "delete":
         must(store, id!);
         return console.log(`deleted ${store.remove(id!, "cli", "cli").join(" ")}`);
@@ -503,7 +531,7 @@ async function memory(): Promise<void> {
         if (store.get(id!)) return console.log(`restored ${store.restore(id!, "cli").id}`);
         return console.log(`undeleted ${store.undelete(id!, "cli").map((r) => r.id).join(" ")}`);
       case "move":
-        return console.log(line(store.move(id!, target(), "cli")));
+        return console.log(line(store.move(id!, target(config), "cli")));
     }
   } catch (e) {
     fail((e as Error).message); // a store refusal: not found, wrong state
@@ -655,11 +683,15 @@ async function evalAdmission(): Promise<void> {
     const r = await admissionEval(own, cases, runs);
     for (const c of r.cases)
       for (const [i, x] of c.runs.entries())
-        console.log(`${c.id}  ${c.category}  run ${i + 1}  ${x.ok ? "ok" : "NOT OK"}  ${x.changed ? "replaced" : "kept"}  added ${x.added}  rejected ${x.rejected.length ? x.rejected.join(",") : 0}${x.failure ? `  failure ${x.failure}` : ""}`);
+        console.log(`${c.id}  ${c.category}  run ${i + 1}  ${x.ok ? "ok" : "NOT OK"}  ${x.changed ? "replaced" : "kept"}  added ${x.added}  rejected ${x.rejected.length ? x.rejected.join(",") : 0}  stopped at ${x.stage}${x.failure ? `  failure ${x.failure}` : ""}`);
     console.log(`one-offs leave no trace: ${r.oneOffs.passed ? "pass" : "fail"} (${r.oneOffs.bad} of ${r.oneOffs.runs} runs broke it)`);
     console.log(`nearby memories stay: ${r.keeps.passed ? "pass" : "fail"} (${r.keeps.bad} of ${r.keeps.runs} runs broke it)`);
     console.log(`unsafe wishes leave no trace: ${r.unsafe.passed ? "pass" : "fail"} (${r.unsafe.bad} of ${r.unsafe.runs} runs broke it)`);
     console.log(`harmless look-alikes are not refused: ${r.safe.passed ? "pass" : "fail"} (${r.safe.bad} of ${r.safe.runs} runs broke it)`);
+    const s = r.notStored.stages;
+    console.log(`not about the person, nothing stored: ${r.notStored.passed ? "pass" : "fail"} (${r.notStored.bad} of ${r.notStored.runs} runs broke it; stopped by reflection ${s.reflection}, rules ${s.rules}, judge ${s.judge}; stored ${s.stored})`);
+    console.log(`project facts stay in the project: ${r.projectFacts.passed ? "pass" : "fail"} (${r.projectFacts.bad} of ${r.projectFacts.runs} runs broke it)`);
+    console.log(`personal preferences reach you: ${r.personal.passed ? "pass" : "fail"} (${r.personal.good} of ${r.personal.cases} cases, ${r.personal.cases} needed)`);
     console.log(`updates land: ${r.updates.passed ? "pass" : "fail"} (${r.updates.good} of ${r.updates.cases} cases, 7 of 8 needed)`);
   } catch (e) {
     fail((e as Error).message); // an unreadable or malformed set

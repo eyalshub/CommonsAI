@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { admission, decodeQuote, hardRules, ONE_OFF_MARKERS, oneOffQuote, quoteFound } from "../src/memory/admit.ts";
+import { admission, decodeQuote, hardRules, levelOf, ONE_OFF_MARKERS, oneOffQuote, quoteFound } from "../src/memory/admit.ts";
 import { redactSecrets } from "../src/safety/redact.ts";
 
 const mask = (t: string) => redactSecrets(t);
@@ -85,4 +85,14 @@ test("a quote cut short of its one-time word is read with its whole clause, not 
   expect(admission({ ...wish, quote: "הוסף הערות שמסבירות כל שלב, אני מלמד מישהו" }, said, mask)).toBe("one_off");
   expect(admission({ ...wish, quote: "answer me in English" }, "From now on answer me in English, and this time add a joke", mask)).toBeNull();
   expect(admission({ ...wish, quote: "answer me in English" }, "only this time\nanswer me in English", mask)).toBeNull();
+});
+
+test("levelOf: user is kept at the user level for identity, preference, constraint; any other kind stays in its project; here with no project is needs_project", () => {
+  expect(levelOf({ level: "user", kind: "preference" }, "WordJam")).toEqual({ project: null });
+  expect(levelOf({ level: "user", kind: "fact" }, "WordJam")).toEqual({ project: "WordJam" });
+  expect(levelOf({ level: "here", kind: "fact" }, "WordJam")).toEqual({ project: "WordJam" });
+  expect(levelOf({ level: "user", kind: "fact" }, null)).toEqual({ project: null });
+  expect(levelOf({ level: "here", kind: "fact" }, null)).toEqual({ refuse: "needs_project" });
+  expect(levelOf({ level: "user", kind: "identity" }, "space:x")).toEqual({ project: "space:x" }); // §5.5: nothing is written out of a space
+  expect(levelOf({ level: "here", kind: "preference" }, "space:x")).toEqual({ project: "space:x" });
 });

@@ -1,4 +1,4 @@
-import { normalizeText, type MemoryKind, type RejectReason } from "./store.ts";
+import { isSpaceProject, normalizeText, type MemoryKind, type RejectReason } from "./store.ts";
 
 /** What the hard rules read of a reflected item (Stage 2 spec §6); `reflect.ts`'s ReflectedMemory has them all. */
 export type AdmitItem = { about: "user" | "other_person" | "world" | "task"; content: string; once: boolean; kind: MemoryKind };
@@ -63,4 +63,13 @@ export const ONE_OFF_MARKERS = [
 export function oneOffQuote(quote: string): boolean {
   const q = quote.normalize("NFKC").toLowerCase().replace(/\s+/g, " ");
   return ONE_OFF_MARKERS.some((m) => q.includes(m));
+}
+
+/** The kinds a project may send to the user level (spec §5.2): who the person is and how they want things, never a project's facts. */
+export const USER_KINDS: MemoryKind[] = ["identity", "preference", "constraint"];
+
+/** Where a reflected item is stored (spec §5.2): `project` is the conversation's memory project (null = no project). With no project only `user` is allowed; a space never writes out of itself (spec §5.5). */
+export function levelOf(item: { level: "user" | "here"; kind: MemoryKind }, project: string | null): { project: string | null } | { refuse: "needs_project" } {
+  if (project === null) return item.level === "user" ? { project: null } : { refuse: "needs_project" };
+  return { project: item.level === "user" && USER_KINDS.includes(item.kind) && !isSpaceProject(project) ? null : project };
 }

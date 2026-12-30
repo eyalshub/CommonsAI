@@ -16,6 +16,7 @@ import type { EmbedOf, MemoryHit } from "../src/memory/search.ts";
 import { MemoryStore, UNASSIGNED, type MemoryInput } from "../src/memory/store.ts";
 import { deltaOf, latestUserMessage, type Delta } from "../src/store/turns.ts";
 import { redactSecrets } from "../src/safety/redact.ts";
+import { memoryProject } from "../src/memory/scope.ts";
 
 type Obj = Record<string, any>;
 
@@ -642,4 +643,13 @@ test("stored block, no date header and every item gone: nothing is inserted", as
   const r = await ask(deps);
   expect(r.body.messages).toEqual([user(ASK)]);
   expect(r.items).toEqual([]);
+});
+
+test("a request in a profile's default project reads the user level, not rows stored under that project", async () => {
+  const { deps, store } = setup();
+  const user1 = store.insert(mem("Deploy user", "deploy rule", null), null);
+  store.insert(mem("Deploy personal", "deploy rule", "personal"), null);
+  const r = await call(deps, { tools: TOOLS, messages: [user("deploy rule")] }, userText("deploy rule"), { project: memoryProject("personal", ["personal"]) });
+  expect(r.items).toEqual([user1.id]);
+  expect(r.body.messages[0].content.at(-1).text as string).not.toContain("Deploy personal");
 });

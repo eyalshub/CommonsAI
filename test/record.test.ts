@@ -3,7 +3,7 @@ import { mkdtempSync, mkdirSync, readFileSync, existsSync, writeFileSync } from 
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { migrateTo, openDb } from "../src/store/db.ts";
+import { migrateTo, openDb, SCHEMA_VERSION } from "../src/store/db.ts";
 import { RecordStore, type RequestRecord } from "../src/store/record.ts";
 import { requestShape } from "../src/store/shape.ts";
 import { LEGACY_RUN } from "../src/store/runs.ts";
@@ -326,7 +326,7 @@ test("schema 12: a schema-11 db gains request_meta.switch_reason (old rows NULL)
     insert into request_meta(request_id, run_id, ok, provider_kind) values ('r1', 'legacy', 1, 'anthropic');`);
   v11.close();
   const db = openDb(path);
-  expect(db.prepare("select max(version) as v from schema_version").get()).toEqual({ v: 18 });
+  expect(db.prepare("select max(version) as v from schema_version").get()).toEqual({ v: 20 });
   expect(columns(db, "request_meta")).toContain("switch_reason");
   expect(db.prepare("select switch_reason from request_meta where request_id = 'r1'").get()).toEqual({ switch_reason: null });
   expect(db.prepare("select request_id, gap_ms, cache_read from request_gaps order by seq").all()).toEqual([
@@ -381,10 +381,10 @@ test("schema 4: fresh database has the new columns (schema_version now 13); reop
   const db = openDb(path);
   expect(columns(db, "request_meta")).toEqual(expect.arrayContaining(["tools_offered", "tools_bytes", "system_bytes", "tools_names"]));
   expect(columns(db, "tool_calls")).toEqual(expect.arrayContaining(["result_chars", "result_error"]));
-  expect(db.prepare("select max(version) as v from schema_version").get()).toEqual({ v: 18 });
+  expect(db.prepare("select max(version) as v from schema_version").get()).toEqual({ v: 20 });
   db.close();
   const again = openDb(path);
-  expect(again.prepare("select count(*) as n from schema_version").get()).toEqual({ n: 18 });
+  expect(again.prepare("select count(*) as n from schema_version").get()).toEqual({ n: 20 });
   again.close();
 });
 
@@ -395,7 +395,7 @@ test("schema 5: a database at schema 4 gains route_decisions, rows kept; a fresh
   v4.exec("insert into conversations(id, conversation_key, client, first_at, last_at) values ('cv1', 'k', 'other', '2026-11-01T00:00:00Z', '2026-11-01T00:00:00Z')");
   v4.close();
   const db = openDb(path);
-  expect(db.prepare("select max(version) as v from schema_version").get()).toEqual({ v: 18 });
+  expect(db.prepare("select max(version) as v from schema_version").get()).toEqual({ v: 20 });
   expect(columns(db, "route_decisions")).toEqual(["id", "conversation_id", "at", "tier", "model", "decided_by", "reason", "confidence", "classifier_request_id", "family", "score", "rung", "pool", "pick", "classifier_model", "classifier_prompt", "judgment_id", "provisional", "weighting", "borrowed"]); // + routing ladder schema 6, + Jev router schema 8
   expect(db.prepare("select count(*) as n from conversations").get()).toEqual({ n: 1 });
   db.close();
@@ -484,7 +484,7 @@ test("migration 7 adds turn_key and user_index", () => {
   v6.exec("insert into turns(id, conversation_id, idx, started_seq, prompt_text, status) values ('tn1', 'cv1', 1, 1, 'hi', 'open')");
   v6.close();
   const db = openDb(path);
-  expect(db.prepare("select max(version) as v from schema_version").get()).toEqual({ v: 18 });
+  expect(db.prepare("select max(version) as v from schema_version").get()).toEqual({ v: 20 });
   expect(columns(db, "turns")).toEqual(expect.arrayContaining(["turn_key", "user_index"]));
   expect(db.prepare("select id, turn_key, user_index from turns").all()).toEqual([{ id: "tn1", turn_key: null, user_index: null }]);
   db.close();
@@ -517,7 +517,7 @@ test("schema 14: a schema-13 db keeps its memories (ids, rowids, FTS hits) and a
   v13.exec("insert into memory_audit_meta(audit_id, source) values ('a1', 'cli'), ('a2', 'reflection'), ('a3', 'dashboard')");
   v13.close();
   const db = openDb(path);
-  expect(db.prepare("select max(version) as v from schema_version").get()).toEqual({ v: 18 });
+  expect(db.prepare("select max(version) as v from schema_version").get()).toEqual({ v: 20 });
   expect(db.prepare("select id, rowid from memories order by id").all()).toEqual(rowids);
   expect(db.prepare("select id, superseded_by, quote, reject_reason from memories order by id").all()).toEqual([
     { id: "m_b", superseded_by: null, quote: null, reject_reason: null }, { id: "m_c", superseded_by: "m_b", quote: null, reject_reason: null }, { id: "m_d", superseded_by: null, quote: null, reject_reason: null },
@@ -580,5 +580,22 @@ test("schema 17: a database at schema 16 keeps its memories (quote, reason, vect
   expect([hits("haifa"), hits("eilat")]).toEqual([[], [{ id: "m_a" }]]);
   expect(() => db.exec("update memories set reject_reason = 'nope' where id = 'm_a'")).toThrow();
   expect(db.prepare("pragma foreign_key_check").all()).toEqual([]);
+  db.close();
+});
+
+test("schema 19 accepts reject_reason needs_project: a schema 18 database is migrated", () => {
+  const path = join(mkdtempSync(join(tmpdir(), "commons-v17-")), "commons.db");
+  const old = new DatabaseSync(path);
+  migrateTo(old, 17);
+  // The rebuilds use today's reason list, so give the empty table the check a real schema 17 file has.
+  const { sql } = old.prepare("select sql from sqlite_master where name = 'memories'").get() as { sql: string };
+  old.exec("drop table memories");
+  old.exec(sql.replace("'needs_project',", ""));
+  const add = "insert into memories(id, kind, title, content, state, valid_from, confidence, created_at, updated_at, reject_reason) values ('m_a', 'fact', 't', 'c', 'rejected', 'd', 50, 't', 't', 'needs_project')";
+  expect(() => old.exec(add)).toThrow(/CHECK/);
+  old.close();
+  const db = openDb(path);
+  db.exec(add);
+  expect(SCHEMA_VERSION).toBe(20);
   db.close();
 });

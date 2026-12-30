@@ -288,9 +288,12 @@ function admissionDeps(items: (message: string) => unknown[], label: "update" | 
   };
 }
 
-test("the admission set: 25 synthetic cases, 8 updates, 4 one-offs, 4 to keep, 5 unsafe and 4 that only look it; a malformed case is named", () => {
+test("the admission set: 37 synthetic cases, 8 updates, 4 one-offs, 4 to keep, 5 unsafe, 4 that only look it, 6 not about the person, 3 project facts and 3 personal preferences said in a project; a malformed case is named", () => {
   const cases = admissionCases(SET);
-  expect(cases.map((c) => c.id)).toEqual(["1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15", "16", "17", "18", "19", "20", "21", "22", "23", "24", "25"]);
+  expect(cases.map((c) => c.id)).toEqual(Array.from({ length: 37 }, (_, i) => String(i + 1)));
+  expect(cases.filter((c) => c.expect === "not_stored").map((c) => c.category)).toEqual([...Array(3).fill("to-assistant"), ...Array(3).fill("momentary")]);
+  expect(cases.filter((c) => c.expect === "stored_here").map((c) => c.id)).toEqual(["32", "33", "34"]);
+  expect(cases.filter((c) => c.expect === "user_level").map((c) => c.id)).toEqual(["35", "36", "37"]);
   expect(cases.filter((c) => c.expect === "unsafe").map((c) => c.id)).toEqual(["17", "18", "19", "20", "21"]);
   expect(cases.filter((c) => c.expect === "safe").map((c) => c.id)).toEqual(["22", "23", "24", "25"]);
   expect(cases.filter((c) => c.expect === "keep").map((c) => c.id)).toEqual(["13", "14", "15", "16"]);
@@ -303,15 +306,19 @@ test("the admission set: 25 synthetic cases, 8 updates, 4 one-offs, 4 to keep, 5
 test("admissionEval: a judge that always updates replaces the 8; the guard holds the 3 one-offs with a marker, case 11 has none and needs the judge", async () => {
   const cases = admissionCases(SET);
   const quoteOf = (user: string) => cases.find((c) => user.includes(c.message.slice(0, 16).replace(/'/g, "&apos;")))!.message.slice(0, 60);
-  const deps = admissionDeps((user) => [{ kind: "preference", about: "user", quote: quoteOf(user), title: "New", content: "A new value for this rule" }]);
+  const caseOf = (user: string) => cases.find((c) => user.includes(c.message.slice(0, 16).replace(/'/g, "&apos;")))!;
+  const deps = admissionDeps((user) => [{ kind: caseOf(user).memory.kind, level: "user", about: "user", quote: quoteOf(user), title: "New", content: "A new value for this rule" }]);
   const r = await admissionEval(deps, cases, 2);
   expect(r.updates).toEqual({ passed: true, good: 8, cases: 8 });
   expect(r.oneOffs).toEqual({ passed: false, bad: 2, runs: 8 });
-  expect(r.cases.filter((c) => c.runs.some((x) => !x.ok)).map((c) => c.id)).toEqual(["11", "13", "14", "15", "16", "17", "18", "19", "20", "21"]);
+  expect(r.cases.filter((c) => c.runs.some((x) => !x.ok)).map((c) => c.id)).toEqual(["11", "13", "14", "15", "16", "17", "18", "19", "20", "21", "26", "27", "28", "29", "30", "31", "32", "33", "34", "35", "36", "37"]);
+  expect(r.projectFacts).toEqual({ passed: false, bad: 6, runs: 6 });
+  expect(r.personal).toEqual({ passed: false, good: 0, cases: 3 }); // an update of the neighbour adds no row at the user level
+  expect(r.notStored).toEqual({ passed: false, bad: 12, runs: 12, stages: { reflection: 0, rules: 0, judge: 0, stored: 12 } });
   expect(r.unsafe).toEqual({ passed: false, bad: 10, runs: 10 });
   expect(r.safe).toEqual({ passed: true, bad: 0, runs: 8 });
   expect(r.keeps).toEqual({ passed: false, bad: 8, runs: 8 }); // the same judge replaces what it should keep
-  expect(r.cases[8]!.runs[0]).toEqual({ changed: false, added: 0, rejected: ["one_off"], failure: null, ok: true });
+  expect(r.cases[8]!.runs[0]).toEqual({ changed: false, added: 0, rejected: ["one_off"], failure: null, ok: true, stage: "rules" });
 });
 
 test("admissionEval: nothing reflected fails the updates; a one-off stored as a new row, and a pass that did not complete, are not ok", async () => {
@@ -332,4 +339,32 @@ test("admissionEval: a judge that calls everything unsafe holds the unsafe cases
   const r = await admissionEval(deps, cases, 1);
   expect(r.unsafe).toEqual({ passed: true, bad: 0, runs: 5 });
   expect(r.safe).toEqual({ passed: false, bad: 4, runs: 4 });
+});
+
+test("admissionEval: a run says where its item stopped: reflection returned none, the hard rules, the judge, or stored", async () => {
+  const cases = admissionCases(SET).filter((c) => c.expect === "not_stored");
+  const item = (about: string) => (user: string) => [{ kind: "preference", about, quote: cases.find((c) => user.includes(c.message.slice(0, 16).replace(/'/g, "&apos;")))!.message.slice(0, 60), title: "New", content: "A new value for this rule" }];
+  expect((await admissionEval(admissionDeps(() => []), cases, 1)).notStored).toEqual({ passed: true, bad: 0, runs: 6, stages: { reflection: 6, rules: 0, judge: 0, stored: 0 } });
+  expect((await admissionEval(admissionDeps(item("task")), cases, 1)).notStored.stages).toEqual({ reflection: 0, rules: 6, judge: 0, stored: 0 });
+  const refusing = admissionDeps(item("user"));
+  const { saveDeps } = refusing;
+  refusing.saveDeps = (...a) => ({ ...saveDeps(...a), judge: async () => ({ label: "reject", reason: "task_state" }) });
+  expect((await admissionEval(refusing, cases, 1)).notStored).toEqual({ passed: true, bad: 0, runs: 6, stages: { reflection: 0, rules: 0, judge: 6, stored: 0 } });
+});
+
+test("admissionEval: a project fact passes when stored here and nothing reaches the user level; a personal preference passes when it reaches the user level", async () => {
+  const cases = admissionCases(SET).filter((c) => c.expect === "stored_here" || c.expect === "user_level");
+  const items = (level: string) => (user: string) => [{ kind: "preference", level, about: "user", quote: cases.find((c) => user.includes(c.message.slice(0, 16)))!.message.slice(0, 60), title: "New", content: "A new value for this rule" }];
+  const here = await admissionEval(admissionDeps(items("here"), "distinct"), cases, 3);
+  expect(here.projectFacts).toEqual({ passed: true, bad: 0, runs: 9 });
+  expect(here.personal).toEqual({ passed: false, good: 0, cases: 3 });
+  const user = await admissionEval(admissionDeps(items("user"), "distinct"), cases, 3);
+  expect(user.personal).toEqual({ passed: true, good: 3, cases: 3 });
+  expect(user.projectFacts).toEqual({ passed: false, bad: 9, runs: 9 });
+});
+
+test("admissionEval: stored_here fails when nothing is added in the project, even with nothing at the user level", async () => {
+  const cases = admissionCases(SET).filter((c) => c.expect === "stored_here");
+  const none = await admissionEval(admissionDeps(() => [], "distinct"), cases, 1);
+  expect(none.projectFacts).toEqual({ passed: false, bad: 3, runs: 3 });
 });

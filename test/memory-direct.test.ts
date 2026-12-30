@@ -48,7 +48,7 @@ test("a direct turn is saved on the poll, before the conversation is quiet, once
   await w.tick();
   await w.tick();
   await w.stop();
-  expect(s.store.list({})).toMatchObject([{ kind: "preference", title: "I use pnpm", content: "I use pnpm", quote: "I use pnpm", project: "shop", state: "active", source_conversation_id: "cv_0", recorded_by: null }]);
+  expect(s.store.list({})).toMatchObject([{ kind: "preference", title: "I use pnpm", content: "I use pnpm", quote: "I use pnpm", project: null, state: "active", source_conversation_id: "cv_0", recorded_by: null }]);
   expect(s.decisions).toMatchObject([{ source: "direct", outcome: "created" }]);
   expect(s.db.prepare("select idempotency_key from memory_saves").all()).toEqual([{ idempotency_key: "direct:t_0" }]);
 });
@@ -60,15 +60,15 @@ test("a judge that answers reject or one_off, or is silent, still yields an acti
     expect(s.store.list({})).toMatchObject([{ state: "active", kind: "fact" }]);
   }
   const s = setup([{ text: "Remember: this time answer in English" }], (all) => ({ label: "update", target: all[0]!.id, kind: "preference" }));
-  s.store.insert({ kind: "preference", title: "Answer language", content: "Always answer in English or Hebrew", project: "shop" }, null);
+  s.store.insert({ kind: "preference", title: "Answer language", content: "Always answer in English or Hebrew", project: null }, null);
   await directOnce(s.deps);
   expect(s.store.list({}).map((r) => r.state).sort()).toEqual(["active", "superseded"]);
 });
 
-test("a space turn saves into its space, a turn with no project is unassigned; a skipped project and a turn older than a day are passed over", async () => {
+test("a space turn saves into its space, a turn with no project at the user level; a skipped project and a turn older than a day are passed over", async () => {
   const s = setup([{ text: "Remember that I cook on Fridays", project: "space:x" }, { text: "Remember that I run daily", project: null }, { text: "Remember that a", project: "smoke" }, { text: "Remember that b", at: "2026-10-20T11:00:00.000Z" }]);
   await directOnce(s.deps);
-  expect(s.store.list({}).map((r) => r.project).sort()).toEqual(["_unassigned", "space:x"]);
+  expect(s.store.list({}).map((r) => r.project).sort()).toEqual([null, "space:x"]);
 });
 
 test("a failed save is logged, does not stop the others, and is tried again on the next poll", async () => {
@@ -98,4 +98,29 @@ test("an agent's \"remember that\" is not a direct save, whatever its project; t
   s.deps.reflect.clients = { openclaw: { mode: "agent" }, app: { mode: "chat" } } as unknown as ReflectDeps["clients"];
   expect(await directOnce(s.deps)).toBe(1);
   expect(s.store.list({})).toMatchObject([{ content: "I like tea", recorded_by: null }]);
+});
+
+test("a \"remember that\" said inside a project saves at the user level", async () => {
+  const s = setup([{ text: "remember that I like short answers", project: "WordJam" }]);
+  await directOnce(s.deps);
+  expect(s.store.list({}).map(({ content, project }) => ({ content, project }))).toEqual([{ content: "I like short answers", project: null }]);
+});
+
+test("in a real project a preference goes to the user level and any other kind stays in the project; a profile default is no project", async () => {
+  const s = setup([{ text: "remember that this repo deploys with rsync", project: "WordJam" }, { text: "remember that my plan is ready", project: "personal" }], () => ({ label: "distinct", kind: "fact" }));
+  (s.deps.reflect as { profileDefaults?: string[] }).profileDefaults = ["personal"];
+  await directOnce(s.deps);
+  expect(s.store.list({}).map(({ content, project }) => ({ content, project })).sort((a, b) => a.content.localeCompare(b.content))).toEqual([
+    { content: "my plan is ready", project: null },
+    { content: "this repo deploys with rsync", project: "WordJam" },
+  ]);
+});
+
+test("in a space whose memory.user is off, a user-level row is not seen: the same words are saved in the space", async () => {
+  const s = setup([{ text: "remember that I like short answers", project: "space:s" }]);
+  const store = new MemoryStore(s.db, (t) => t, () => NOW, undefined, () => "off");
+  store.insert({ kind: "preference", title: "I like short answers", content: "I like short answers", project: null }, null);
+  s.deps.direct = () => ({ store, ...s.deps.save });
+  await directOnce(s.deps);
+  expect(store.list({}).map(({ project }) => project).sort()).toEqual([null, "space:s"]);
 });

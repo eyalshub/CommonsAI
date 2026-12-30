@@ -223,8 +223,8 @@ export function actionRequest(action, id, input, kind = "memory") {
     case "restore":
     case "undelete": // the server dispatches as the CLI does: a row still here is restored, a missing one undeleted
       return { path: `${at}/restore`, body: {} };
-    case "admit":
-      return { path: `${at}/admit`, body: {} };
+    case "admit": // global: a row under a profile default comes back at the user level
+      return { path: `${at}/admit`, body: input.global ? { project: null } : given({ project: input.project }) };
     case "flag":
       return { path: "annotations", body: given({ target_kind: kind, target_id: id, label: input.label, ref_id: input.ref_id, note: input.note }) };
     case "run":
@@ -319,7 +319,7 @@ export { estimateView };
  * A spending action shows the server's estimate (`GET estimate`) before Yes, and Yes stays off while it is missing or says refused.
  * `kind` is a flag's target kind (default memory); `defaults` pre-fill the form (turn range, models, request).
  * @typedef {{ action: string, id: string | null, kind?: string, defaults?: Record<string, string>, memory?: any, chain?: any[], project?: string, onDone: (result: any) => void }} ActProps
- * @typedef {{ step: string, input: any, busy: boolean, result: any, error: Error | null, est: any, estError: Error | null }} ActState
+ * @typedef {{ step: string, input: any, busy: boolean, result: any, error: Error | null, est: any, estError: Error | null, stranded: boolean }} ActState
  */
 export class Act extends Dialog {
   /** @param {ActProps} props */
@@ -328,7 +328,7 @@ export class Act extends Dialog {
     /** @type {ActProps} */
     this.props = props;
     /** @type {ActState} */
-    this.state = { step: "closed", input: {}, busy: false, result: null, error: null, est: null, estError: null };
+    this.state = { step: "closed", input: {}, busy: false, result: null, error: null, est: null, estError: null, stranded: false };
     this.open = () => (this.formless() ? this.check({}) : this.setState({ step: "form", input: {}, error: null }));
     this.close = () => {
       this.asked = null;
@@ -349,7 +349,9 @@ export class Act extends Dialog {
       try {
         this.setState({ step: "done", result: await post(path, body), busy: false });
       } catch (err) {
-        this.setState({ error: /** @type {Error} */ (err), busy: false });
+        // a rejected row under a profile default: the server asks for a project or the user level, so the form opens with its answer
+        const stranded = this.props.action === "admit" && /profile default: name a project/.test(/** @type {Error} */ (err).message);
+        this.setState({ error: /** @type {Error} */ (err), busy: false, ...(stranded ? { stranded, step: "form" } : {}) });
       }
     };
     this.finish = () => {
@@ -362,7 +364,8 @@ export class Act extends Dialog {
   /** An action that needs no input goes straight to its confirmation. */
   formless() {
     const { action, id } = this.props;
-    return ["delete", "restore", "undelete", "admit", "benchmark_remove"].includes(action) || ((action === "run" || action === "eval") && id !== null);
+    if (action === "admit") return this.props.memory?.reject_reason !== "needs_project" && !this.state.stranded;
+    return ["delete", "restore", "undelete", "benchmark_remove"].includes(action) || ((action === "run" || action === "eval") && id !== null);
   }
 
   /** The confirmation for this input, with the estimate when the action may spend. @param {Record<string, any>} input */
@@ -374,6 +377,10 @@ export class Act extends Dialog {
   fields() {
     const { action, memory, project, id, kind = "memory", defaults = {} } = this.props;
     const d = (/** @type {string} */ k) => defaults[k] ?? "";
+    if (action === "admit")
+      return this.state.stranded
+        ? html`${field("project", "Project", { maxLength: 200 })} <label><input type="checkbox" name="global" /> global (every project)</label>`
+        : field("project", "Project", { required: true, maxLength: 200 });
     if (action === "run") return field("conversation_id", "Conversation", { required: true, value: d("conversation_id"), size: 30 });
     if (action === "dry_run")
       return html`${id === null ? field("conversation_id", "Conversation", { required: true, value: d("conversation_id"), size: 30 }) : null}
@@ -411,7 +418,7 @@ export class Act extends Dialog {
     if (step === "closed") return html`<button type="button" onClick=${this.open}>${t("memory.opener", { label })}</button>`;
     if (step === "form")
       return html`<form class="action filters row" onSubmit=${this.review} aria-label=${label}>${this.fields()}
-        <button type="submit">${t("memory.review")}</button> <button type="button" onClick=${this.close}>${t("memory.cancel")}</button></form>`;
+        <${ErrorBox} error=${this.state.error} /><button type="submit">${t("memory.review")}</button> <button type="button" onClick=${this.close}>${t("memory.cancel")}</button></form>`;
     if (step === "confirm")
       return html`<div class="action" role="group" aria-label=${`${label}: confirm`}>
         <p dir="auto">${confirmText(action, { memory, chain, input, id, kind })}</p>

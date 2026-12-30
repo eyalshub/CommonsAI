@@ -2270,6 +2270,52 @@ test("space chat: a chat's space is fixed (another space, or one on a General ch
   expect(gb.status).toBe(400);
   expect(await gb.text()).toContain("a chat's space is fixed");
 });
+test("project chat: the first turn's project is the conversation's and is fixed; with space_id, a space: name or a profile default → 400", async () => {
+  const chat = await startApp({ web: {}, clients: { openwebui: CHAT_CLIENTS.openwebui! } }); // the app shares its profile default, as the live config does
+  const first = await appEvents(await chat({ ...APP_BODY, project: " WordJam " })); // trimmed
+  expect(projectOf()).toBe("WordJam");
+  expect(spaceChats().projectOf("tab_abc12345")).toBe("WordJam");
+  const next = { ...APP_BODY, parent_id: named(first, "commons.done").message_id as string, parts: say("more") };
+  let calls = c.mock.calls.length;
+  for (const project of ["Other", null]) {
+    const moved = await chat({ ...next, project });
+    expect(moved.status).toBe(400);
+    expect(await moved.text()).toContain("project: a chat's project is fixed");
+  }
+  expect(c.mock.calls.length).toBe(calls);
+  const same = named(await appEvents(await chat({ ...next, project: "WordJam" })), "commons.done");
+  await appEvents(await chat({ ...next, parent_id: same.message_id as string })); // no field: the stored project
+  expect(projectOf()).toBe("WordJam");
+  // a chat created with no project stays project-less
+  const none = named(await appEvents(await chat({ ...APP_BODY, chat_id: "tab_none1234" })), "commons.done");
+  expect(spaceChats().projectOf("tab_none1234")).toBeNull();
+  expect((await chat({ ...APP_BODY, chat_id: "tab_none1234", parent_id: none.message_id as string, parts: say("x"), project: "WordJam" })).status).toBe(400);
+  expect((c.db.prepare("select project from conversations where id = ?").get(conversationIdOf("tab_none1234")) as Obj).project).toBe("personal");
+  mkSpace();
+  calls = c.mock.calls.length;
+  for (const [body, why] of [
+    [{ chat_id: "tab_new12345", space_id: "cook", project: "WordJam" }, "project: a chat in a space has the space's project"],
+    [{ chat_id: "tab_new12345", project: "space:cook" }, "project: a space: name belongs to a space"],
+    [{ chat_id: "tab_new12345", project: "personal" }, "project: personal is a profile default"],
+  ] as const) {
+    const res = await chat({ ...APP_BODY, ...body });
+    expect(res.status).toBe(400);
+    expect(await res.text()).toContain(why);
+  }
+  expect(c.mock.calls.length).toBe(calls);
+});
+test("project chat: with no chat row yet, a conversation already recorded under the chat's id keeps its project; another one → 400 before any call", async () => {
+  const chat = await startApp({ web: {}, clients: { openwebui: CHAT_CLIENTS.openwebui! } });
+  const at = new Date().toISOString();
+  c.db.prepare("insert into conversations(id, conversation_key, client, project, first_at, last_at) values (?, 'k', 'app', 'WordJam', ?, ?)").run(conversationIdOf("tab_orphan12"), at, at);
+  const calls = c.mock.calls.length;
+  for (const project of ["Other", null]) {
+    const res = await chat({ ...APP_BODY, chat_id: "tab_orphan12", project });
+    expect(res.status).toBe(400);
+    expect(await res.text()).toContain("project: a chat's project is fixed");
+  }
+  expect(c.mock.calls.length).toBe(calls);
+});
 const upstreamSystemAt = (i: number) => (JSON.parse(String(c.mock.calls[i]!.raw)) as Obj).messages[0].content as string;
 
 test("space chat: a requested tool must be granted and still requested; broken 409, unknown 404; nothing paid before", async () => {

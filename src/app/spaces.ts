@@ -25,6 +25,8 @@ export type SpaceDef = {
   tools: string[];
   budget: { per_reply_usd: number | null; max_delegations: number; max_steps: number };
   schedules: unknown[];
+  /** What the space reads of the user level: its preferences (default) or nothing. */
+  memory: { user: "preferences" | "off" };
 };
 export type Space = { id: string; def: SpaceDef; lead: AgentFile; agents: AgentFile[] } | { id: string; broken: string };
 
@@ -54,6 +56,7 @@ const SpaceSchema = z.object({
     })
     .default({ per_reply_usd: null, max_delegations: 3, max_steps: 12 }),
   schedules: z.array(z.unknown()).default([]),
+  memory: z.object({ user: z.enum(["preferences", "off"], { message: "expected preferences or off" }).default("preferences") }).default({ user: "preferences" }),
 });
 
 const why = (e: z.ZodError) => e.issues.map((i) => (i.path.length ? `${i.path.join(".")}: ${i.message}` : i.message)).join("; ");
@@ -103,6 +106,15 @@ export function parseSpaceYaml(text: string, id: string): SpaceDef {
   if (r.data.id !== id) throw new Error(`id: "${r.data.id}" must equal the folder name "${id}"`);
   if (!r.data.agents.includes(r.data.lead)) throw new Error(`lead: "${r.data.lead}" is not in agents`);
   return r.data;
+}
+
+/** A space's `memory.user` switch from its `space.yaml` alone (a broken agent file keeps it); a missing or unparseable `space.yaml` reads `preferences`. */
+export function spaceMemoryUser(root: string, id: string): "preferences" | "off" {
+  try {
+    return parseSpaceYaml(readFileSync(join(root, id, "space.yaml"), "utf8"), id).memory.user;
+  } catch {
+    return "preferences";
+  }
 }
 
 /** null = no such folder; any read or parse problem becomes `broken`, never a throw. */
@@ -407,7 +419,7 @@ export type ProposedSpace = { spaceYaml: string; agents: { name: string; content
 export type SpaceCheck = { ok: boolean; errors: string[]; warnings: string[]; requestedTools: { space: string[]; byAgent: Record<string, string[]> } };
 
 /** Checks the text of a space before anything is written. `requestedTools` are requests only: nothing here grants a tool. */
-const SPACE_KEYS = ["id", "name", "description", "lead", "agents", "tools", "budget", "schedules"];
+const SPACE_KEYS = ["id", "name", "description", "lead", "agents", "tools", "budget", "schedules", "memory"];
 const BUDGET_KEYS = ["per_reply_usd", "max_delegations", "max_steps"];
 
 /** `knownTools` (the tools this app offers now) turns on the check for a requested tool that does not exist. */

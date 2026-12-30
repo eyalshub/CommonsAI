@@ -14,6 +14,7 @@ import { logOf } from "../store/events.ts";
 import { asks, ASK_TIMEOUT_MS, withPing } from "./ask.ts";
 import { ARCHITECT_ID, effectiveTools, formatSpaceManifest, listSkills, loadSpace, readSkill, SPACE_ID, SpaceGrants, spacesRoot, spaceProject, type AgentFile, type Space, type SpaceDef } from "./spaces.ts";
 import { checkDocs } from "./files.ts";
+import { profileDefaults, projectNameError } from "../memory/scope.ts";
 import type { Source } from "../research/evidence.ts";
 import { UrlOrigins } from "./url-origin.ts";
 import { chatSystem, runRounds, ToolFrameFilter, type Refusal, type RoundResult } from "./chat-loop.ts";
@@ -41,6 +42,7 @@ export const ChatBody = z
     parts: z.array(PartBody).min(1).max(50).optional(),
     tools: z.array(z.string().max(40)).max(12).default([]), // names from GET /chat/tools; the engine runs them (G4)
     space_id: z.string().regex(SPACE_ID).optional(), // Agent Spaces: the space a new chat starts in; fixed once the chat exists
+    project: z.string().trim().max(200).nullable().optional(), // memory scopes: the project a new chat starts in, null = none; fixed once the chat exists
   })
   .strict()
   .refine((b) => b.parts !== undefined || b.parent_id !== null, { message: "regenerate needs the user message's id", path: ["parent_id"] })
@@ -204,6 +206,17 @@ export async function chatRoute(deps: DashboardDeps, req: IncomingMessage, res: 
   const stored = chats.spaceOf(b.chat_id);
   if (stored !== undefined && b.space_id !== undefined && b.space_id !== stored) throw new ApiError(400, "space_id: a chat's space is fixed");
   const spaceId = stored !== undefined ? stored : (b.space_id ?? null);
+  if (b.space_id !== undefined && b.project !== undefined) throw new ApiError(400, "project: a chat in a space has the space's project");
+  // like the space, a chat's project is fixed when it starts: a later turn moving it would re-file the turns not yet reflected
+  const storedProject = chats.projectOf(b.chat_id);
+  if (storedProject !== undefined && b.project !== undefined && b.project !== storedProject) throw new ApiError(400, "project: a chat's project is fixed");
+  // no chat row yet, but its conversation may be recorded already (a first turn that failed before the row): that project is fixed the same way
+  if (storedProject === undefined && b.project !== undefined) {
+    const conv = deps.db.prepare("select project from conversations where id = ?").get(conversationIdOf(b.chat_id)) as { project: string | null } | undefined;
+    if (conv && conv.project !== (b.project ?? appProfile(deps.config).profile.project)) throw new ApiError(400, "project: a chat's project is fixed");
+  }
+  const nameError = typeof b.project === "string" ? projectNameError(b.project, profileDefaults(deps.config)) : null;
+  if (nameError !== null) throw new ApiError(400, `project: ${nameError}`);
   let space: Extract<Space, { def: SpaceDef }> | null = null;
   if (spaceId !== null) {
     const s = loadSpace(spacesRoot(deps.config), spaceId);
@@ -244,7 +257,8 @@ export async function chatRoute(deps: DashboardDeps, req: IncomingMessage, res: 
   const tools = agentRun ? [] : [...registry.filter((t) => picks.includes(t.name)), ...(skills.length ? [loadSkillTool((n, ref) => readSkill(spacesRoot(deps.config), space!.id, n, ref), skills.map((k) => k.name))] : []), ...(space ? [proposeSpaceChangeTool(spacesRoot(deps.config), space.id, proposals)] : []), ...(builtIn.has("ask_user") && !b.tools.includes("ask_user") ? registry.filter((t) => t.name === "ask_user") : []), ...(space?.id === ARCHITECT_ID ? [proposeNewSpaceTool(spacesRoot(deps.config), newSpaceProposals, registry.map((t) => t.name))] : [])];
   const sentAt = new Date().toISOString();
   const app = appProfile(deps.config);
-  const matched = space ? { ...app, profile: { ...app.profile, project: spaceProject(space.id) } } : app; // memory and traffic of a space are grouped by its project
+  const project = space ? null : storedProject !== undefined ? storedProject : (b.project ?? null);
+  const matched = space ? { ...app, profile: { ...app.profile, project: spaceProject(space.id) } } : project !== null ? { ...app, profile: { ...app.profile, project } } : app; // memory and traffic of a space or a project are grouped by it
   // set before any head, so the pipeline's JSON refusals carry them too
   for (const [k, v] of Object.entries({ ...SECURITY, "cache-control": "no-store" })) res.setHeader(k, v);
   const live = () => !res.destroyed && !res.writableEnded;
@@ -269,7 +283,7 @@ export async function chatRoute(deps: DashboardDeps, req: IncomingMessage, res: 
   let runId: string | null = null;
   if (agentRun) {
     try {
-      chats.ensure(b.chat_id, conversationIdOf(b.chat_id), b.model, new Date().toISOString(), spaceId);
+      chats.ensure(b.chat_id, conversationIdOf(b.chat_id), b.model, new Date().toISOString(), spaceId, project);
       if (b.parts) userMessageId = chats.add({ chat_id: b.chat_id, parent_id: b.parent_id, role: "user", parts: b.parts, request_id: null, model: null, status: "done" }, sentAt).id;
       runId = chats.startRun(b.chat_id, userMessageId, new Date().toISOString());
     } catch (e) {
@@ -384,7 +398,7 @@ export async function chatRoute(deps: DashboardDeps, req: IncomingMessage, res: 
     let messageId: string | null = null;
     const text = result.text;
     try {
-      chats.ensure(b.chat_id, conversationIdOf(b.chat_id), b.model, new Date().toISOString(), spaceId);
+      chats.ensure(b.chat_id, conversationIdOf(b.chat_id), b.model, new Date().toISOString(), spaceId, project);
       if (b.parts && !agentRun) userMessageId = chats.add({ chat_id: b.chat_id, parent_id: b.parent_id, role: "user", parts: b.parts, request_id: null, model: null, status: "done" }, sentAt).id;
       messageId = chats.add(
         { chat_id: b.chat_id, parent_id: userMessageId, role: "assistant", parts: [...result.parts, { type: "text", text }], request_id: f.request_id, model: f.served_model, status: agentRun ? (f.error ? "error" : "done") : !live() || f.error?.code === "client.aborted" ? "stopped" : f.error ? "error" : "done" }, // the agent keeps working when the page leaves: its reply is whole

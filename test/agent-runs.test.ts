@@ -12,7 +12,7 @@ const setup = () => {
 
 test("schema 18: agent_runs and agent_events exist", () => {
   const { db } = setup();
-  expect((db.prepare("select max(version) v from schema_version").get() as { v: number }).v).toBe(18);
+  expect((db.prepare("select max(version) v from schema_version").get() as { v: number }).v).toBe(20); // 18 made them; 19 and 20 are memory scopes'
 });
 
 test("an event is stored once per seq; lastSeq and events read back in order", () => {

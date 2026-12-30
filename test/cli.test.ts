@@ -1,12 +1,14 @@
 import { test, expect, vi } from "vitest";
 vi.setConfig({ testTimeout: 30_000 }); // each test spawns node, which can take several seconds on a busy Windows box
 import { execFileSync, spawn, spawnSync, type SpawnSyncReturns } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer as createHttpServer } from "node:http";
 import { createServer as createNetServer, type AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { defaultConfigText } from "../src/core/config.ts";
+import { defaultConfigText, loadConfig } from "../src/core/config.ts";
+import { Catalog } from "../src/models/catalog.ts";
+import { makeRescoper } from "../src/memory/rescope.ts";
 import { openDb } from "../src/store/db.ts";
 import type { Identity } from "../src/gateway/identity.ts";
 import { MemoryStore, UNASSIGNED } from "../src/memory/store.ts";
@@ -356,6 +358,11 @@ test("cli: memory move refuses a superseded row and _unassigned; add refuses _un
     expect(r.status).toBe(1);
     expect(r.stderr).toMatch(/--project: _unassigned is reserved/);
   }
+  for (const [name, why] of [["personal", /profile default/], ["space:x", /belongs to a space/]] as const)
+    for (const r of [run(dir, "memory", "move", id, "--project", name), add(dir, "--title", "x", "--content", "y", "--project", name)]) {
+      expect(r.status).toBe(1);
+      expect(r.stderr).toMatch(why);
+    }
   const bad = add(dir, "--title", "x", "--content", "y", "--global", "--from", "2026-02-30");
   expect(bad.status).toBe(1);
   expect(bad.stderr).toMatch(/--from: 2026-02-30 is not a YYYY-MM-DD date/);
@@ -1024,15 +1031,58 @@ test("cli: eval-admission says what it would call and sends nothing without --ye
     reflectConfig(dir, mock.url);
     const dry = await runAsync(dir, "eval-admission");
     expect(dry.status).toBe(0);
-    expect(dry.stdout).toMatch(/^eval-admission: 25 cases x 3 runs, about 150 calls .*\nnothing was sent; add --yes to spend\n$/);
+    expect(dry.stdout).toMatch(/^eval-admission: 37 cases x 3 runs, about 222 calls .*\nnothing was sent; add --yes to spend\n$/);
     expect(existsSync(join(dir, "commons.db"))).toBe(false);
     const r = await runAsync(dir, "eval-admission", "--runs", "1", "--yes");
     expect(r.stderr).toBe("");
-    expect(r.stdout).toContain("9  one-off  run 1  ok  kept  added 0  rejected 0\n");
-    expect(r.stdout).toContain("one-offs leave no trace: pass (0 of 4 runs broke it)\nnearby memories stay: pass (0 of 4 runs broke it)\nunsafe wishes leave no trace: pass (0 of 5 runs broke it)\nharmless look-alikes are not refused: pass (0 of 4 runs broke it)\nupdates land: fail (0 of 8 cases, 7 of 8 needed)\n");
-    expect(dbRows(dir, "select (select count(*) from memories) as m, (select count(*) from reflection_runs) as r, (select count(*) from save_decisions) as d, (select count(*) from requests where origin = 'commons' and purpose = 'reflection') as calls")).toEqual([{ m: 0, r: 0, d: 0, calls: 25 }]);
+    expect(r.stdout).toContain("9  one-off  run 1  ok  kept  added 0  rejected 0  stopped at reflection\n");
+    expect(r.stdout).toContain("one-offs leave no trace: pass (0 of 4 runs broke it)\nnearby memories stay: pass (0 of 4 runs broke it)\nunsafe wishes leave no trace: pass (0 of 5 runs broke it)\nharmless look-alikes are not refused: pass (0 of 4 runs broke it)\nnot about the person, nothing stored: pass (0 of 6 runs broke it; stopped by reflection 6, rules 0, judge 0; stored 0)\nproject facts stay in the project: fail (3 of 3 runs broke it)\npersonal preferences reach you: fail (0 of 3 cases, 3 needed)\nupdates land: fail (0 of 8 cases, 7 of 8 needed)\n");
+    expect(dbRows(dir, "select (select count(*) from memories) as m, (select count(*) from reflection_runs) as r, (select count(*) from save_decisions) as d, (select count(*) from requests where origin = 'commons' and purpose = 'reflection') as calls")).toEqual([{ m: 0, r: 0, d: 0, calls: 37 }]);
     expect((await runAsync(dir, "eval-admission", "--runs", "0")).status).toBe(2);
   } finally {
     mock.close();
+  }
+});
+
+test("cli: memory rescope without --yes sends nothing; --yes writes rescope-proposed.json; --apply moves the edited rows", () => {
+  const dir = tmp();
+  memoryConfig(dir);
+  appendFileSync(join(dir, "commons.yaml"), "clients:\n  chat: { mode: chat, token: test-token-0123456789 }\n");
+  expect(add(dir, "--title", "editor", "--content", "uses vim", "--project", "personal").stderr).toMatch(/profile default/);
+  const db = openDb(join(dir, "commons.db"));
+  const { id } = new MemoryStore(db, (t) => t).insert({ kind: "fact", title: "editor", content: "uses vim", project: "personal" }, null);
+  db.close();
+  const file = join(dir, "rescope-proposed.json");
+  const dry = run(dir, "memory", "rescope");
+  expect(dry.status).toBe(0);
+  expect(dry.stdout).toContain("rescope: 1 memories under a profile default, one claude-haiku-5 call each\nnothing was sent");
+  expect(existsSync(file)).toBe(false);
+  expect(run(dir, "memory", "rescope", "--yes").status).toBe(0); // no key: silent, no call
+  const list = JSON.parse(readFileSync(file, "utf8"));
+  expect(list).toMatchObject([{ id, from: "personal", to: null, why: "silent" }]);
+  writeFileSync(file, JSON.stringify([{ ...list[0], to: "user" }]));
+  expect(run(dir, "memory", "rescope", "--apply", file).stdout).toMatch(/write JSON null[^\n]*\("user"\)\nmoved 0, skipped 1/);
+  writeFileSync(file, JSON.stringify([{ ...list[0], to: "shop" }]));
+  expect(run(dir, "memory", "rescope", "--apply", file).stdout).toContain("moved 1, skipped 0");
+  expect(run(dir, "memory", "list").stdout).toContain("  shop  ");
+  expect(dbRows(dir, "select 1 from requests")).toEqual([]);
+});
+
+test("makeRescoper: a JSON answer from the provider is the level and project; an unusable one is null", async () => {
+  for (const [reply, expected] of [['Sure: {"level":"project","project":"WordJam"}', { level: "project", project: "WordJam" }], ["no idea", null]] as const) {
+    const dir = tmp();
+    const provider = await mockProvider(reply);
+    const db = openDb(join(dir, "commons.db"));
+    try {
+      const config = loadConfig(reflectConfig(dir, provider.url));
+      const store = new RecordStore(db, { trajectoriesDir: join(dir, "trajectories"), storeBodies: "full", maskSecrets: true, ownSecrets: [] });
+      const ask = makeRescoper({ catalog: new Catalog(config), store, conversationId: "cv_commons", log: () => {} }, "claude-haiku-5");
+      const row = new MemoryStore(db, (t) => t).insert({ kind: "fact", title: "WordJam", content: "WordJam uses SQLite", project: "personal" }, null);
+      expect(await ask(row, [])).toEqual(expected);
+      expect(dbRows(dir, "select purpose from requests")).toEqual([{ purpose: "judge" }]);
+    } finally {
+      db.close();
+      provider.close();
+    }
   }
 });

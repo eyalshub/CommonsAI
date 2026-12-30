@@ -3,10 +3,10 @@ import type { DatabaseSync } from "node:sqlite";
 import { complete, type OwnCallDeps } from "../models/llm.ts";
 import type { TypedError } from "../store/record.ts";
 import { redactSecrets } from "../safety/redact.ts";
-import { oneOffQuote } from "./admit.ts";
+import { oneOffQuote, USER_KINDS } from "./admit.ts";
 import { judgePrompt, readVerdict, type Relationship, type Verdict } from "./prompts.ts";
 import { cosine, type EmbedOf } from "./search.ts";
-import { normalizeText, overlap, wordSet, type AuditSource, type MemoryInput, type MemoryRow, type MemoryStore, type RejectReason } from "./store.ts";
+import { isSpaceProject, normalizeText, overlap, wordSet, type AuditSource, type MemoryInput, type MemoryRow, type MemoryStore, type RejectReason } from "./store.ts";
 
 export type { Relationship } from "./prompts.ts";
 /** One call per item, with its closest visible rows (maybe none); null = silent (timeout, parse failure, any error). */
@@ -31,6 +31,8 @@ export type SaveDeps = {
   store: MemoryStore; embedOf: EmbedOf; judge: Judge; today: () => string; log: (line: SaveDecision | TypedError) => void; judgeTimeoutMs?: number;
   /** Passed to every store call and to each decision. */
   source?: AuditSource; reflectionRunId?: string; onDecision?: (d: DecisionRecord) => void;
+  /** The conversation's memory project: a user-level item the judge refuses needs_project is saved again there, never sent to the Inbox (spec §5.2). */
+  projectHere?: string;
 };
 
 /** Never throws: a lost decision must not turn a committed save into a failed one (one stderr line instead). */
@@ -171,12 +173,17 @@ async function save(deps: SaveDeps, input: MemoryInput): Promise<SaveDecision> {
       Promise.resolve().then(() => deps.judge(masked, asked.map((c) => c.row), deadline)).then(resolve, () => resolve(null));
     });
     judgeMs = Date.now() - t0;
+    // spec §5.2: needs_project refuses only an item headed for the user level; one headed for a project already is in one
+    if (verdict?.label === "reject" && verdict.reason === "needs_project" && incoming.project !== null) verdict = { label: "distinct" };
+    if (verdict?.label === "reject" && verdict.reason === "needs_project" && deps.projectHere) return save({ ...deps, projectHere: undefined }, { ...input, project: deps.projectHere });
   }
   if (source === "direct" && verdict?.kind) incoming.kind = verdict.kind;
   const silent = ask && verdict === null;
   // A silent judge may find a duplicate by distance; it never supersedes and never refuses. A target that is not a neighbour is no hit.
   const hit = silent ? asked.find((c) => silentVerdict(c) === "same") : asked.find((c) => c.row.id === verdict?.target);
   const relation: Relationship = !hit ? "distinct" : silent || verdict!.label === "duplicate" ? "same" : verdict!.label === "update" ? "conflict" : "distinct";
+  // spec §5.2 direct path: in a real project, who the person is and how they work goes to the user level (a space keeps its own), unless it matches a row of the project, which it updates there
+  if (source === "direct" && incoming.project !== null && !isSpaceProject(incoming.project) && USER_KINDS.includes(incoming.kind) && hit?.row.project !== incoming.project) incoming.project = null;
 
   const best = top[0];
   const base = {

@@ -2,6 +2,8 @@ import { expect, test } from "vitest";
 import { openDb } from "../src/store/db.ts";
 import { MemoryConflictError, MemoryStore, normalizeText, overlap, UNASSIGNED, wordSet, type MemoryInput } from "../src/memory/store.ts";
 import { redactSecrets } from "../src/safety/redact.ts";
+import { memoryProject, profileDefaults, projectNameError } from "../src/memory/scope.ts";
+import type { Config } from "../src/core/config.ts";
 
 let clock = "2026-10-20T10:00:00.000Z";
 const fresh = () => new MemoryStore(openDb(":memory:"), (t) => redactSecrets(t), () => clock);
@@ -558,6 +560,58 @@ test("4b undelete: quote and reject_reason come back; audit JSON from before sch
 test("admit: a rejected row dated later waits as scheduled; the reason is cleared, the quote kept", () => {
   const store = new MemoryStore(openDb(":memory:"), (t) => t, () => "2026-10-21T10:00:00.000Z");
   const row = store.reject({ kind: "fact", title: "Move", content: "Moves to Haifa", project: "p", valid_from: "2026-12-01", quote: "moving to Haifa" }, "too_vague");
-  expect(store.admit(row.id, "dashboard")).toMatchObject({ state: "scheduled", reject_reason: null, quote: "moving to Haifa" });
+  expect(store.admit(row.id, "dashboard", "WordJam")).toMatchObject({ state: "scheduled", project: "p", reject_reason: null, quote: "moving to Haifa" }); // only needs_project takes a project
   expect(() => store.admit(row.id)).toThrow(/is scheduled, not rejected/);
+});
+
+test("admit: a needs_project row goes into the given project and throws without one", () => {
+  const store = fresh();
+  const row = store.reject(fact("word lists", null), "needs_project");
+  expect(() => store.admit(row.id, "dashboard")).toThrow(/needs a project/);
+  expect(store.admit(row.id, "dashboard", "WordJam")).toMatchObject({ state: "active", project: "WordJam", reject_reason: null });
+});
+
+test("projectNameError: blank, space:, a profile default and _unassigned are refused", () => {
+  for (const bad of ["", "  ", "space:x", "personal", UNASSIGNED]) expect(projectNameError(bad, ["personal"])).toEqual(expect.any(String));
+  expect(projectNameError("WordJam", ["personal"])).toBeNull();
+});
+
+test("reject keeps needs_project", () => {
+  expect(fresh().reject(fact("no project here", null), "needs_project")).toMatchObject({ state: "rejected", reject_reason: "needs_project" });
+});
+
+test("leakage: each scope sees only what it may", () => {
+  const access: Record<string, "preferences" | "off"> = { s: "preferences" };
+  const s = new MemoryStore(openDb(":memory:"), (t) => t, () => clock, undefined, (id) => access[id] ?? "preferences");
+  const up = s.insert(fact("zebra user pref", null, { kind: "preference" }), null);
+  const uf = s.insert(fact("zebra user fact", null), null);
+  const a = s.insert(fact("zebra in A", "A"), null);
+  const b = s.insert(fact("zebra in B", "B"), null);
+  const sp = s.insert(fact("zebra in s", "space:s"), null);
+  const ids = (rows: { id: string }[]) => rows.map((r) => r.id).sort();
+  const check = (project: string | null, want: { id: string }[]) => {
+    expect(ids(s.visible(project))).toEqual(ids(want));
+    expect(ids(s.candidates(project))).toEqual(ids(want));
+    expect(ids(s.keyword("zebra", project, 10))).toEqual(ids(want));
+  };
+  check(null, [up, uf]);
+  check("A", [a, up, uf]);
+  check("B", [b, up, uf]);
+  check("space:s", [sp, up]);
+  access.s = "off";
+  check("space:s", [sp]);
+});
+
+test("memoryProject: a profile default is no project; anything else is kept", () => {
+  expect(memoryProject("personal", ["personal"])).toBeNull();
+  expect(memoryProject("WordJam", ["personal"])).toBe("WordJam");
+  expect(memoryProject("space:s", ["personal"])).toBe("space:s");
+  expect(memoryProject(null, ["personal"])).toBeNull();
+});
+
+test("profileDefaults: the app profile's project counts, with appProfile's fallback", () => {
+  const cfg = (clients: Record<string, { project?: string }>) => ({ clients }) as unknown as Config;
+  expect(profileDefaults(cfg({}))).toEqual(["personal"]);
+  expect(profileDefaults(cfg({ openwebui: { project: "home" } }))).toEqual(["home"]);
+  expect(profileDefaults(cfg({ app: {}, cc: { project: "work" } })).sort()).toEqual(["personal", "work"]);
 });

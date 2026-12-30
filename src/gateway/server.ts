@@ -23,6 +23,7 @@ import {
   type ContextDeps,
   type ContextResult,
 } from "../memory/context.ts";
+import { memoryProject, profileDefaults } from "../memory/scope.ts";
 import type { Dashboard } from "../dashboard/http.ts";
 import {
   spendLimit,
@@ -965,7 +966,7 @@ async function handle(
         body,
         format,
         conversationId: identity.conversationId,
-        project,
+        project: memoryProject(project, profileDefaults(deps.config)), // traffic keeps the profile's project; memory reads it as the user level
         delta,
         endpoint,
         chat: !!chat,

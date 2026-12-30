@@ -9,9 +9,10 @@ import { complete, type Completion, type OwnCallDeps } from "../models/llm.ts";
 import type { TypedError } from "../store/record.ts";
 import { latestDecision } from "../routing/router.ts";
 import { JSON_ONLY_NUDGE, reflectionPrompt } from "./prompts.ts";
-import { admission, decodeQuote } from "./admit.ts";
+import { admission, decodeQuote, levelOf } from "./admit.ts";
 import { idempotencyKey, rejectMemory, saveMemory, type SaveDecision, type SaveDeps } from "./save.ts";
-import { UNASSIGNED, type MemoryInput, type MemoryKind } from "./store.ts";
+import { memoryProject } from "./scope.ts";
+import type { MemoryInput, MemoryKind } from "./store.ts";
 import { namedIn } from "../core/tool-name.ts";
 
 /** `userText`: the chunk's masked USER texts joined by "\n" (what a quote must be found in); never the assistant context line. */
@@ -106,7 +107,8 @@ export function promptHash(system: string): string {
   return createHash("sha256").update(system).digest("hex");
 }
 
-export type ReflectedMemory = { kind: MemoryKind; title: string; content: string; about: "user" | "other_person" | "world" | "task"; quote: string; once: boolean; valid_from?: string };
+/** `level`: user = true of the person in every project; here = this conversation's project (spec §5.2). */
+export type ReflectedMemory = { kind: MemoryKind; title: string; content: string; about: "user" | "other_person" | "world" | "task"; quote: string; once: boolean; level: "user" | "here"; valid_from?: string };
 /** `invalidItems` is non-enumerable, so M3's `toEqual` on the whole result still holds; `invalid` is its length. */
 export type Parsed = { ok: true; memories: ReflectedMemory[]; invalid: number; invalidItems: { item: unknown; reason: string }[] } | { ok: false };
 
@@ -117,6 +119,7 @@ const Item = z.object({
   about: z.enum(["user", "other_person", "world", "task"]),
   quote: z.string().min(1).max(300), // kept as written: the quote check (admit.ts) normalizes, parsing does not touch the user's words
   once: z.boolean().default(false),
+  level: z.enum(["user", "here"]).catch("here"), // a reply without it, or with any other word, must never leak to the user level
   title: oneLine.pipe(z.string().min(1).max(200)),
   content: oneLine.pipe(z.string().min(1).max(1000)),
   valid_from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine(realDate).nullish(),
@@ -171,7 +174,7 @@ export function parseReflection(text: string, max: number): Parsed {
     if (noQuote) invalidItems.push({ item, reason: "quote_missing" });
     else if (!r.success) invalidItems.push({ item, reason: r.error.issues.map((i) => (i.path.length ? `${i.path.join(".")}: ${i.message}` : i.message)).join("; ") });
     else if (memories.length < max) {
-      const m: ReflectedMemory = { kind: r.data.kind, title: r.data.title, content: r.data.content, about: r.data.about, quote: r.data.quote, once: r.data.once };
+      const m: ReflectedMemory = { kind: r.data.kind, title: r.data.title, content: r.data.content, about: r.data.about, quote: r.data.quote, once: r.data.once, level: r.data.level };
       if (r.data.valid_from) m.valid_from = r.data.valid_from;
       memories.push(m);
     }
@@ -223,6 +226,8 @@ export type ReflectDeps = {
   withheldTools: string[];
   /** config.clients: whose profiles are agents (`recordedByOf`); absent = none. */
   clients?: Config["clients"];
+  /** `profileDefaults(config)`: a conversation in one of these projects reflects as one with no project; absent = none. */
+  profileDefaults?: string[];
   /** eventSink().event: one reflection.results_withheld per run that withheld anything. */
   event?: (e: EventInput) => void;
 };
@@ -247,6 +252,7 @@ export async function reflectConversation(deps: ReflectDeps, conversationId: str
   const chunks = buildTranscript(db, conversationId, conv.reflected_through, undefined, deps.withheldTools, true);
   if (!chunks.length) return null;
   const recordedBy = recordedByOf(db, conversationId, deps.clients);
+  const project = memoryProject(conv.project, deps.profileDefaults ?? []); // null: no project, so only the user level (spec §5.2)
   const t0 = Date.now();
   const run: ReflectionRun = {
     id: `ref_${randomBytes(8).toString("hex")}`, conversation_id: conversationId, at: deps.now(),
@@ -333,15 +339,16 @@ export async function reflectConversation(deps: ReflectDeps, conversationId: str
     saveDeps ??= deps.saveDeps(conversationId, run.id);
     for (const _ of parsed.invalidItems) saveDeps.onDecision?.({ source: "reflection", reflectionRunId: run.id, outcome: "invalid", errorCode: "reflection.invalid_item" });
     for (const m of parsed.memories) {
+      const target = levelOf(m, project);
       const input: MemoryInput = {
-        kind: m.kind, title: m.title, content: m.content, project: conv.project ?? UNASSIGNED,
+        kind: m.kind, title: m.title, content: m.content, project: "refuse" in target ? project : target.project,
         source_conversation_id: conversationId, confidence: 55, idempotency_key: idempotencyKey(m), quote: decodeQuote(m.quote),
         ...(recordedBy ? { recorded_by: recordedBy } : {}),
       };
       if (m.valid_from) input.valid_from = m.valid_from;
       try {
-        const refused = admission(m, chunk.userText, deps.mask);
-        const d = refused ? await rejectMemory(saveDeps, input, refused) : await saveMemory(saveDeps, input);
+        const refused = admission(m, chunk.userText, deps.mask) ?? ("refuse" in target ? target.refuse : null);
+        const d = refused ? await rejectMemory(saveDeps, input, refused) : await saveMemory(input.project === null && project !== null ? { ...saveDeps, projectHere: project } : saveDeps, input);
         if (d.outcome === "unchanged") run.unchanged++;
         else if (d.outcome === "rejected") run.rejected++;
         else run.saved++;

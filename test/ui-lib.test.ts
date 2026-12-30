@@ -448,6 +448,8 @@ describe("memory pages", () => {
     expect(of({ id: "m1", state: "scheduled" })).toEqual(["delete", "flag"]);
     expect(of({ id: "m1", state: "rejected" })).toEqual(["admit", "delete", "flag"]);
     expect(actionRequest("admit", "m/1", {})).toEqual({ path: "memories/m%2F1/admit", body: {} });
+    expect(actionRequest("admit", "m1", { project: "WordJam" })).toEqual({ path: "memories/m1/admit", body: { project: "WordJam" } });
+    expect(actionRequest("admit", "m1", { project: "", global: true })).toEqual({ path: "memories/m1/admit", body: { project: null } }); // a row under a profile default, to the user level
     expect(confirmText("admit", { memory: { reject_reason: "world_fact" } })).toContain("world_fact");
     expect(actionsFor({ memory: null, deleted: true, audit: [{ action: "insert" }, { action: "remove" }] })).toEqual(["undelete", "flag"]);
     expect(actionsFor({ memory: null, deleted: true, audit: [{ action: "remove" }, { action: "expire" }] })).toEqual(["flag"]); // expired: gone for good
