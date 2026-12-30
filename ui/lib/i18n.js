@@ -692,6 +692,8 @@ export const EN = {
   "spaces.toolsNote": "A tool appears here only when space.yaml and the lead agent both ask for it. Approving it lets this space's chats use it.",
   "spaces.noTools": "This space asks for no tools.",
   "spaces.notEffective": "(approved, but space.yaml or the lead no longer asks for it)",
+  "chat.agent": "Coding agent",
+  "chat.agent.none": "No agent (chat)",
   "chat.space": "Space",
   "chat.space.general": "General",
   "chat.group.today": "Today",

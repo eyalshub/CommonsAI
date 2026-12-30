@@ -469,6 +469,8 @@ export const HE = {
   "spaces.toolsNote": "כלי מופיע כאן רק כש-space.yaml והסוכן הראשי שניהם מבקשים אותו. אישור שלו מאפשר לצ׳אטים של המרחב להשתמש בו.",
   "spaces.noTools": "המרחב הזה לא מבקש כלים.",
   "spaces.notEffective": "(אושר, אבל space.yaml או הסוכן הראשי כבר לא מבקשים אותו)",
+  "chat.agent": "סוכן קוד",
+  "chat.agent.none": "ללא סוכן (צ'אט)",
   "chat.space": "מרחב",
   "chat.space.general": "כללי",
   "chat.group.today": "היום",
