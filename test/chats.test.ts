@@ -246,14 +246,13 @@ test("schema 13: a schema-12 db gains chats.space_id and space_tool_grants", () 
   expect(db.prepare("select name from sqlite_master where name = 'space_tool_grants'").get()).toEqual({ name: "space_tool_grants" });
 });
 
-test("schema 19: a chat's project follows the newest turn; projectOf; open carries it", () => {
+test("schema 19: a chat's project is written on insert only; projectOf; open carries it", () => {
   const { chats } = store();
   chats.ensure("c1", "cv1", "m", "2026-12-30T10:00:00Z", null, "WordJam");
   expect(chats.projectOf("c1")).toBe("WordJam");
   chats.ensure("c1", "cv1", "m", "2026-12-30T10:01:00Z", null, "Other");
-  expect(chats.open("c1")?.chat.project).toBe("Other");
   chats.ensure("c1", "cv1", "m", "2026-12-30T10:02:00Z", null, null);
-  expect(chats.projectOf("c1")).toBeNull();
+  expect(chats.open("c1")?.chat.project).toBe("WordJam");
   chats.ensure("c2", "cv2", "m", "2026-12-30T10:03:00Z");
   expect(chats.projectOf("c2")).toBeNull();
   expect(chats.projectOf("nope")).toBeUndefined();

@@ -67,7 +67,7 @@ const thread = {
   /** @type {{ tools: { name: string, description: string, group: string }[], web: { searxng: boolean, extract: boolean } } | null} what GET chat/tools said */ toolList: null,
   /** @type {string | null} the chat's space (Agent Spaces): chosen before the first message, then fixed; null is General */ spaceId: null,
   /** @type {{ id: string, name: string }[] | null} the spaces that load, for the picker */ spaces: null,
-  /** @type {string | null} the chat's project outside a space (memory scopes): sent with every turn, null is none */ project: null,
+  /** @type {string | null} the chat's project outside a space (memory scopes): chosen before the first message, then fixed; null is none */ project: null,
   /** @type {string[] | null} the project names memory already holds (GET inbox), for the picker */ projects: null,
   /** a new project name is being typed */ newProject: false,
   draft: "",
@@ -652,9 +652,10 @@ function spaceControl() {
 
 const NEW_PROJECT = "\u0000new"; // the "New project…" option: a value no project name holds
 
-/** The Project picker beside the Space's: no project, the names memory holds, or a new one typed in; a change moves the turns after it. Hidden in a space, whose project is its own. Text inline: i18n.js is held by another session. */
+/** The Project picker beside the Space's: no project, the names memory holds, or a new one typed in, until the chat has a message; then its project as text (fixed, like the space), nothing when it has none. Hidden in a space, whose project is its own. Text inline: i18n.js is held by another session. */
 function projectControl() {
   if (thread.spaceId) return null;
+  if (thread.stored.length || thread.pending) return thread.project ? html`<span class="muted" dir="auto">Project: ${thread.project}</span>` : null;
   const set = (/** @type {string | null} */ p) => {
     Object.assign(thread, { project: p, newProject: false });
     notify();

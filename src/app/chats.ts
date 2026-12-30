@@ -39,12 +39,12 @@ export class ChatStore {
     this.mask = mask;
   }
 
-  /** Creates the chat once; every call moves `updated_at`, `last_model` and `project`. `spaceId` is written on insert only: a chat's space is fixed. */
+  /** Creates the chat once; every call moves `updated_at` and `last_model`. `spaceId` and `project` are written on insert only: a chat's space and project are fixed. */
   ensure(id: string, conversationId: string, model: string, now: string, spaceId: string | null = null, project: string | null = null): void {
     this.db
       .prepare(
         `insert into chats(id, conversation_id, created_at, updated_at, last_model, space_id, project) values (?, ?, ?, ?, ?, ?, ?)
-         on conflict(id) do update set updated_at = excluded.updated_at, last_model = excluded.last_model, project = excluded.project`,
+         on conflict(id) do update set updated_at = excluded.updated_at, last_model = excluded.last_model`,
       )
       .run(id, conversationId, now, now, model, spaceId, project);
   }
