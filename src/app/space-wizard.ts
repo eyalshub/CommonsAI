@@ -64,13 +64,19 @@ export function parseProposal(text: string): z.infer<typeof ProposalSchema> {
 }
 
 /** The requested id always wins: the model's `id:` line is rewritten. A yaml that does not parse is left for validateProposedSpace to report. */
+/** Models copy a colon from the user's description into `description: Review shop-api: ...` unquoted, which YAML refuses (live demo 2026-12-31): quote such a top-level one-line value. */
+const quoteColons = (yaml: string) => yaml.replace(/^(name|description): (?!["'|>])(.*: .*)$/gm, (_, key: string, value: string) => `${key}: ${JSON.stringify(value)}`);
+
 function withId(spaceYaml: string, id: string): string {
-  try {
-    const y = parseYaml(spaceYaml);
-    return y && typeof y === "object" && !Array.isArray(y) ? stringifyYaml({ ...(y as object), id }) : spaceYaml;
-  } catch {
-    return spaceYaml;
+  for (const text of [spaceYaml, quoteColons(spaceYaml)]) {
+    try {
+      const y = parseYaml(text);
+      return y && typeof y === "object" && !Array.isArray(y) ? stringifyYaml({ ...(y as object), id }) : spaceYaml;
+    } catch {
+      // not YAML as written: try once with the colons quoted
+    }
   }
+  return spaceYaml;
 }
 
 /** One call to the architect, one retry on an unreadable reply; the proposal is checked, never repaired, never written. */

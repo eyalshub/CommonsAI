@@ -55,7 +55,8 @@ const SpaceSchema = z.object({
       max_steps: z.number().int().positive().default(12),
     })
     .default({ per_reply_usd: null, max_delegations: 3, max_steps: 12 }),
-  schedules: z.array(z.unknown()).default([]),
+  // a model told to leave schedules empty often writes `schedules: {}` or a bare key; both mean none
+  schedules: z.preprocess((v) => (v == null || (typeof v === "object" && !Array.isArray(v) && !Object.keys(v).length) ? [] : v), z.array(z.unknown())).default([]),
   memory: z.object({ user: z.enum(["preferences", "off"], { message: "expected preferences or off" }).default("preferences") }).default({ user: "preferences" }),
 });
 

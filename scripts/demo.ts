@@ -1,11 +1,11 @@
 // node scripts/demo.ts: the real server and dashboard on invented data against the mock provider (free, offline, in a temp folder;
 // never the user's commons.yaml, .env or data). --capture re-records assets/demo.gif and assets/screenshots/ (needs Chrome and ffmpeg).
-import { execFileSync, spawn } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { execFileSync } from "node:child_process";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { startCommons } from "../test/helpers/mock-upstream.ts";
 import type { MemoryInput } from "../src/memory/store.ts";
+import { openChrome, sleep } from "./lib/cdp.ts";
 
 const root = resolve(import.meta.dirname, "..");
 const ASK = "Plan the release checklist for our service.";
@@ -85,47 +85,8 @@ if (!process.argv.includes("--capture")) {
 async function capture() {
   const W = 1280;
   const H = 800;
-  const work = mkdtempSync(join(tmpdir(), "commons-demo-"));
-  const chromePath = process.env.CHROME ?? "C:/Program Files/Google/Chrome/Application/chrome.exe";
-  const chrome = spawn(chromePath, ["--headless=new", "--remote-debugging-port=0", `--user-data-dir=${join(work, "chrome")}`, "--hide-scrollbars", "--no-first-run", "about:blank"], { stdio: ["ignore", "ignore", "pipe"] });
+  const { send, js, until, png, work, close } = await openChrome(W, H);
   try {
-    const port = await new Promise<string>((ok, no) => {
-      chrome.on("error", no);
-      chrome.stderr!.on("data", (d) => {
-        const m = /ws:\/\/127\.0\.0\.1:(\d+)\//.exec(String(d));
-        if (m) ok(m[1]!);
-      });
-    });
-    const tabs = (await (await fetch(`http://127.0.0.1:${port}/json/list`)).json()) as { type: string; webSocketDebuggerUrl: string }[];
-    const ws = new WebSocket(tabs.find((t) => t.type === "page")!.webSocketDebuggerUrl);
-    await new Promise((r) => (ws.onopen = r));
-    let id = 0;
-    const pending = new Map<number, (v: any) => void>();
-    ws.onmessage = (e) => {
-      const m = JSON.parse(String(e.data));
-      pending.get(m.id)?.(m);
-    };
-    const send = async (method: string, params: object = {}): Promise<any> => {
-      const n = ++id;
-      const m: any = await new Promise((ok) => {
-        pending.set(n, ok);
-        ws.send(JSON.stringify({ id: n, method, params }));
-      });
-      pending.delete(n);
-      if (m.error) throw new Error(`${method}: ${m.error.message}`);
-      return m.result;
-    };
-    const js = async (expression: string) => (await send("Runtime.evaluate", { expression, returnByValue: true, awaitPromise: true })).result.value;
-    const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
-    const until = async (expression: string) => {
-      for (let i = 0; i < 100; i++) {
-        if (await js(expression)) return;
-        await sleep(100);
-      }
-      throw new Error(`timed out waiting for ${expression}`);
-    };
-    const png = async () => Buffer.from((await send("Page.captureScreenshot", { format: "png" })).data, "base64");
-
     const frames: { file: string; seconds: number }[] = [];
     const frame = async (seconds: number) => {
       const file = join(work, `f${String(frames.length).padStart(3, "0")}.png`);
@@ -156,8 +117,6 @@ async function capture() {
       await sleep(800);
     };
 
-    await send("Page.enable");
-    await send("Emulation.setDeviceMetricsOverride", { width: W, height: H, deviceScaleFactor: 1, mobile: false });
     await send("Emulation.setTimezoneOverride", { timezoneId: "UTC" });
     await send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: "light" }] });
     await send("Page.addScriptToEvaluateOnNewDocument", { source: `localStorage.setItem("commons.lang", "en")` });
@@ -170,6 +129,7 @@ async function capture() {
     await ask(ASK2, "Tuesdays");
     await frame(4.5);
     await go("#/cost?range=7d", `!!document.querySelector('#main table')`);
+    await shot("cost");
     await frame(4);
     await go("#/overview?range=7d", `!!document.querySelector('#main svg')`);
     // cut above the clients table, whose note names a client this demo does not use
@@ -181,8 +141,8 @@ async function capture() {
     await shot("memory");
     const conv = (app.db.prepare("select conversation_id c from requests order by rowid desc limit 1").get() as { c: string }).c;
     await go(`#/conversations/${conv}`, `!!document.querySelector('#main h1')`);
+    await shot("conversation");
     await frame(4);
-    ws.close();
 
     const list = join(work, "frames.txt");
     const path = (f: string) => f.replaceAll("\\", "/");
@@ -191,9 +151,6 @@ async function capture() {
     execFileSync("ffmpeg", ["-y", "-loglevel", "error", "-f", "concat", "-safe", "0", "-i", list, "-vf", "fps=10,split[a][b];[a]palettegen=stats_mode=diff[p];[b][p]paletteuse=dither=none:diff_mode=rectangle", "-loop", "0", gif]);
     console.log(`recorded ${frames.length} frames, ${frames.reduce((s, f) => s + f.seconds, 0).toFixed(1)} s: ${gif}`);
   } finally {
-    const gone = new Promise((r) => chrome.once("exit", r));
-    chrome.kill();
-    await gone;
-    rmSync(work, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+    await close();
   }
 }

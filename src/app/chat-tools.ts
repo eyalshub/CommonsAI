@@ -508,7 +508,7 @@ let probed: { key: string; at: number; web: { searxng: boolean; extract: boolean
 const PROBE_MS = 10_000;
 const reachable = async (url: string): Promise<boolean> => {
   try {
-    await fetch(url, { signal: AbortSignal.timeout(1500) });
+    await fetch(url, { signal: AbortSignal.timeout(4000) }); // 1.5 s read a SearXNG busy with the chat's own searches as down (live demo 2026-12-31)
     return true; // any answer: the service is up
   } catch {
     return false;

@@ -40,6 +40,8 @@ test("parseSpaceYaml: id matches, lead in agents, defaults", () => {
   expect(() => parseSpaceYaml(SPACE, "other")).toThrow("id");
   expect(() => parseSpaceYaml(SPACE.replace("agents: [lead]", "agents: [x]"), "cook")).toThrow("lead");
   expect(parseSpaceYaml(SPACE + "schedules: [{a: 1}]\n", "cook").schedules).toEqual([{ a: 1 }]);
+  expect(parseSpaceYaml(SPACE + "schedules: {}\n", "cook").schedules).toEqual([]);
+  expect(parseSpaceYaml(SPACE + "schedules:\n", "cook").schedules).toEqual([]);
 });
 
 test("space.yaml memory.user: defaults to preferences, off is read, a bad value breaks the space", () => {

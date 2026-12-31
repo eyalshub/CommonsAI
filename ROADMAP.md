@@ -8,7 +8,7 @@ Where Commons stands, milestone by milestone. A milestone starts from a need see
 
 | Milestone | What it delivered |
 |---|---|
-| M1–M5 | Passthrough gateway, recording, cost and the CLI · memory (store, states, injection) · reflection worker · `commons-auto` routing and `compare` · Anthropic ↔ OpenAI translation |
+| M1–M5 | Passthrough gateway, recording, cost and the CLI · memory (store, states, injection) · reflection worker · `commons-auto` routing and `compare` · translation for Anthropic-format clients on OpenAI-format models |
 | M6 | Chat clients (Open WebUI, LibreChat) with per-chat identity, evidence tables, the dashboard |
 | M6.5 | Model discovery: a provider's whole model list, served per provider at `/p/<provider>/v1` |
 | M7 | Reliability and memory safety: tier fallback, web results withheld from reflection, memory byte budget, Claude Code `SessionEnd` hook |
@@ -44,6 +44,14 @@ Where Commons stands, milestone by milestone. A milestone starts from a need see
 - **LLM wiki (M13):** research pages built from web-search turns, readable by the model and on the dashboard.
 - **Document search:** one index over a chat's files and a space's knowledge, with citations.
 - **Cleaner page extraction** on `/tools`. (Shrinking old tool results of long conversations is built: `routing.tool_trim`.)
+
+## Known gaps
+
+Not scheduled; each one waits for a need from real use ([Limits](README.md#limits)).
+
+- **OpenAI Responses API** (`/v1/responses`): clients that speak only this API cannot use Commons yet.
+- **Translation the other way:** an OpenAI-format client on an Anthropic-format model.
+- **A published image and package:** no image on GHCR and no npm package; install is `git clone` or `docker compose`.
 
 ## Parked
 

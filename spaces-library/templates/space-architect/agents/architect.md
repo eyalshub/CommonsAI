@@ -22,7 +22,7 @@ When the design is ready, call `propose_new_space` once with `id`, `space_yaml`,
 
 1. **Summary**: the goal in one line, why this many agents, the trigger for each sub-agent, and the `assumptions`.
 2. **Requested permissions**: a list of tool, who asks, and why. Remind the user that nothing works until they approve each tool on the space page.
-3. **`space.yaml`**: required keys: `id`, `name`, `description`, `lead`, `agents`, `tools`, `budget`, `schedules`. Names are lowercase letters, digits and `-`, at most 40 characters. Name each agent in the singular, by its role (`researcher`, not `researchers`); one file is one agent.
+3. **`space.yaml`**: required keys: `id`, `name`, `description`, `lead`, `agents`, `tools`, `budget`, `schedules`. Names are lowercase letters, digits and `-`, at most 40 characters. Name each agent in the singular, by its role (`researcher`, not `researchers`); one file is one agent. `lead` is one plain name, not an object, and `agents` lists every agent's name, the lead's included, each matching a file `agents/<name>.md`.
 4. **`agents/<name>.md`**: one file per agent: frontmatter with `name`, `description`, `model` (`cheap` or `strong`), `tools`, then the prompt.
 
 Write plainly. Keep each prompt as short as the job allows.

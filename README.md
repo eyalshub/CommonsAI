@@ -23,12 +23,12 @@
   <a href="CONTRIBUTING.md">Contributing</a>
 </p>
 
-<p align="center"><img alt="Commons on demo data: two chats, the second answering from memory, with model, route, cost and memories under each reply; then the Cost page and the recorded conversation" src="assets/demo.gif" width="90%"></p>
-<p align="center"><sub>Recorded from the real app on invented data, against a mock provider (<code>node scripts/demo.ts</code>).</sub></p>
+<p align="center"><img alt="A fresh Commons install with a real model: the first chat with its model, route and cost, the memory it saved quoting the user, and a new chat that answers from it" src="assets/demo.gif" width="90%"></p>
+<p align="center"><sub>A fresh install against real models, nothing staged (<code>node scripts/demo-live.ts</code>). The whole two-minute walk, with Claude Code, web search, a space of agents, cost and routing: <a href="assets/demo-live.mp4">demo-live.mp4</a>.</sub></p>
 
 Commons sits between your coding agents or chat UIs and the model providers you pay. Every request passes through one place, so Commons can record it, price it, add what it remembers, pick the model and fall back when a provider fails.
 
-- **Memory that keeps the cache.** What it remembers goes into the newest message, so it does not break the provider's prompt cache. **82% of input tokens came from that cache**; at list prices that was worth $24.54 of $47.33 on the maintainer's recorded traffic, 2026-10-21 to 12-29 ([all measurements, dated](BENCHMARKS.md#11-what-the-cache-was-worth-2026-12-29)).
+- **Memory that keeps the cache.** What it remembers goes into the newest message, so it does not break the provider's prompt cache. **With memory in the newest message 85.6% of input stayed cached, the same as with no memory; memory in the system prompt got 0%** (one model, one provider, a scripted chat: [how it was measured](BENCHMARKS.md#10-where-memory-goes-2026-12-26)).
 - **Every call recorded and priced.** SQLite plus JSONL, secrets masked, unknown cost shown as unknown, a daily cap and per-client budgets.
 - **A cheaper model when it is enough.** `commons-auto` picks a model per chat, falls back on 429 and 5xx, and grades its own choices.
 - **Local and honest.** Listens on loopback only, your keys, your data on your disk, two runtime dependencies, and a plain list of [what is not proven yet](#memory).
@@ -82,8 +82,9 @@ Rewriting the system prompt to add memory changes the start of every request and
 | **Cost** | Per-request pricing from your catalog or the provider's report, cache hits counted, a daily warning and a hard cap, per-client budgets. Unknown cost is shown as unknown, never $0. |
 | **Memory** | Project-scoped memories, added by hand or drawn from finished conversations, injected into the newest message (never `system`, so the prompt cache survives). Hybrid vector and keyword search. |
 | **Routing** | `commons-auto` picks a model from the first message (a small classifier, or the optional Jev router), allows one upgrade, and falls back to the next model when a provider answers 429 or 5xx. Outcomes are graded, so the choice is measured. |
-| **Any model** | Claude Code on any OpenAI-compatible model (OpenRouter, DeepSeek, Ollama) through Anthropic ↔ OpenAI translation, streaming and tools included. |
-| **Commons App** | A chat in the dashboard with branches, web search and citations, tools, tasks and, for each reply, what Commons did (route, memory, cost). |
+| **Any model** | Claude Code on any OpenAI-compatible model (OpenRouter, DeepSeek, Ollama): Commons translates Anthropic-format requests to OpenAI format, streaming and tools included. |
+| **Commons App** | A chat in the dashboard with branches, web search and citations (on your own SearXNG), tools, tasks and, for each reply, what Commons did (route, memory, cost). |
+| **Spaces** | A team of agents for one job: describe it, an architect model proposes the agents and their tools, you approve each tool before it runs. |
 | **Dashboard** | `/_commons/`: spend, conversations, memory, routing, errors and evaluations. It reads the database on its own thread and never slows a request. |
 | **Tools** | A token-protected tool server at `/tools` (web read and search, YouTube subtitles, cookbook), also over MCP at `/tools/mcp`. Each family is off until enabled. |
 | **Evaluation** | `compare` runs one prompt on several models; `eval`, `baseline`, `judge` and `eval-retrieval` measure routing, cost and memory search. |
@@ -94,7 +95,11 @@ Rewriting the system prompt to add memory changes the start of every request and
 |---|---|
 | <img alt="A chat reply in the Commons App with its model, cost and memory count (demo data)" src="assets/screenshots/chat.png"> | <img alt="The Overview page: total spend, cost per question and a chart by day (demo data)" src="assets/screenshots/overview.png"> |
 
-<p align="center"><img alt="The Memory page: each memory with its kind, project, state and source (demo data)" src="assets/screenshots/memory.png" width="80%"></p>
+| Memory: each memory with its kind, project, state and source | Cost: known cost by day, model, provider or project, unknown cost counted apart |
+|---|---|
+| <img alt="The Memory page: each memory with its kind, project, state and source (demo data)" src="assets/screenshots/memory.png"> | <img alt="The Cost page: known cost by day with a table per day (demo data)" src="assets/screenshots/cost.png"> |
+
+<p align="center"><img alt="One recorded conversation: its client, project, model, each turn with its request, status and cost (demo data)" src="assets/screenshots/conversation.png" width="80%"></p>
 
 ## Memory
 
@@ -108,7 +113,7 @@ Rewriting the system prompt to add memory changes the start of every request and
 | Client | Setup |
 |---|---|
 | **Commons App** | Built into the dashboard; nothing to install |
-| **Claude Code** | `ANTHROPIC_BASE_URL=http://localhost:4000` (needs an API key login, not a claude.ai subscription) |
+| **Claude Code** | `ANTHROPIC_BASE_URL=http://localhost:4000`; add `ANTHROPIC_MODEL=commons-auto` to let Commons route, and `ANTHROPIC_CUSTOM_HEADERS="x-commons-project: <name>"` to file the session under a project (needs an API key login, not a claude.ai subscription) |
 | **Open WebUI** (optional) | A ready Docker setup with SearXNG search, page extraction and voice: [`deploy/chat-uis/`](deploy/chat-uis/README.md) |
 | **Anything else** | `http://localhost:4000` (Anthropic format) or `http://localhost:4000/v1` (OpenAI format) |
 
@@ -137,7 +142,7 @@ The maintainer's own traffic and test runs: observations, not controlled experim
 | [Memory in the newest message](BENCHMARKS.md#10-where-memory-goes-2026-12-26) | 85.6% cached, the same as with no memory; memory in `system` got 0%. $0.0017 against $0.0049 | one model, one provider, an invented chat (2026-12-26) |
 | [Routing against a strong model](BENCHMARKS.md#12-routing-against-one-strong-model-2026-12-28-and-12-29) | 47% cheaper, 47 of 50 tasks passed against 49 | held-out Python tasks, optional Jev router setting; **a second source failed** (2026-12-29) |
 | [Most expensive conversations](BENCHMARKS.md#1-cost-and-cache-on-real-use) (p95) | 45% cheaper | two 30-day windows with a different mix of work (to 2026-12-16) |
-| [Input served from cache](BENCHMARKS.md#1-cost-and-cache-on-real-use) | up from 71% to 86% | same windows |
+| [Input served from the provider's cache](BENCHMARKS.md#11-what-the-cache-was-worth-2026-12-29) | 82%, a $24.54 discount on $47.33 at list prices | all recorded traffic, 2026-10-21 to 12-29; the providers' discount, not a saving Commons made |
 
 ## Security
 
@@ -169,7 +174,7 @@ CI runs all three on Linux and Windows. Runtime dependencies: `zod` and `yaml`. 
 
 ## Limits
 
-- The Docker image is built from this repository (`docker compose up -d`); no image is published to a registry yet.
+- Installed from this repository only: no npm package and no image in a registry yet (`docker compose up -d` builds one locally).
 - No claude.ai subscription login: Commons replaces the client's credential with a configured API key.
 - No OpenAI Responses API (`/v1/responses`).
 - Translation runs one way: an Anthropic-format client can use an OpenAI-format model, not the reverse.

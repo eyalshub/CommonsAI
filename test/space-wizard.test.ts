@@ -85,6 +85,13 @@ test("a reply cut off by the token limit is 502 wizard.truncated after one call,
   }
 });
 
+test("proposeSpace quotes an unquoted colon in a one-line description, the YAML slip models make", async () => {
+  const yaml = blankYaml.replace(/^description:.*$/m, "description: Review pull requests for shop-api: correctness and security");
+  const p = await proposeSpace(stub(reply({ space_yaml: yaml })).ask, req);
+  expect(p.check.errors).toEqual([]);
+  expect((parseYaml(p.files.space_yaml) as { description: string }).description).toBe("Review pull requests for shop-api: correctness and security");
+});
+
 test("proposeSpace does not repair a bad proposal: errors come back in check", async () => {
   const names = ["lead", "a", "b", "c", "d", "e", "f"];
   const yaml = `id: mine\nname: T\nlead: lead\nagents: [${names.join(", ")}]\ntools: [ask_user]\n`;
