@@ -16,6 +16,7 @@
   <a href="#quick-start">Quick start</a> ·
   <a href="#how-it-works">How it works</a> ·
   <a href="#what-you-get">What you get</a> ·
+  <a href="#how-it-compares">How it compares</a> ·
   <a href="#updating">Updating</a> ·
   <a href="BENCHMARKS.md">Benchmarks</a> ·
   <a href="ROADMAP.md">Roadmap</a> ·
@@ -115,6 +116,20 @@ Rewriting the system prompt to add memory changes the start of every request and
 - **You control it.** Memories are masked, scoped to a project and stored in SQLite under `~/.commons`; view and edit them on the Memory page or with `npx commons memory`.
 - **Web pages cannot write to it.** Web tool results are withheld from reflection. Commons is single-user ([SECURITY.md](SECURITY.md)).
 - **Not proven yet:** memory quality on real conversations (conflict handling, recall) has no number.
+
+## How it compares
+
+Each cell comes from the vendor's own docs or repository, as read on 2026-12-31; **—** means their pages do not say. These tools often run together: a gateway in front, a memory library inside the app.
+
+| | Self-hosted | Every call recorded and priced, self-hosted | Fallback to another provider | Memory across conversations | Says how added memory meets the prompt cache | License |
+|---|---|---|---|---|---|---|
+| **Commons** | yes | yes | yes | yes | yes, [measured](BENCHMARKS.md#10-where-memory-goes-2026-12-26) | MIT |
+| **LiteLLM** | [yes](https://github.com/BerriAI/litellm) | [partial](https://docs.litellm.ai/docs/proxy/cost_tracking): needs a database; some reports are Enterprise | [yes](https://docs.litellm.ai/docs/proxy/reliability) | — | — | [MIT, except `enterprise/`](https://github.com/BerriAI/litellm/blob/main/LICENSE) |
+| **Portkey gateway** | [yes](https://github.com/Portkey-AI/gateway) | [partial](https://github.com/Portkey-AI/gateway): local logs; cost in the open-source build not stated | [yes](https://github.com/Portkey-AI/gateway) | — | — | [MIT](https://github.com/Portkey-AI/gateway/blob/main/LICENSE) |
+| **Helicone** | [yes](https://docs.helicone.ai/getting-started/self-deploy-docker) | [partial](https://docs.helicone.ai/getting-started/self-deploy-docker): request logs; cost when self-hosted not stated | [partial](https://docs.helicone.ai/gateway/provider-routing.md): the hosted gateway | — | — | [Apache 2.0](https://github.com/Helicone/helicone/blob/main/LICENSE) |
+| **mem0** | [yes](https://docs.mem0.ai/open-source/overview) | — | — | [yes](https://docs.mem0.ai/) | — | [Apache 2.0](https://github.com/mem0ai/mem0/blob/main/LICENSE) |
+
+**Pick something else when:** you serve a team with many keys and budgets (LiteLLM), you want observability with a large hosted product behind it (Helicone, Portkey), or you need a memory library inside your own app rather than a gateway (mem0). Commons is single-user and runs on one machine.
 
 ## Clients
 
