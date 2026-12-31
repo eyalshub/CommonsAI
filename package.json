@@ -37,7 +37,8 @@
     "ui",
     "spaces-library",
     "fixtures/admission-cases.json",
-    "commons.example.yaml"
+    "commons.example.yaml",
+    "!**/AGENTS.md"
   ],
   "repository": {
     "type": "git",
