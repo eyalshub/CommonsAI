@@ -35,7 +35,15 @@ Commons sits between your coding agents or chat UIs and the model providers you 
 
 ## Quick start
 
-You need [Node.js](https://nodejs.org) ≥ 22.18, git, and one provider key (OpenRouter, Anthropic or OpenAI) or [Ollama](https://ollama.com). There is no build step.
+You need [Node.js](https://nodejs.org) ≥ 22.18 and one provider key (OpenRouter, Anthropic or OpenAI) or [Ollama](https://ollama.com). In an empty folder:
+
+```bash
+npx commonsai serve    # http://localhost:4000, loopback only; prints a one-time dashboard link
+```
+
+Your `commons.yaml` and `.env` are written to that folder; run it from there again next time. Installed globally (`npm i -g commonsai`) the command is `commons`.
+
+**From source** (git; there is no build step):
 
 ```bash
 git clone https://github.com/eyalshub/CommonsAI.git commons
@@ -155,6 +163,8 @@ The full model and how to report a vulnerability: [SECURITY.md](SECURITY.md).
 
 ## Updating
 
+`npx commonsai@latest serve`, or `npm i -g commonsai@latest`. From source:
+
 ```bash
 git pull
 npm install
@@ -174,7 +184,7 @@ CI runs all three on Linux and Windows. Runtime dependencies: `zod` and `yaml`. 
 
 ## Limits
 
-- Installed from this repository only: no npm package and no image in a registry yet (`docker compose up -d` builds one locally).
+- No image in a registry yet: `docker compose up -d` builds one locally.
 - No claude.ai subscription login: Commons replaces the client's credential with a configured API key.
 - No OpenAI Responses API (`/v1/responses`).
 - Translation runs one way: an Anthropic-format client can use an OpenAI-format model, not the reverse.

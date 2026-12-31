@@ -51,7 +51,7 @@ Not scheduled; each one waits for a need from real use ([Limits](README.md#limit
 
 - **OpenAI Responses API** (`/v1/responses`): clients that speak only this API cannot use Commons yet.
 - **Translation the other way:** an OpenAI-format client on an Anthropic-format model.
-- **A published image and package:** no image on GHCR and no npm package; install is `git clone` or `docker compose`.
+- **A published image:** no image on GHCR; `docker compose up -d` builds one locally. The npm package is `commonsai`.
 
 ## Parked
 

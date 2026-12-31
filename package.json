@@ -1,11 +1,11 @@
 {
-  "name": "commons",
+  "name": "commonsai",
   "version": "0.2.0",
   "description": "A local LLM gateway on your own keys: records every call, remembers across conversations, routes between models and shows what it costs.",
   "license": "MIT",
   "type": "module",
   "bin": {
-    "commons": "src/cli.ts"
+    "commons": "bin/commons.mjs"
   },
   "engines": {
     "node": ">=22.18.0"
@@ -18,7 +18,9 @@
     "start": "node src/cli.ts serve",
     "dashboard": "node src/cli.ts dashboard",
     "bench:dashboard": "node scripts/bench-dashboard.ts",
-    "bench:cache": "node scripts/bench-cache.ts"
+    "bench:cache": "node scripts/bench-cache.ts",
+    "build": "node scripts/build-package.mjs",
+    "prepack": "node scripts/build-package.mjs"
   },
   "dependencies": {
     "yaml": "^2.8.0",
@@ -28,5 +30,17 @@
     "@types/node": "^22.20.8",
     "typescript": "^5.8.0",
     "vitest": "^5.1.2"
+  },
+  "files": [
+    "bin",
+    "dist",
+    "ui",
+    "spaces-library",
+    "fixtures/admission-cases.json",
+    "commons.example.yaml"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/eyalshub/CommonsAI.git"
   }
 }

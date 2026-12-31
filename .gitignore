@@ -44,3 +44,5 @@ evals/datasets/
 docs/
 evals/
 deploy/agents/
+dist/
+*.tgz
