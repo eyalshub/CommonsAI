@@ -614,9 +614,10 @@ async function handle(
     });
     reply(res, format, status, code, message);
   };
-  if (method === "GET" && url === "/health") {
+  // Claude Code probes HEAD /api/hello when it starts; answered here, it no longer lands on the Errors page as a not_found (live demo 2026-12-31)
+  if ((method === "GET" || method === "HEAD") && (url === "/health" || url === "/api/hello")) {
     res.writeHead(200, JSON_HDR);
-    return void res.end('{"ok":true}');
+    return void res.end(method === "HEAD" ? undefined : '{"ok":true}');
   }
   // a browser page (cross-site POST or DNS rebinding) always sends Origin; agents and chat UI backends never do. The dashboard is routed before this.
   if (hdrs.origin !== undefined)

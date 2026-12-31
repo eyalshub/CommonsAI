@@ -86,6 +86,11 @@ test("GET /health → 200 {ok:true}", async () => {
   expect(await res.json()).toEqual({ ok: true });
 });
 
+test("Claude Code's start probe HEAD /api/hello → 200, and no refusal event", async () => {
+  expect((await fetch(`${c.base}/api/hello`, { method: "HEAD" })).status).toBe(200);
+  expect(c.db.prepare("select count(*) n from events where kind = 'refusal'").get()).toEqual({ n: 0 });
+});
+
 test("invalid JSON → 400 in anthropic error format, no row written", async () => {
   const res = await post("/v1/messages", "{not json");
   expect(res.status).toBe(400);
