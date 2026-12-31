@@ -80,7 +80,7 @@ async function call(deps: OwnCallDeps, c: Call): Promise<Outcome> {
       out.usage.input = num(u.input_tokens) ?? num(u.prompt_tokens);
       out.usage.output = num(u.output_tokens) ?? num(u.completion_tokens);
       out.usage.cache_read = num(u.cache_read_input_tokens) ?? num(u.prompt_tokens_details?.cached_tokens);
-      out.usage.cache_write = num(u.cache_creation_input_tokens);
+      out.usage.cache_write = num(u.cache_creation_input_tokens) ?? num(u.prompt_tokens_details?.cache_write_tokens);
       out.costUsd = num(u.cost);
       if (typeof body.provider === "string") out.servedProvider = body.provider;
       stopReason = typeof body.stop_reason === "string" ? body.stop_reason : typeof body.choices?.[0]?.finish_reason === "string" ? body.choices[0].finish_reason : null;

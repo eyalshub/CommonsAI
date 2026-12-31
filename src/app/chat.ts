@@ -361,7 +361,7 @@ export async function chatRoute(deps: DashboardDeps, req: IncomingMessage, res: 
 
   try {
     const result = await runRounds({
-      messages: [{ role: "system", content: space ? spaceSystem(space.lead, chatSystem({ search: tools.some((x) => x.group === "search"), research: tools.some((x) => x.name === "research_search"), now: new Date(), docs: docIds.length > 0 }), [manifest, skillsBlock(skills)]) : chatSystem({ search: tools.some((x) => x.group === "search"), research: tools.some((x) => x.name === "research_search"), now: new Date(), docs: docIds.length > 0 }) }, ...messages],
+      messages: [{ role: "system", content: space ? spaceSystem(space.lead, chatSystem({ search: tools.some((x) => x.group === "search"), research: tools.some((x) => x.name === "research_search"), now: new Date(), docs: docIds.length > 0, time: !deps.config.memory.enabled }), [manifest, skillsBlock(skills)]) : chatSystem({ search: tools.some((x) => x.group === "search"), research: tools.some((x) => x.name === "research_search"), now: new Date(), docs: docIds.length > 0, time: !deps.config.memory.enabled }) }, ...messages],
       question: textOf(b.parts ?? parent?.parts ?? []),
       earlier: openedSources(branch),
       tools,

@@ -7,6 +7,15 @@ export function todayIn(timeZone: string, now: Date = new Date()): string {
   return f.format(now);
 }
 
+const clocks = new Map<string, Intl.DateTimeFormat>();
+
+/** HH:MM of `now` in an IANA time zone. */
+export function clockIn(timeZone: string, now: Date = new Date()): string {
+  let f = clocks.get(timeZone);
+  if (!f) clocks.set(timeZone, (f = new Intl.DateTimeFormat("en-GB", { timeZone, hour: "2-digit", minute: "2-digit", hourCycle: "h23" })));
+  return f.format(now);
+}
+
 const WEEKDAY = new Intl.DateTimeFormat("en-US", { timeZone: "UTC", weekday: "long" });
 
 /** The English weekday of a YYYY-MM-DD date (M7 §6): a date's weekday is the same in every zone, so the date decides it, not the clock. */

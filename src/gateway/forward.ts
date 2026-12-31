@@ -6,7 +6,7 @@ import { hideSecrets, MarkerChanged, revealAnswer } from "../safety/secret-marke
 import type { TypedError, Usage } from "../store/record.ts";
 import { sseEvents } from "./sse.ts";
 import { toAnthropicError, toAnthropicMessage } from "../translate/anthropic.ts";
-import { toOpenAIRequest } from "../translate/openai.ts";
+import { hasCacheControl, toOpenAIRequest } from "../translate/openai.ts";
 import { anthropicStream } from "../translate/stream.ts";
 import type { ResponseSummary } from "../store/turns.ts";
 
@@ -101,12 +101,21 @@ export function thinkingDrops(responseBody: unknown): { type: string; path: stri
   return Array.isArray(list) ? list : [];
 }
 
+/** A request whose prefix another one will repeat: it offers tools, or it is past its first answer. */
+const comesBack = (body: Obj): boolean => (Array.isArray(body.tools) && body.tools.length > 0) || messagesOf(body).some((m) => m.role === "assistant");
+
 /** The body as sent upstream: translated when the formats differ (what was dropped goes to `dropped`), then the plan's allowed edits only; the input is not touched. */
 export function prepareBody(req: UpstreamRequest, dropped?: string[], sent?: Sent): Record<string, unknown> {
   const out: Record<string, unknown> = { ...(translating(req) ? toOpenAIRequest(req.body, dropped) : req.body), model: req.resolved.model };
   const { kind, url } = req.resolved.provider;
   if (kind === "openai" && out.stream === true) out.stream_options = { ...(out.stream_options as Obj), include_usage: true };
-  if (url?.includes("openrouter.ai")) out.usage = { ...(out.usage as Obj), include: true };
+  if (url?.includes("openrouter.ai")) {
+    out.usage = { ...(out.usage as Obj), include: true };
+    // one chat, one provider: a prompt cache lives at the provider that wrote it, and OpenRouter keeps a session there from its first request on
+    if (req.session) out.session_id ??= req.session;
+    // Claude caches only when asked; a first message with no tools may have no second one to read what it wrote
+    if (req.resolved.model.startsWith("anthropic/") && comesBack(out) && !hasCacheControl(out)) out.cache_control = { type: "ephemeral" };
+  }
   // Claude does not think unless asked, so "low" there would turn thinking on; every other model gets less of what it does by default
   if (req.effort && url?.includes("openrouter.ai") && !req.resolved.model.startsWith("anthropic/")) out.reasoning ??= { effort: req.effort };
   if (req.resolved.provider.session_user && req.session) out.user = req.session; // one OpenClaw session per chat; replaces a client-wide `user`
@@ -179,7 +188,7 @@ function fillUsage(u: Usage, raw: Obj | undefined) {
   if (!raw) return;
   u.input = num(raw.input_tokens) ?? num(raw.prompt_tokens) ?? u.input;
   u.output = num(raw.output_tokens) ?? num(raw.completion_tokens) ?? u.output;
-  u.cache_write = num(raw.cache_creation_input_tokens) ?? u.cache_write;
+  u.cache_write = num(raw.cache_creation_input_tokens) ?? num(raw.prompt_tokens_details?.cache_write_tokens) ?? u.cache_write; // the second is OpenRouter's, inside prompt_tokens
   u.cache_read = num(raw.cache_read_input_tokens) ?? num(raw.prompt_tokens_details?.cached_tokens) ?? u.cache_read;
   // Wave 3: shown only; already inside output (completion_tokens), never priced again
   const reasoning = num(raw.completion_tokens_details?.reasoning_tokens) ?? num(raw.output_tokens_details?.reasoning_tokens);

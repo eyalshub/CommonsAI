@@ -18,9 +18,19 @@ test("old tool results shrink, the last keep_rounds stay whole, ids and order un
   const tools = m.filter((x) => x.role === "tool");
   expect((tools[0]!.content as string).length).toBeLessThan(400);
   expect(tools[0]!.tool_call_id).toBe("c0");
-  expect((tools[2]!.content as string)).toContain("old tool result"); // rounds 0, 1, 2 are older than the last 2
+  expect((tools[1]!.content as string)).toContain("old tool result");
+  expect(tools[2]!.content).toHaveLength(3001); // older than the last 2, but its batch (rounds 2 and 3) is not complete
   expect(tools[3]!.content).toHaveLength(3001);
   expect(tools[4]!.content).toHaveLength(3001);
+});
+
+test("the line between old and kept moves once every keep_rounds turns, so the prefix changes once a batch", () => {
+  const shrunk = (n: number) => {
+    const m = rounds(n);
+    trimOldToolResults(m, "openai", T);
+    return m.filter((x) => String(x.content).includes("old tool result")).length;
+  };
+  expect([2, 3, 4, 5, 6, 7, 8].map(shrunk)).toEqual([0, 0, 2, 2, 4, 4, 6]);
 });
 
 test("same history in, same bytes out; under over_chars, Anthropic format and a short result change nothing", () => {

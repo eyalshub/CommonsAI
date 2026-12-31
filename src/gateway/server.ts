@@ -458,7 +458,7 @@ async function hook(
   });
 }
 
-/** Trims oversized tool outputs ONLY in the active turn (after last user text) to preserve upstream prompt cache, and strips `tools` if max_tool_rounds is reached. */
+/** Cuts oversized tool outputs in every turn, so a message keeps the bytes it was first sent with and the upstream prompt cache holds (cutting only the active turn sent the whole result back on the next one), and strips `tools` if max_tool_rounds is reached. */
 export function guardToolContext(
   body: Record<string, unknown>,
   format: Format,
@@ -471,20 +471,6 @@ export function guardToolContext(
     ? [...(body.messages as Record<string, unknown>[])]
     : null;
   if (!msgs) return body;
-
-  let lastUserIdx = -1;
-  for (let i = msgs.length - 1; i >= 0; i--) {
-    const m = msgs[i];
-    if (m?.role !== "user") continue;
-    const isToolOnly =
-      Array.isArray(m.content) &&
-      m.content.length > 0 &&
-      m.content.every((b: { type?: string }) => b?.type === "tool_result");
-    if (!isToolOnly) {
-      lastUserIdx = i;
-      break;
-    }
-  }
 
   const names = new Map<string, string>(); // tool call id → tool name
   for (const m of msgs as Record<string, any>[]) {
@@ -502,8 +488,7 @@ export function guardToolContext(
   };
 
   let changed = false;
-  if (trim && trimOldToolResults(msgs, format, trim)) changed = true; // old results of a long OpenAI-format chat shrink (src/core/tool-trim.ts)
-  for (let i = lastUserIdx + 1; i < msgs.length; i++) {
+  for (let i = 0; i < msgs.length; i++) {
     const m = msgs[i]!;
     if (
       format === "openai" &&
@@ -525,15 +510,18 @@ export function guardToolContext(
           ? { ...b, content: trimText(b.content, capOf(b.tool_use_id)) }
           : b,
       );
+      if (blocks.every((b, k) => b === (m.content as unknown[])[k])) continue;
       msgs[i] = { ...m, content: blocks };
       changed = true;
     }
   }
 
+  if (trim && trimOldToolResults(msgs, format, trim)) changed = true; // after the cut: old results of a long OpenAI-format chat shrink further (src/core/tool-trim.ts)
+
   // A model that leaked markup into a tool name (`f(query</arg_key>...`): rename it and give its result a clear error, so it does not imitate the pattern
   if (format === "openai") {
     const bad = new Set<string>();
-    for (let i = lastUserIdx + 1; i < msgs.length; i++) {
+    for (let i = 0; i < msgs.length; i++) { // every turn, like the cut above
       const m = msgs[i]!;
       if (m.role === "assistant" && Array.isArray(m.tool_calls)) {
         msgs[i] = {

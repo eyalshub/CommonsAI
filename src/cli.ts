@@ -45,7 +45,7 @@ import { ChatStore } from "./app/chats.ts";
 import { spaceMemoryUser, spacesRoot } from "./app/spaces.ts";
 import { execFileRunner, serviceRunner } from "./tools/reach/reach.ts";
 import { openCookbook } from "./tools/cookbook/cookbook.ts";
-import { todayIn } from "./core/time.ts";
+import { clockIn, todayIn } from "./core/time.ts";
 import { TurnTracker } from "./store/turns.ts";
 
 /** The corpus, or the Error that says why not: serve still starts, and the tools answer 503 (chef §5.3). */
@@ -212,7 +212,7 @@ function serve(): void {
   const context = {
     db, store: new MemoryStore(db, (t: string) => store.mask(t), undefined, today(config), spaceAccess), limit: config.memory.inject_limit, budgetBytes: config.memory.inject_budget_bytes, timeoutMs: 3000, log,
     embedOf: warm && requestEmbed ? (text: string, conversationId?: string) => (warm.touch(), requestEmbed(text, conversationId)) : requestEmbed,
-    today: today(config), timezone: config.timezone,
+    today: today(config), timezone: config.timezone, clock: () => clockIn(config.timezone),
   };
   const worker = config.memory.enabled ? workerDeps(config, store, sink, runId) : undefined;
   // the dashboard's reflection, judge and embedding calls carry the "dashboard." purpose prefix, so the daily spend cap counts them

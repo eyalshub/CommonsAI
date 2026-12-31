@@ -10,9 +10,9 @@ import { personText, turnKey, type Delta } from "../store/turns.ts";
 
 export { turnKey };
 
-/** `timezone` (M7 §6): set from config.timezone by serve and the CLI; with it a chat turn's block opens with today's date. */
-export type ContextDeps = { db: DatabaseSync; store: MemoryStore; embedOf: EmbedOf; limit: number; budgetBytes: number; timeoutMs: number; today: () => string; log: (e: TypedError) => void; timezone?: string };
-export type DateHeader = { today: string; weekday: string; timezone: string };
+/** `timezone` (M7 §6): set from config.timezone by serve and the CLI; with it a chat turn's block opens with today's date, and with `clock` also the time. */
+export type ContextDeps = { db: DatabaseSync; store: MemoryStore; embedOf: EmbedOf; limit: number; budgetBytes: number; timeoutMs: number; today: () => string; log: (e: TypedError) => void; timezone?: string; clock?: () => string };
+export type DateHeader = { today: string; weekday: string; timezone: string; time?: string };
 export type ContextStatus = "ok" | "empty" | "cached" | "timeout" | "error" | "skipped" | "budget";
 /** One row of context_items: a hit or below-floor row of a fresh retrieval, or (lost race) a winner's item with its rank only. */
 export type ContextCandidate = { memoryId: string; rank: number; score: number; cosine: number | null; keyword: number | null; injected: boolean };
@@ -51,7 +51,7 @@ function itemLine(m: MemoryRow, today: string): string {
 
 /** The spec §9.4 block; each item cut to 300 characters, then XML-escaped. With a `header` (chat mode, M7 §6) the tag carries today, weekday and timezone; without one, the M6 bytes. */
 export function renderBlock(items: (MemoryRow | MemoryHit)[], today: string, header?: DateHeader): string {
-  const open = header ? `<commons_memory today="${header.today}" weekday="${header.weekday}" timezone="${escapeXml(header.timezone)}" note="${DATE_NOTE}">` : `<commons_memory note="${NOTE}">`;
+  const open = header ? `<commons_memory today="${header.today}"${header.time ? ` time="${header.time}"` : ""} weekday="${header.weekday}" timezone="${escapeXml(header.timezone)}" note="${DATE_NOTE}">` : `<commons_memory note="${NOTE}">`;
   return [open, ...items.map((m) => itemLine(m, today)), "</commons_memory>"].join("\n");
 }
 
@@ -195,7 +195,7 @@ async function decide(deps: ContextDeps, args: Args, evidence: Evidence): Promis
 
     const today = deps.today();
     // chat mode (M7 §6): the block opens with today's date even with no hits; the weekday follows deps.today(), so a fixed clock gives a fixed header
-    const header = args.chat && deps.timezone ? { today, weekday: weekdayOf(today), timezone: deps.timezone } : undefined;
+    const header = args.chat && deps.timezone ? { today, weekday: weekdayOf(today), timezone: deps.timezone, ...(deps.clock ? { time: deps.clock() } : {}) } : undefined; // the time a turn began stays in its stored block, so it never changes the prefix
     let block = fresh.length || header ? renderBlock(fresh, today, header) : "";
     // the budget (M7 §7) counts item lines across the re-inserted blocks and this one; over it, this turn's items go, the earlier blocks never
     const over = fresh.length > 0 && present.reduce((n, p) => n + itemBytes(p.block), 0) + itemBytes(block) > deps.budgetBytes;

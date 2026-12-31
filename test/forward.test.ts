@@ -195,6 +195,34 @@ test("prepareBody: openrouter adds usage.include=true", () => {
   expect(out).toEqual({ model: "served-model", messages: [], usage: { include: true } });
 });
 
+test("prepareBody: OpenRouter gets the conversation as session_id, unless the client named one; other providers never do", () => {
+  const to = (url: string, body = {}) => prepareBody({ ...req({ kind: "openai", url, body: { model: "x", messages: [], ...body } }), session: "cv_1", outbound: { maskSecrets: true, ownSecrets: [] } as never });
+  expect(to("https://openrouter.ai/api/v1").session_id).toBe("cv_1");
+  expect(to("https://openrouter.ai/api/v1", { session_id: "mine" }).session_id).toBe("mine");
+  expect(to("http://127.0.0.1:1/v1")).not.toHaveProperty("session_id");
+  expect(prepareBody(req({ kind: "openai", url: "https://openrouter.ai/api/v1" }))).not.toHaveProperty("session_id"); // a side call
+});
+
+test("prepareBody: Claude on OpenRouter is asked to cache a request that comes back, never one with its own markers", () => {
+  const to = (body: Record<string, unknown>, model = "anthropic/claude-sonnet-5.6") => {
+    const r = req({ kind: "openai", url: "https://openrouter.ai/api/v1", body: { model: "x", ...body } });
+    return prepareBody({ ...r, resolved: { ...r.resolved, model } }).cache_control;
+  };
+  const ask = { role: "user", content: "hi" };
+  const second = [ask, { role: "assistant", content: "yes" }, ask];
+  expect(to({ messages: second })).toEqual({ type: "ephemeral" });
+  expect(to({ messages: [ask], tools: [{ type: "function" }] })).toEqual({ type: "ephemeral" });
+  expect(to({ messages: [ask] })).toBeUndefined(); // may be the only one: a write nobody reads
+  expect(to({ messages: [{ role: "system", content: [{ type: "text", text: "s", cache_control: { type: "ephemeral" } }] }, ...second] })).toBeUndefined();
+  expect(to({ messages: second }, "z-ai/glm-5.3")).toBeUndefined();
+});
+
+test("OpenRouter's cache_write_tokens are recorded as cache_write", async () => {
+  script = { body: JSON.stringify({ choices: [{ message: { role: "assistant", content: "ok" }, finish_reason: "stop" }], usage: { prompt_tokens: 1000, completion_tokens: 5, prompt_tokens_details: { cached_tokens: 600, cache_write_tokens: 300 } } }) };
+  const cap = await forward(req({ kind: "openai" }), sink());
+  expect(cap.usage).toMatchObject({ input: 1000, cache_read: 600, cache_write: 300 });
+});
+
 test("prepareBody: gpt-6 on openai gets max_completion_tokens, and reasoning_effort none with tools", () => {
   const gpt6 = (body: Record<string, unknown>) => prepareBody({ ...req({ kind: "openai", body }), resolved: { ...resolved("openai"), model: "gpt-6-sol" } });
   expect(gpt6({ messages: [], max_tokens: 9, tools: [{ type: "function" }] })).toEqual({ model: "gpt-6-sol", messages: [], max_completion_tokens: 9, tools: [{ type: "function" }], reasoning_effort: "none" });

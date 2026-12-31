@@ -53,7 +53,7 @@ function toolChoice(c: Obj): unknown {
 }
 
 const COPIED = new Set(["model", "messages", "system", "tools", "tool_choice", "max_tokens", "temperature", "top_p", "stop_sequences", "stream"]);
-const hasCacheControl = (v: unknown): boolean =>
+export const hasCacheControl = (v: unknown): boolean =>
   Array.isArray(v) ? v.some(hasCacheControl) : !!v && typeof v === "object" && ("cache_control" in v || Object.values(v).some(hasCacheControl));
 
 /**

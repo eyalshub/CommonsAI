@@ -2499,6 +2499,20 @@ test("spaceSystem: blocks go after the lead's prompt and before the override lin
   expect(spaceSystem(lead, "BASE", ["K", "", "S"])).toBe("BASE\n\nBe brief.\n\nK\n\nS\nInstructions of this space override general preferences.");
 });
 
+test("guardToolContext: a tool result keeps the bytes it was first sent with after the person writes again", async () => {
+  const { guardToolContext } = await import("../src/gateway/server.ts");
+  const long = "z".repeat(9000);
+  const openai = [{ role: "user", content: "q" }, { role: "assistant", content: null, tool_calls: [{ id: "a", type: "function", function: { name: "f", arguments: "{}" } }] }, { role: "tool", tool_call_id: "a", content: long }];
+  const anthropic = [{ role: "user", content: "q" }, { role: "assistant", content: [{ type: "tool_use", id: "a", name: "f", input: {} }] }, { role: "user", content: [{ type: "tool_result", tool_use_id: "a", content: long }] }];
+  for (const [format, first] of [["openai", openai], ["anthropic", anthropic]] as const) {
+    const sent = (messages: unknown[]) => guardToolContext({ messages }, format, 4000, Infinity).messages as unknown[];
+    const before = sent([...first]);
+    const after = sent([...first, { role: "assistant", content: "ok" }, { role: "user", content: "and now?" }]);
+    expect(JSON.stringify(before[2]).length).toBeLessThan(4300);
+    expect(JSON.stringify(after.slice(0, 3))).toBe(JSON.stringify(before));
+  }
+});
+
 test("guardToolContext with trim shrinks old OpenAI tool results; without it, or over Anthropic format, the body is as before", async () => {
   const { guardToolContext } = await import("../src/gateway/server.ts");
   const msgs = [{ role: "user", content: "go" }, ...[0, 1, 2].flatMap((i) => [

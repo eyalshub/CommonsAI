@@ -300,11 +300,12 @@ test("a /tools call goes through callTool as via chat; a page it read becomes a 
   expect(await read.run({ url: "https://github.com/a/b" }, ctx())).toMatchObject({ ok: false, summary: "reach is down" });
 });
 
-test("chatSystem: the date and time to 15 minutes in the machine zone, then the citation rule only with a search tool", () => {
+test("chatSystem: the date, then the citation rule only with a search tool; the time, to 15 minutes, only when no memory block carries it", () => {
   const tz = "Asia/Jerusalem";
-  expect(chatSystem({ search: false, now: new Date("2026-12-14T15:07:00Z"), tz })).toBe("Current date and time: Monday 2026-12-14 17:00 (Asia/Jerusalem).");
-  expect(chatSystem({ search: true, now: new Date("2026-12-14T15:47:00Z"), tz })).toBe(`Current date and time: Monday 2026-12-14 17:45 (Asia/Jerusalem).\n\n${CITE_SYSTEM}`);
-  expect(chatSystem({ search: false, now: new Date("2026-12-14T22:05:00Z"), tz })).toBe("Current date and time: Tuesday 2026-12-15 00:00 (Asia/Jerusalem).");
+  expect(chatSystem({ search: false, now: new Date("2026-12-14T15:07:00Z"), tz })).toBe("Current date: Monday 2026-12-14 (Asia/Jerusalem).");
+  expect(chatSystem({ search: false, now: new Date("2026-12-14T15:07:00Z"), tz, time: true })).toBe("Current date and time: Monday 2026-12-14 17:00 (Asia/Jerusalem).");
+  expect(chatSystem({ search: true, now: new Date("2026-12-14T15:47:00Z"), tz, time: true })).toBe(`Current date and time: Monday 2026-12-14 17:45 (Asia/Jerusalem).\n\n${CITE_SYSTEM}`);
+  expect(chatSystem({ search: false, now: new Date("2026-12-14T22:05:00Z"), tz, time: true })).toBe("Current date and time: Tuesday 2026-12-15 00:00 (Asia/Jerusalem).");
 });
 
 test("search_chats and view_chat exist only with a chat store, run read-only, and refuse a bad query before running", async () => {

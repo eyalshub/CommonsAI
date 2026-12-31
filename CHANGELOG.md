@@ -2,6 +2,13 @@
 
 Notable changes, newest first. Planned work is in [ROADMAP.md](ROADMAP.md).
 
+## Unreleased
+
+- **Prompt cache:** tool results are cut the same way in every turn, `routing.tool_trim` moves in batches, the app chat's system message no longer carries the time, and OpenRouter is asked to keep a chat at one provider (`session_id`). A long tool result stays cut on later turns; before, the next turn sent it whole.
+- **Tool worker:** `routing.tool_worker` takes a tool round only when that costs less than the chat's own model, caches included.
+- **Claude through OpenRouter:** a request that comes back asks for prompt caching when the client did not; cache writes are recorded and priced.
+- **Cache replay:** `node scripts/cache-replay.ts --db <copy>` shows, offline, why recorded requests lost their cache and what each rule is worth.
+
 ## 0.2.0 · 2026-12-29
 
 **Upgrading from 0.1.0:** the database migrates itself on the first `serve`, so back it up first if you may need to go back. Secrets in requests are now replaced before they reach a provider (`outbound.mask_secrets`, on by default).

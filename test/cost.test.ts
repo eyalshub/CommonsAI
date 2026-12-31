@@ -243,6 +243,13 @@ test("chat_completions row with input 1000 and cache_read 800: priced 200 × in 
   expect(r.lines[0]!.usage).toEqual({ input: 1000, output: 200, cache_read: 800, cache_write: null }); // stored values stay as reported
 });
 
+test("chat_completions row with written tokens: priced at cache_write when listed, as plain input when not, never twice", () => {
+  const r = row(1, { ...gpt, cache_read: 600, cache_write: 300 });
+  const cost = (price: object) => priceRequests([r], catalog, price).lines[0]!.computed;
+  expect(cost({ in: 1, out: 0, cache_read: 0.1, cache_write: 1.25 })).toBeCloseTo((100 * 1 + 600 * 0.1 + 300 * 1.25) / 1e6, 12);
+  expect(cost({ in: 1, out: 0, cache_read: 0.1 })).toBeCloseTo((400 * 1 + 600 * 0.1) / 1e6, 12);
+});
+
 test("translated messages row (served model openai-kind) with NULL cache_write: priced like chat_completions", () => {
   const r = priceRequests([row(1, { served_model: "gpt-5-mini", served_provider: "openai", cache_read: 800, cache_write: null })], catalog);
   expect(r.lines[0]!.computed).toBeCloseTo(0.00047, 9);

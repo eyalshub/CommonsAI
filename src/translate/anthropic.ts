@@ -12,7 +12,8 @@ export function stopReason(finish: unknown, hasToolCalls = false): string {
 /** OpenAI usage in the Anthropic shape, for the client only (the record stores the provider's usage). */
 export function anthropicUsage(u: Record<string, any> | undefined): { input_tokens: number; output_tokens: number; cache_read_input_tokens: number; cache_creation_input_tokens: number } {
   const cached = u?.prompt_tokens_details?.cached_tokens ?? 0;
-  return { input_tokens: (u?.prompt_tokens ?? 0) - cached, output_tokens: u?.completion_tokens ?? 0, cache_read_input_tokens: cached, cache_creation_input_tokens: 0 };
+  const written = u?.prompt_tokens_details?.cache_write_tokens ?? 0; // OpenRouter's; both are inside prompt_tokens
+  return { input_tokens: Math.max(0, (u?.prompt_tokens ?? 0) - cached - written), output_tokens: u?.completion_tokens ?? 0, cache_read_input_tokens: cached, cache_creation_input_tokens: written };
 }
 
 const parseInput = (args: unknown): unknown => {

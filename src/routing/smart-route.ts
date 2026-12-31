@@ -43,6 +43,7 @@ import {
 } from "./router.ts";
 import { todayIn } from "../core/time.ts";
 import type { Delta } from "../store/turns.ts";
+import { addedTokens, workerPays } from "./tool-worker.ts";
 /**
  * M11: smart routing of `commons-auto` chats. One state machine per conversation, kept in `conversations.bound_model` and `route_decisions`:
  *
@@ -622,7 +623,8 @@ async function decideLadder(
       ) {
         try {
           const worker = catalog.resolve(routing.tool_worker, format);
-          if (!(format === "openai" && worker.provider.kind === "anthropic")) {
+          const pays = () => workerPays(db, catalog, { conversationId, bound: row.bound_model!, worker: worker.model, now, coldMs: routing.cache_cold_ms ?? 30 * 60 * 1000, added: addedTokens(req.body) });
+          if (!(format === "openai" && worker.provider.kind === "anthropic") && pays()) {
             return {
               resolved: { ...worker, requested: AUTO_ALIAS },
               switchedFrom: row.bound_model,

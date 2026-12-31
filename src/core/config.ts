@@ -135,12 +135,12 @@ export type RoutingConfig = {
   read_agent_timeout_s?: number; // Commons App Stage 3: an @read run with no end after this long is failed (run record); default 900
   read_agent?: string; // OpenClaw Stage B1.5: commons-auto sends a message tagged @read (or naming /projects/) to this catalog model; unset = off
   jev?: JevConfig; // Jev router §4: Jev classifies ladder chats first; absent = the ladder classifier only
-  tool_worker?: string; // catalog model used during mid-turn tool loops instead of a heavy Rung 3 model
+  tool_worker?: string; // catalog model used during mid-turn tool loops when that costs less than the bound model, caches included (src/routing/tool-worker.ts)
   max_tool_rounds?: number; // max tool rounds per user turn: the app chat is forced to answer, tool_worker offload ends; default 6
   fallback_retry?: boolean; // Wave 3: one jittered retry of the model itself before the fallback; schema default true, absent (a hand-built config) = off
   fallback_hops?: number; // Wave 3: 1 or 2 fallback models after the first; schema default 2, absent = 1 (M7)
   non_stream_timeout_ms?: number; // Wave 3: a non-stream upstream call with no complete answer by then is unreachable (fallback-class); default 120 s
-  tool_result_max_chars?: number; // trims new tool outputs in the current turn to prevent context explosion; default 4000
+  tool_result_max_chars?: number; // cuts every tool output, the same way in every turn, so the cached prefix holds; default 4000
   tool_trim?: ToolTrim | false; // old tool results of a long OpenAI-format conversation shrink (src/core/tool-trim.ts); schema default on, false or absent = off
   cache_cold_ms?: number; // Wave 1: a Jev ladder chat idle longer than this (previous request's end to now) is re-judged from scratch, down too; default 30 min
   ladder_prompt?: string; // prompt versions spec §4.4: the LADDER prompt version (src/core/route-prompts.ts); default v1
@@ -840,7 +840,7 @@ routing:
   # read_agent: openclaw/read   # commons-auto sends a message tagged @read (or naming /projects/) to OpenClaw's read agent; never the write agent
   # read_agent_timeout_s: 900   # the app chat marks an @read run with no end after this long as failed (default 900)
   max_tool_rounds: 6            # app chat: max tool rounds per turn before forcing the answer; also ends tool_worker offload
-  tool_result_max_chars: 4000   # trims oversized tool results in the active turn without breaking prompt cache
+  tool_result_max_chars: 4000   # a longer tool result is cut to this, the same way in every turn, so the prompt cache holds
   tool_trim: { over_chars: 400000, keep_rounds: 10, keep_chars: 300 }   # OpenAI-format requests over ~100k tokens: tool results older than the last 10 assistant turns shrink to 300 chars; false = off
   non_stream_timeout_ms: 120000 # a non-stream upstream call with no complete answer by then counts as unreachable (retry, then fallback)
   cache_cold_ms: 1800000        # with jev: a chat idle this long (provider prompt cache cold) is re-judged and may move down

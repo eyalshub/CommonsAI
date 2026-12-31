@@ -26,11 +26,12 @@ function usageFormat(r: PricedRow, catalog: Catalog): string {
     return r.endpoint; // no defaults.anthropic for an uncatalogued name: nothing says it was translated
   }
 }
-function pricedUsage(r: RequestRow, format: string, always = false): Usage {
+function pricedUsage(r: RequestRow, format: string, price: PriceOverride | undefined, always = false): Usage {
   const u = usageOf(r);
   const none = NO_FIELD[format];
   if (always || u.input !== null) for (const k of none ?? []) u[k] ??= 0;
-  if (none && u.input !== null) u.input = Math.max(0, u.input - (u.cache_read ?? 0)); // F1: OpenAI's prompt_tokens includes the cached tokens, priced once at cache_read
+  if (none && price?.cache_write === undefined) u.cache_write = none.includes("cache_write") ? 0 : u.cache_write; // no write price listed: written tokens stay plain input
+  if (none && u.input !== null) u.input = Math.max(0, u.input - (u.cache_read ?? 0) - (u.cache_write ?? 0)); // F1: OpenAI's prompt_tokens includes the cached and the written tokens, each priced once
   return u;
 }
 
@@ -70,12 +71,12 @@ export function priceRequests(rows: PricedRow[], catalog: Catalog, override?: Pr
     const price = r.price_json ? snapshot(r.price_json)[r.served_model] : catalog.price(r.served_model);
     const usage = usageOf(r);
     const format = usageFormat(r, catalog);
-    const priced = pricedUsage(r, format);
     const merged = override ? { ...price, ...override } : price;
+    const priced = pricedUsage(r, format, merged);
     const computed = compute(priced, merged);
     const reported = r.cost_usd;
     const cost = reported ?? computed;
-    if (reported === null && priceGap(pricedUsage(r, format, true), merged) && !result.unknownModels.includes(r.served_model)) result.unknownModels.push(r.served_model);
+    if (reported === null && priceGap(pricedUsage(r, format, merged, true), merged) && !result.unknownModels.includes(r.served_model)) result.unknownModels.push(r.served_model);
     result.lines.push({ seq: r.seq, model: r.served_model, usage, reported, computed, unknown: cost === null, reasoning: reasoningOf(r) });
     // spec §8: agent = client rows with no purpose; side = the client's side calls
     const bucket = r.origin === "commons" ? "overhead" : r.purpose == null ? "agent" : "side";
