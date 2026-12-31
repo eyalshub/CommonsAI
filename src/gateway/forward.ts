@@ -19,6 +19,7 @@ export type UpstreamRequest = {
   body: Record<string, unknown>;
   headers: Record<string, string>;
   signal: AbortSignal;
+  effort?: "low"; // the app chat: reasoning effort, sent to OpenRouter only
   session?: string; // the conversation id; sent as the OpenAI `user` when the provider has session_user (OpenClaw Stage B)
   endpoint?: "messages" | "count_tokens"; // anthropic only; default messages
   fallback?: Resolved[]; // M7, Wave 3: up to 2 hops, each tried in order when the one before fails before its first byte (429, 5xx, no connection); never after
@@ -106,6 +107,8 @@ export function prepareBody(req: UpstreamRequest, dropped?: string[], sent?: Sen
   const { kind, url } = req.resolved.provider;
   if (kind === "openai" && out.stream === true) out.stream_options = { ...(out.stream_options as Obj), include_usage: true };
   if (url?.includes("openrouter.ai")) out.usage = { ...(out.usage as Obj), include: true };
+  // Claude does not think unless asked, so "low" there would turn thinking on; every other model gets less of what it does by default
+  if (req.effort && url?.includes("openrouter.ai") && !req.resolved.model.startsWith("anthropic/")) out.reasoning ??= { effort: req.effort };
   if (req.resolved.provider.session_user && req.session) out.user = req.session; // one OpenClaw session per chat; replaces a client-wide `user`
   if (req.resolved.provider.strip_tools) stripTools(out); // a chat UI's tools would run on the host, outside the agent's sandbox (OpenClaw Stage 0b)
   // shortcut: OpenAI's gpt-6 family rejects max_tokens, and tools while reasoning is on (chat completions); widen the prefix when a new family does the same.

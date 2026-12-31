@@ -1037,3 +1037,15 @@ test("drop_block adds its beta beside the client's own, once", async () => {
   expect(await send("context-1m-2025-08-07")).toBe("context-1m-2025-08-07,thinking-binding-controls-2026-08-01");
   expect(await send("thinking-binding-controls-2026-08-01")).toBe("thinking-binding-controls-2026-08-01");
 });
+
+test("prepareBody: the app's effort goes to OpenRouter only, never to Claude, and never over the client's own", () => {
+  const to = (url: string, model: string, body: Record<string, unknown> = { model: "x", messages: [] }) => {
+    const r = req({ kind: "openai", body });
+    return prepareBody({ ...r, effort: "low", resolved: { ...r.resolved, model, provider: { ...r.resolved.provider, url } } });
+  };
+  const or = "https://openrouter.ai/api/v1";
+  expect(to(or, "z-ai/glm-5.3").reasoning).toEqual({ effort: "low" });
+  expect(to("http://127.0.0.1:1/v1", "z-ai/glm-5.3")).not.toHaveProperty("reasoning");
+  expect(to(or, "anthropic/claude-sonnet-5-6")).not.toHaveProperty("reasoning"); // off by default there: "low" would turn it on
+  expect(to(or, "z-ai/glm-5.3", { model: "x", messages: [], reasoning: { effort: "high" } }).reasoning).toEqual({ effort: "high" });
+});

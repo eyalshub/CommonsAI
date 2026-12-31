@@ -137,6 +137,7 @@ export type AppCall = {
   detach?: boolean; // an @read run: the page leaving does not abort the upstream call; the reply is stored when it ends (§10a)
   deadlineMs?: number; // the upstream call is aborted after this long whatever the page does (a detached call has no other end)
   tier?: RouteTier; // a space's lead model: on commons-auto this tier's first model answers, in place of smart routing
+  effort?: "low"; // reasoning effort for the provider (forward.ts)
 };
 export type AppChat = (req: IncomingMessage, res: ServerResponse, call: AppCall) => Promise<void>;
 
@@ -1035,6 +1036,7 @@ async function handle(
       nonStreamTimeoutMs: deps.config.routing.non_stream_timeout_ms,
       onAttempt,
       outbound: outboundOf(deps.config), // per request, so a changed key is masked at once
+      effort: app?.effort,
       session:
         identity.conversationId === SIDE_CONVERSATION
           ? undefined

@@ -310,6 +310,7 @@ export async function chatRoute(deps: DashboardDeps, req: IncomingMessage, res: 
     const call: AppCall = {
       matched,
       headers: { "content-type": "application/json", accept: "text/event-stream", [matched.profile.session_header ?? APP_SESSION_HEADER]: b.chat_id },
+      effort: "low", // shortcut: fixed; make it a per-chat "deep" switch when low proves too shallow (glm-5.3 defaults to max: 306 s for one reply, 2026-12-31)
       body: JSON.stringify({ model: b.model, messages: msgs, stream: true, ...(defs ? { tools: defs } : {}), ...(final ? { tool_choice: "none" } : {}) }),
       ...(space ? { tier: space.lead.model === "strong" ? "deep" : "fast" } : {}),
       ...(agentRun ? { detach: true, deadlineMs: (deps.config.routing.read_agent_timeout_s ?? 900) * 1000 } : {}),

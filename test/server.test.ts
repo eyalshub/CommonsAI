@@ -2679,3 +2679,9 @@ test("guardToolContext keeps a research result up to 10,000", async () => {
   expect(anthropic[2]!.content[0].content).toBe(long);
   expect(anthropic[2]!.content[1].content).toContain("truncated 5000 chars");
 });
+
+test("app chat asks an OpenRouter model for low reasoning effort", async () => {
+  const chat = await startApp({ providers: (u) => ({ openrouter: { kind: "openai", key: "k", url: `${u}/openrouter.ai/v1` } }), models: [{ name: "or-model", provider: "openrouter", tier: "fast" }] });
+  await appEvents(await chat({ ...APP_BODY, model: "or-model" }));
+  expect(JSON.parse(String(c.mock.calls[0]!.raw)).reasoning).toEqual({ effort: "low" });
+});

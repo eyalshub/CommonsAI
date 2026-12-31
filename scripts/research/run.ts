@@ -52,6 +52,17 @@ export function pick(questions: Question[], ids: string | undefined): Question[]
   });
 }
 
+/** What the rows after `since` cost: a reply that failed has no `commons.done`, and was still billed. Read before the temporary folder goes. */
+export function spentSince(dbFile: string, since: number) {
+  const db = new DatabaseSync(dbFile, { readOnly: true });
+  try {
+    const row = db.prepare("select sum(cost_usd) as usd, max(rowid) as last from requests where rowid > ?").get(since) as { usd: number | null; last: number | null };
+    return { last: row.last ?? since, usd: row.usd };
+  } finally {
+    db.close();
+  }
+}
+
 /** The `tools.research` events after row `since`: the stats of the reply just made (replies run one at a time) and their Jev cost. Read before the temporary folder goes. */
 export function researchEvents(dbFile: string, since: number) {
   const db = new DatabaseSync(dbFile, { readOnly: true });
@@ -92,25 +103,30 @@ async function startGateway(configPath: string, port: number, dataDir: string) {
   return { child, origin, headers: { cookie, origin, "content-type": "application/json" } };
 }
 
-async function askApp(gw: { origin: string; headers: Record<string, string> }, model: string, stamp: string, q: Question, run: number): Promise<Result> {
+export async function askApp(gw: { origin: string; headers: Record<string, string> }, model: string, stamp: string, q: Question, run: number): Promise<Result> {
   const r: Result = { id: q.id, run, answer: "", sources: [], tools: [], ms: 0, cost_usd: null, error: null };
   const t0 = performance.now();
+  const chatId = `eval-${stamp}-${q.id}-${run}`;
   try {
     const res = await fetch(`${gw.origin}/_commons/api/v1/chat`, {
       method: "POST", headers: gw.headers, signal: AbortSignal.timeout(600_000),
-      body: JSON.stringify({ chat_id: `eval-${stamp}-${q.id}-${run}`, model, parent_id: null, parts: [{ type: "text", text: q.question }], tools: ["search_web", "fetch_url", "create_tasks"] }),
+      body: JSON.stringify({ chat_id: chatId, model, parent_id: null, parts: [{ type: "text", text: q.question }], tools: ["search_web", "fetch_url", "create_tasks"] }),
     });
     if (!res.ok || !res.body) throw new Error(`HTTP ${res.status} ${(await res.text()).slice(0, 200)}`);
     let done = false;
     for await (const { event, data } of readEvents(res.body)) {
       if (data === "[DONE]") continue;
       const d = JSON.parse(data);
-      if (event === "commons.tool" && d.status !== "running") {
+      // nobody is here to approve: deny at once, or the reply waits until its time runs out (2026-12-31)
+      if (event === "commons.ask") {
+        await fetch(`${gw.origin}/_commons/api/v1/chat/answer`, { method: "POST", headers: gw.headers, body: JSON.stringify({ chat_id: chatId, ask_id: d.id, text: "deny" }) });
+      } else if (event === "commons.tool" && d.status !== "running") {
         r.tools.push(d.name);
         r.sources.push(...(d.sources ?? []));
       } else if (event === "commons.done") {
         done = true;
         r.cost_usd = d.cost_usd;
+        r.model = d.served_model;
         if (d.error) r.error = `${d.error.code} ${d.error.message ?? ""}`.trim();
       } else if (!event) r.answer += d.choices?.[0]?.delta?.content ?? "";
     }
@@ -198,18 +214,21 @@ async function main(): Promise<void> {
     mkdirSync(dirname(out), { recursive: true });
     const results = readJson<Result[]>(out, []);
     let seen = 0;
+    let billed = 0;
     const end = await runAll({
       questions: asked, runs, capUsd, done: results,
       ask: async (q, run) => {
         const r = await askApp(session, f.model!, stamp, q, run);
         const { last, ...spent } = researchEvents(join(dataDir, "commons.db"), seen);
         seen = last;
-        return { ...r, ...spent };
+        const rows = spentSince(join(dataDir, "commons.db"), billed);
+        billed = rows.last;
+        return { ...r, ...spent, cost_usd: r.cost_usd ?? rows.usd };
       },
       save: (r) => {
         results.push(r);
         writeFileSync(out, JSON.stringify(results, null, 2));
-        console.log(`${r.id}:${r.run} ${(r.ms / 1000).toFixed(0)}s ${r.cost_usd ?? "?"} USD + Jev ${(r.jev_usd ?? 0).toFixed(5)} ${r.error ?? "ok"}`);
+        console.log(`${r.id}:${r.run} ${r.model ?? "?"} ${(r.ms / 1000).toFixed(0)}s ${r.cost_usd ?? "?"} USD + Jev ${(r.jev_usd ?? 0).toFixed(5)} ${r.error ?? "ok"}`);
       },
     });
     console.log(`${out}: spent ${end.spent.toFixed(3)} USD${end.stopped ? `; stopped: ${end.stopped}; left: ${end.left.join(" ")}` : ""}`);

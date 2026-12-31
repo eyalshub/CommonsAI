@@ -1,6 +1,6 @@
 /** Rates for the research golden set, from a recorded results file and the hand judgments of run 1. */
 export type Question = { id: string; lang: string; mode: string; kind: string; question: string; expected_claims: string[]; acceptable_sources: string[]; max_age_days?: number };
-export type Result = { id: string; run: number; answer: string; sources: { n: number; url: string; title: string }[]; tools: string[]; ms: number; cost_usd: number | null; error: string | null; jev_usd?: number; research?: Record<string, unknown>[] };
+export type Result = { id: string; run: number; answer: string; sources: { n: number; url: string; title: string }[]; tools: string[]; ms: number; cost_usd: number | null; error: string | null; model?: string; jev_usd?: number; research?: Record<string, unknown>[] };
 export type Judgment = { cited: number; supported: number; unsupported: number; fresh?: boolean; both_sides?: boolean; correct?: boolean };
 /** The reply's model cost and what Jev cost inside its research calls. */
 export const totalUsd = (r: Result) => (r.cost_usd ?? 0) + (r.jev_usd ?? 0);

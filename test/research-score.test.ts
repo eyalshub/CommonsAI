@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { evalConfig, pick, researchEvents, runAll } from "../scripts/research/run.ts";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
+import { askApp, evalConfig, pick, researchEvents, runAll, spentSince } from "../scripts/research/run.ts";
 import { blind, compare, unblind } from "../scripts/research/compare.ts";
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -129,4 +131,34 @@ describe("two arms", () => {
     expect(Object.keys(back.a).length + Object.keys(back.b).length).toBe(5); // the unfilled one is not judged
     expect(Object.values(back.b).every((j) => j.supported === 0)).toBe(true);
   });
+});
+
+it("run: an approval is denied at once, and the served model is recorded", async () => {
+  const posts: unknown[] = [];
+  const srv = createServer((req, res) => {
+    let raw = "";
+    req.on("data", (d) => (raw += d));
+    req.on("end", () => {
+      if (req.url!.endsWith("/chat/answer")) return void (posts.push(JSON.parse(raw)), res.end("{}"));
+      res.writeHead(200, { "content-type": "text/event-stream" });
+      res.write(`event: commons.ask\ndata: {"id":"ask_1","kind":"url"}\n\n`);
+      setTimeout(() => res.end(`event: commons.done\ndata: {"cost_usd":0.01,"served_model":"m-1"}\n\n`), 50);
+    });
+  });
+  await new Promise<void>((ok) => srv.listen(0, "127.0.0.1", ok));
+  const r = await askApp({ origin: `http://127.0.0.1:${(srv.address() as AddressInfo).port}`, headers: {} }, "commons-auto", "s", q("a"), 1);
+  srv.close();
+  expect(posts).toEqual([{ chat_id: "eval-s-a-1", ask_id: "ask_1", text: "deny" }]);
+  expect(r).toMatchObject({ model: "m-1", cost_usd: 0.01, error: null });
+});
+
+it("run: a failed reply's cost comes from the rows it left", () => {
+  const file = join(mkdtempSync(join(tmpdir(), "research-db-")), "commons.db");
+  const db = new DatabaseSync(file);
+  db.exec("create table requests(cost_usd real)");
+  db.exec("insert into requests values (0.02), (null), (0.01)");
+  const first = spentSince(file, 0);
+  expect(first.usd).toBeCloseTo(0.03);
+  expect(spentSince(file, first.last)).toEqual({ last: first.last, usd: null });
+  db.close();
 });
