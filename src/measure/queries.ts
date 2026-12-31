@@ -52,6 +52,23 @@ export function isCacheBreak(prev: Usage, cur: Usage): boolean {
   return (cur.cache_read ?? 0) < (prev.cache_read ?? 0) / 2 && promptSize(cur) > promptSize(prev);
 }
 
+type Sent = { served_model: string; served_provider: string | null; tools_bytes: number | null; system_bytes: number | null; at: string; duration_ms: number };
+export type BreakCause = "model" | "provider" | "tools" | "system" | "idle" | "other";
+/** routing.cache_cold_ms's default: a longer pause is taken to have lost the provider's cache. */
+const COLD_MS = 30 * 60_000;
+/**
+ * Why a cache break happened, from columns only: the first that applies. `last`: the conversation's previous client row on any model;
+ * `prev`: the previous one on this model (the row isCacheBreak compared with). `other`: the history changed, or the provider missed.
+ */
+export function cacheBreakCause(last: Sent, prev: Sent, cur: Sent): BreakCause {
+  const changed = (k: "served_provider" | "tools_bytes" | "system_bytes") => prev[k] != null && cur[k] != null && prev[k] !== cur[k];
+  if (last.served_model !== cur.served_model) return "model";
+  if (changed("served_provider")) return "provider";
+  if (changed("tools_bytes")) return "tools";
+  if (changed("system_bytes")) return "system";
+  return Date.parse(cur.at) - (Date.parse(prev.at) + prev.duration_ms) > COLD_MS ? "idle" : "other";
+}
+
 export function encodeCursor(at: string, id: string): string {
   return Buffer.from(`${at}|${id}`).toString("base64url");
 }
@@ -424,7 +441,7 @@ export function listConversations(db: DatabaseSync, f: ConversationFilter): Page
 const TIMELINE = `select r.id, r.seq, r.at, r.endpoint, r.origin, r.purpose, r.requested_model, r.served_model, r.served_provider, r.stream, r.usage_input, r.usage_output,
     r.cache_read, r.cache_write, r.cost_usd, r.first_byte_ms, r.duration_ms, r.stop_reason, r.turn_id, r.switched_from, r.compare_group, r.conversation_id,
     m.ok, m.context_status, m.profile, m.identity_source, m.route_source, m.provider_kind, m.translated, m.parse_fault, m.dropped_fields, m.lost_race, m.commons_ms, m.identity_ms,
-    m.route_ms, m.context_ms, m.embed_ms, m.redactions, m.ui_memory, m.reflection_run_id, e.price_json, e.version`;
+    m.route_ms, m.context_ms, m.embed_ms, m.redactions, m.ui_memory, m.reflection_run_id, m.tools_bytes, m.system_bytes, e.price_json, e.version`;
 
 /** Context items of these requests, each linked to its memory (title and state, or deleted). */
 function contextItemsOf(db: DatabaseSync, ids: string[]): Map<string, Record<string, unknown>[]> {
@@ -449,7 +466,7 @@ export function blindArms(db: DatabaseSync): Set<string> {
       from eval_results res join annotations a on a.id = res.annotation_id where a.label = 'memory_baseline' and json_extract(res.detail_json, '$.verdict') is null`).all() as { w: string | null; wo: string | null }[];
   return new Set(rows.flatMap((r) => [r.w, r.wo]).filter((x): x is string => x !== null));
 }
-const BLINDED = { usage_input: null, usage_output: null, cache_read: null, cache_write: null, cost_usd: null, cost: null, cost_reported: false, cost_unknown_reason: null, first_byte_ms: null, duration_ms: null, cache_break: false, hidden: BLIND_ARM };
+const BLINDED = { usage_input: null, usage_output: null, cache_read: null, cache_write: null, cost_usd: null, cost: null, cost_reported: false, cost_unknown_reason: null, first_byte_ms: null, duration_ms: null, cache_break: false, cache_break_cause: null, hidden: BLIND_ARM };
 
 /** `prev`: the last client row with usage per served model before these rows (a later page of a timeline), for the cache-break marker. */
 function timeline(db: DatabaseSync, rows: Record<string, any>[], prev = new Map<string, Record<string, any>>()): Record<string, any>[] {
@@ -458,16 +475,19 @@ function timeline(db: DatabaseSync, rows: Record<string, any>[], prev = new Map<
   const costs = costOf(rows as CostedRow[]);
   const items = contextItemsOf(db, ids);
   const errors = errorsOf(db, ids);
+  let last = [...prev.values()].sort((a, b) => b.seq - a.seq)[0]; // the latest of any model, also when it sits on an earlier page
   return rows.map((row) => {
     const { price_json: _price, ...r } = row;
     const client = r.origin === "client";
     const before = client ? prev.get(r.served_model) : undefined;
-    if (client && r.usage_input !== null) prev.set(r.served_model, r);
+    const broke = !!before && isCacheBreak(before as never, r as never);
+    const cause = broke ? cacheBreakCause(last as never, before as never, r as never) : null;
+    if (client && r.usage_input !== null) prev.set(r.served_model, (last = r));
     const c = costs.get(row as CostedRow);
     return {
       ...r, ok: r.ok === 1, translated: !!r.translated, lost_race: !!r.lost_race, ui_memory: !!r.ui_memory, dropped_fields: parseJson(r.dropped_fields),
       cost: c?.cost ?? null, cost_reported: c?.reported ?? false, cost_unknown_reason: c?.reason ?? null,
-      cache_break: !!before && isCacheBreak(before as never, r as never),
+      cache_break: broke, cache_break_cause: cause,
       context_items: items.get(r.id) ?? [], error: errors.get(r.id) ?? null,
       ...(blind.has(r.id) ? BLINDED : {}),
     };
@@ -490,7 +510,7 @@ export function conversationDetail(db: DatabaseSync, id: string, page: { after?:
   const last = rows[rows.length - 1];
   // the cache-break marker compares with the model's previous client row, which may sit on an earlier page (SQLite's max(): that row's columns)
   const before = after
-    ? (db.prepare(`select r.served_model, r.usage_input, r.cache_read, r.cache_write, m.provider_kind, max(r.seq) from requests r indexed by requests_conversation
+    ? (db.prepare(`select r.served_model, r.served_provider, r.at, r.duration_ms, r.usage_input, r.cache_read, r.cache_write, m.provider_kind, m.tools_bytes, m.system_bytes, max(r.seq) as seq from requests r indexed by requests_conversation
           left join request_meta m on m.request_id = r.id where r.conversation_id = ? and r.seq <= ? and r.origin = 'client' and r.usage_input is not null group by r.served_model`)
         .all(id, after) as Record<string, any>[])
     : [];

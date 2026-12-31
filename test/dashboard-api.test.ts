@@ -298,6 +298,7 @@ test("conversation detail: turns → requests with route source, provider kind, 
   expect(withItems.flatMap((r: Obj) => r.context_items.map((i: Obj) => i.memory_title))).toEqual(expect.arrayContaining(["Deploy target"]));
   const marked = rows.filter((r: Obj) => r.cache_break).map((r: Obj) => r.id);
   expect(marked).toEqual(["rq_break"]);
+  expect(rows.flatMap((r: Obj) => (r.cache_break_cause ? [[r.id, r.cache_break_cause]] : []))).toEqual([["rq_break", "idle"]]);
   expect(rows.find((r: Obj) => r.id === "rq_break").error).toMatchObject({ code: "context.failed", owner: "commons" });
   expect(d.events.map((e: Obj) => e.id)).toContain("ev_x");
   expect(rows.every((r: Obj) => r.cost === null || typeof r.cost === "number")).toBe(true);
@@ -460,6 +461,7 @@ test("conversations/:id pages its timeline by seq: the pages hold every request 
     expect(pages.flatMap(flat)).toEqual(flat(whole));
     expect(pages.flatMap((p) => p.tool_calls)).toEqual(whole.tool_calls);
     expect(pages.flatMap(flat).filter((r: Obj) => r.cache_break).map((r: Obj) => r.id)).toEqual(["rq_break"]);
+    expect(pages.flatMap(flat).find((r: Obj) => r.id === "rq_break").cache_break_cause).toBe("idle");
   }
   expect((await c.api(`/conversations/${id}?cursor=${Buffer.from("x|y").toString("base64url")}`)).status).toBe(400);
   // settings: the table counts of the first call serve the next minute

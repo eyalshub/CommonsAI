@@ -618,3 +618,16 @@ test("kept hours: the no-project set leaves out cv_side, cv_commons and cv_dashb
 test("metrics: context_status_split groups include budget", () => {
   expect(m(build(), "context_status_split").groups).toHaveProperty("budget", 0);
 });
+
+test("cacheBreakCause names the first difference that explains a break, from columns only", () => {
+  const prev = { served_model: "a", served_provider: "P", tools_bytes: 100, system_bytes: 50, at: "2026-12-31T10:00:00.000Z", duration_ms: 1000 };
+  const cur = { ...prev, at: "2026-12-31T10:01:00.000Z" };
+  const cause = (change: object, last = prev) => q.cacheBreakCause(last, prev, { ...cur, ...change });
+  expect(q.cacheBreakCause({ ...prev, served_model: "b" }, prev, cur)).toBe("model"); // another model answered in between
+  expect(cause({ served_provider: "Q" })).toBe("provider");
+  expect(cause({ tools_bytes: 101 })).toBe("tools");
+  expect(cause({ system_bytes: 51 })).toBe("system");
+  expect(cause({ at: "2026-12-31T10:40:00.000Z" })).toBe("idle");
+  expect(cause({})).toBe("other");
+  expect(cause({ system_bytes: null, served_provider: null })).toBe("other"); // unknown is not a change
+});

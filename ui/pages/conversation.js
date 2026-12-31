@@ -86,6 +86,8 @@ const candidates = (items) =>
     empty: t("empty.noCandidateTheContext"),
   });
 
+/** @type {Record<string, string>} */
+const CAUSE = { model: "cacheBreak.model", provider: "cacheBreak.provider", tools: "cacheBreak.tools", system: "cacheBreak.system", idle: "cacheBreak.idle", other: "cacheBreak.other" };
 /**
  * One request of the timeline. A hidden memory_baseline arm shows only why it is hidden (§13 step 5). `r.benchmark` (conversation pages only) is the
  * request's open benchmark mark, an annotation id or null: it picks Add or Remove, and `marked(requestId, answer)` hears the answer.
@@ -93,12 +95,13 @@ const candidates = (items) =>
  */
 export function requestView(r, tz, marked = quiet) {
   const who = r.purpose ? `${r.origin} · ${r.purpose}` : r.origin;
+  const broke = r.cache_break ? `cache break${r.cache_break_cause ? `: ${t(CAUSE[r.cache_break_cause])}` : ""}` : "";
   const head = html`<summary>
     <span class="mono">${`#${r.seq}`}</span><span>${when(r.at, tz)}</span><span>${who}</span><span dir="auto">${r.served_model ?? "—"}</span>
     ${r.hidden ? html`<span class="tag warn">hidden</span>` : html`
       <span class=${r.ok ? "tag" : "tag bad"}>${r.ok ? "ok" : (r.error?.code ?? "failed")}</span>
       ${r.context_status ? html`<span class="tag">${`context ${r.context_status}`}</span>` : null}
-      ${r.cache_break ? html`<span class="tag warn">cache break</span>` : null}
+      ${broke ? html`<span class="tag warn">${broke}</span>` : null}
       <span>${r.cost === null ? "cost unknown" : money(r.cost)}</span>`}
   </summary>`;
   if (r.hidden) return html`<details class="request">${head}<div class="inner"><p class="hidden-arm">${r.hidden}</p></div></details>`;
@@ -107,7 +110,7 @@ export function requestView(r, tz, marked = quiet) {
     ${facts([
       [t("label.endpoint"), r.endpoint], ["Requested → served", `${r.requested_model ?? "—"} → ${r.served_model ?? "—"} (${r.served_provider ?? "—"})`],
       [t("label.routeSource"), r.route_source], [t("label.switchedFrom"), r.switched_from], [t("label.providerKind"), `${r.provider_kind ?? "—"}, ${r.translated ? "translated" : "native"}${r.parse_fault ? " · parse fault" : ""}`],
-      [t("label.usageInOut"), `${num(r.usage_input)} / ${num(r.usage_output)}`], [t("label.cacheReadWrite"), `${num(r.cache_read)} / ${num(r.cache_write)}${r.cache_break ? " · cache break" : ""}`],
+      [t("label.usageInOut"), `${num(r.usage_input)} / ${num(r.usage_output)}`], [t("label.cacheReadWrite"), `${num(r.cache_read)} / ${num(r.cache_write)}${broke ? ` · ${broke}` : ""}`],
       [t("label.cost"), costLine(r)], [t("label.upstreamTtfb"), ms(r.first_byte_ms)], [t("label.clientTtfb"), ms(client)], [t("label.duration"), ms(r.duration_ms)],
       [t("label.commonsTime"), `${ms(r.commons_ms)} (identity ${ms(r.identity_ms)}, route ${ms(r.route_ms)}, context ${ms(r.context_ms)}, embed ${ms(r.embed_ms)})`],
       [t("label.identitySource"), r.identity_source], [t("label.stopReason"), r.stop_reason], [t("label.redactions"), num(r.redactions)],
