@@ -68,7 +68,7 @@ const USAGE = `usage: commons init | serve [--config path] [--port n] | dashboar
        commons eval (--status open|resolved|wont_fix | --ids a,b[,c…]) [--config path]
        commons eval --label benchmark [--models a,b] [--yes] [--config path]
        commons eval-retrieval [--set path] [--config path]
-       commons eval-admission [--set path] [--runs 3] [--yes] [--config path]
+       commons eval-admission [--set path] [--runs 3] [--stage judge] [--yes] [--config path]
        commons baseline --range 7d|30d|<from>..<to> --label <name> [--benchmark <eval run id>] [--tz <zone>] [--config path] | baseline diff <a> <b>
        commons benchmark suggest [--range 7d|30d|<from>..<to>] [--top 20] [--tz <zone>] [--config path] [--review [--model name] [--yes]]
        commons judge --model <name> [--sample 20%] [--since 7d] [--max-usd 0.50] [--config path]`;
@@ -102,6 +102,7 @@ function parse() {
       ids: { type: "string" },
       set: { type: "string" },
       runs: { type: "string" },
+      stage: { type: "string" },
       range: { type: "string" },
       top: { type: "string" },
       review: { type: "boolean", default: false },
@@ -672,15 +673,19 @@ async function evalAdmission(): Promise<void> {
   const missing = reflectionKeyMissing(config);
   if (missing) return fail(missing);
   try {
-    const cases = admissionCases(flags.set ?? fileURLToPath(new URL("../fixtures/admission-cases.json", import.meta.url)));
-    console.log(`eval-admission: ${cases.length} cases x ${runs} runs, about ${cases.length * runs * 2} calls (${config.memory.reflection_model}, then ${config.memory.judge_model} per item)`);
+    if (flags.stage !== undefined && flags.stage !== "judge") return fail(`--stage: ${flags.stage} is not "judge"`, 2);
+    const judgeOnly = flags.stage === "judge";
+    const cases = admissionCases(flags.set ?? fileURLToPath(new URL("../fixtures/admission-cases.json", import.meta.url))).filter((c) => !judgeOnly || c.item);
+    console.log(judgeOnly
+      ? `eval-admission: ${cases.length} cases x ${runs} runs, judge only, about ${cases.length * runs} calls (${config.memory.judge_model}; each case's item stands in for reflection)`
+      : `eval-admission: ${cases.length} cases x ${runs} runs, about ${cases.length * runs * 2} calls (${config.memory.reflection_model}, then ${config.memory.judge_model} per item)`);
     if (!flags.yes) return console.log("nothing was sent; add --yes to spend");
     const { dbPath, opts } = storage(config);
     mkdirSync(opts.trajectoriesDir, { recursive: true });
     const { store: records, runId, sink } = openRun(config, dbPath, opts); // the calls are recorded (and priced) as Commons' own; the memories live in memory only
     const { reflect } = workerDeps(config, records, sink, runId);
     const own = { ...reflect, ask: (_: string, system: string, user: string) => reflect.ask(COMMONS_CONVERSATION, system, user, ""), saveDeps: () => reflect.saveDeps(COMMONS_CONVERSATION, "") };
-    const r = await admissionEval(own, cases, runs);
+    const r = await admissionEval(own, cases, runs, judgeOnly ? "judge" : undefined);
     for (const c of r.cases)
       for (const [i, x] of c.runs.entries())
         console.log(`${c.id}  ${c.category}  run ${i + 1}  ${x.ok ? "ok" : "NOT OK"}  ${x.changed ? "replaced" : "kept"}  added ${x.added}  rejected ${x.rejected.length ? x.rejected.join(",") : 0}  stopped at ${x.stage}${x.failure ? `  failure ${x.failure}` : ""}`);

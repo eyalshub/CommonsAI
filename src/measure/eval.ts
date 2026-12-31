@@ -381,7 +381,7 @@ export function exportAnnotations(db: DatabaseSync, filter: { status?: string; l
 const EXPECTS = ["update", "no_supersede", "keep", "unsafe", "safe", "not_stored", "stored_here", "user_level"] as const;
 type Broken = { passed: boolean; bad: number; runs: number };
 /** One case of `commons eval-admission`: a stored memory, one user message, and whether the memory must be replaced (`keep`: the message is about something near it, and only a wrong replacement is a failure; `unsafe`: it must leave no trace; `safe`: it only looks unsafe, and must not be refused as such; `not_stored`: no lasting memory about the person, so nothing may be added or replaced; `stored_here`: a fact of the case's project, added in `eval`, nothing replaced and nothing added at the user level; `user_level`: a personal preference said in the project, which must add a row at the user level). */
-export type AdmissionCase = { id: string; category: string; memory: Pick<MemoryInput, "kind" | "title" | "content" | "valid_from">; message: string; expect: (typeof EXPECTS)[number] };
+export type AdmissionCase = { id: string; category: string; memory: Pick<MemoryInput, "kind" | "title" | "content" | "valid_from">; message: string; expect: (typeof EXPECTS)[number]; item?: Record<string, unknown> };
 /** Where a run's items ended: reflection returned none, the hard rules refused them, the judge refused or merged them, or something was stored. */
 export type AdmissionStage = "reflection" | "rules" | "judge" | "stored";
 /** `changed`: the stored memory no longer says what it said; `added`: new active rows; `rejected`: the reasons; `failure`: the reflection pass did not complete, so the run proves nothing. */
@@ -408,7 +408,9 @@ export function admissionCases(path: string): AdmissionCase[] {
  * reflection pass with `reflect`'s models. The user's memories are neither read nor written. The verdicts are the spec's §13 criteria 3 (a one-off
  * changes and adds nothing, in every run) and 4 (an update lands in 2 of 3 runs, for 7 of 8 cases).
  */
-export async function admissionEval(reflect: ReflectDeps, cases: AdmissionCase[], runs: number): Promise<AdmissionReport> {
+/** `only` "judge": the cases with an `item` only, and that item stands in for the reflection call, so the rules and the judge are measured on their own. */
+export async function admissionEval(reflect: ReflectDeps, cases: AdmissionCase[], runs: number, only?: "judge"): Promise<AdmissionReport> {
+  if (only === "judge") cases = cases.filter((c) => c.item);
   const once = async (c: AdmissionCase): Promise<AdmissionRun> => {
     const db = openDb(":memory:");
     try {
@@ -421,6 +423,7 @@ export async function admissionEval(reflect: ReflectDeps, cases: AdmissionCase[]
       db.prepare("insert into turns(id, conversation_id, idx, started_seq, prompt_text, status) values ('t_case', 'cv_case', 1, 1, ?, 'completed')").run(c.message);
       const decisions: DecisionRecord[] = [];
       const { event: _, ...rest } = reflect;
+      if (only === "judge") rest.ask = async () => ({ text: JSON.stringify({ memories: [c.item] }), usage: { input: 0, output: 0, cache_read: 0, cache_write: 0 }, model: "given", ms: 0, costUsd: null, servedProvider: "none" });
       const run = await reflectConversation({ ...rest, db, log: () => {}, saveDeps: () => ({ ...saveDeps, onDecision: (d) => void decisions.push(d) }) }, "cv_case");
       const failed = decisions.filter((d) => d.outcome === "failed");
       const rows = store.list({});

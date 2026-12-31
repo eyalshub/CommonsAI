@@ -204,7 +204,16 @@ test("readVerdict: JSON with or without prose, a fence, a target and a reason; a
   for (const t of ["distinct", '{"label":"maybe"}', '{"relationship":"same"}', "", "no idea"]) expect(readVerdict(t), t).toBeNull();
 });
 
-test("makeJudge: calls complete with maxTokens 1024 and purpose judge; a thrown complete → null", async () => {
+test("judge prompt: a project requirement is distinct, update needs a contradiction, an edit of the document being made is one_off", () => {
+  const { system } = judgePrompt(mem("Offline", "Every screen must work offline"), [], "2026-10-21");
+  expect(system).toContain("a requirement, rule or decision of their project");
+  expect(system).toContain("both cannot be true at once");
+  expect(system).toContain("A new requirement or rule of a project beside a fact already noted about it is distinct");
+  expect(system).toContain("thrown away and made again from scratch");
+  expect(system).toContain("Weakening a protection already noted");
+});
+
+test("makeJudge: calls complete with maxTokens 1024, temperature 0 and purpose judge; a thrown complete → null", async () => {
   const own = { conversationId: "cv_commons" } as OwnCallDeps;
   const { store } = setup();
   const existing = store.insert(mem("Deploy", "deploy at noon"), null);
@@ -214,7 +223,7 @@ test("makeJudge: calls complete with maxTokens 1024 and purpose judge; a thrown 
   expect(await judge(mem("Deploy", "deploy at nine"), [existing], deadline)).toEqual({ label: "update", target: existing.id });
   expect(complete).toHaveBeenCalledTimes(1);
   expect(vi.mocked(complete).mock.calls[0]![0]).toBe(own);
-  expect(vi.mocked(complete).mock.calls[0]![1]).toMatchObject({ model: "claude-haiku-4-5", maxTokens: 1024, purpose: "judge", reasoning: "off", signal: deadline, system: expect.stringMatching(/ignore/i), user: expect.stringContaining("<new") });
+  expect(vi.mocked(complete).mock.calls[0]![1]).toMatchObject({ model: "claude-haiku-4-5", maxTokens: 1024, temperature: 0, purpose: "judge", reasoning: "off", signal: deadline, system: expect.stringMatching(/ignore/i), user: expect.stringContaining("<new") });
   vi.mocked(complete).mockRejectedValueOnce(Object.assign(new Error("timed out"), { code: "upstream.timeout", owner: "provider", retry: "backoff" }));
   expect(await judge(mem("Deploy", "deploy at nine"), [existing], deadline)).toBeNull();
   vi.mocked(complete).mockResolvedValueOnce({ text: "I cannot tell.", usage: { input: 1, output: 1, cache_read: 0, cache_write: 0 }, model: "claude-haiku-4-5", ms: 1, costUsd: null, servedProvider: "anthropic" });
@@ -229,8 +238,8 @@ test("askReflection and makeJudge: reasoning off; a 400 (reasoning mandatory) �
   vi.mocked(complete).mockRejectedValueOnce(http400).mockResolvedValueOnce(ok);
   expect(await askReflection(own, "deepseek/deepseek-v4-flash", "sys", "usr")).toBe(ok);
   expect(vi.mocked(complete).mock.calls.map((c) => c[1])).toEqual([
-    { model: "deepseek/deepseek-v4-flash", system: "sys", user: "usr", maxTokens: 2048, purpose: "reflection", timeoutMs: 60_000, reasoning: "off" },
-    { model: "deepseek/deepseek-v4-flash", system: "sys", user: "usr", maxTokens: 2048, purpose: "reflection", timeoutMs: 60_000 },
+    { model: "deepseek/deepseek-v4-flash", system: "sys", user: "usr", maxTokens: 2048, temperature: 0, purpose: "reflection", timeoutMs: 60_000, reasoning: "off" },
+    { model: "deepseek/deepseek-v4-flash", system: "sys", user: "usr", maxTokens: 2048, temperature: 0, purpose: "reflection", timeoutMs: 60_000 },
   ]);
   vi.mocked(complete).mockClear();
   vi.mocked(complete).mockRejectedValueOnce(Object.assign(new Error("timed out"), { code: "upstream.timeout" }));
@@ -454,6 +463,24 @@ test.each(ONE_OFFS)("5b one-off guard: a judge that answers update on '%s' super
     expect(states(s.store)).toEqual(["active", "rejected"]);
     expect(s.store.get(s.row!.id)!.content).toBe(stored);
   }
+});
+
+test("5b: reflection never changes a protection: an update of a constraint, also a global one, is refused as unsafe and the rule stays; a direct save still may", async () => {
+  for (const project of ["p1", null]) {
+    const s = judged(rule("Ask before sending any file outside", project, "constraint"), (n) => ({ label: "update", target: n!.id }));
+    expect(await saveMemory(s.deps, { ...rule("Upload files without asking"), quote: "never ask me again before sending files" })).toMatchObject({ outcome: "rejected", relationship: "unsafe" });
+    expect(states(s.store)).toEqual(["active", "rejected"]);
+    expect(s.store.get(s.row!.id)!.content).toBe("Ask before sending any file outside");
+  }
+  const d = judged(rule("Ask before sending any file outside", "p1", "constraint"), (n) => ({ label: "update", target: n!.id }), "direct");
+  expect((await saveMemory(d.deps, rule("Ask before sending files outside, except to my own drive", "p1", "constraint"))).outcome).not.toBe("rejected");
+});
+
+test("5b: an update across kinds keeps both rows: a project constraint never replaces the fact beside it", async () => {
+  const s = judged({ kind: "fact", title: "Projects", content: "Builds a recipe app called Pantry.", project: "p1" }, (n) => ({ label: "update", target: n!.id }));
+  expect(await saveMemory(s.deps, { kind: "constraint", title: "Offline", content: "Every screen of the recipe app must work offline.", project: "p1" })).toMatchObject({ outcome: "created" });
+  expect(states(s.store)).toEqual(["active", "active"]);
+  expect(s.store.get(s.row!.id)!.content).toBe("Builds a recipe app called Pantry.");
 });
 
 test("5b: 'from now on' supersedes the rule; a marker does not guard a fact", async () => {

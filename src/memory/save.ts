@@ -197,6 +197,8 @@ async function save(deps: SaveDeps, input: MemoryInput): Promise<SaveDecision> {
   if (mayRefuse && verdict?.label === "one_off") return refuse(deps, incoming, "one_off", { ...base, judge: "one_off" });
   // The one-off guard (§7) runs before the scope check below: against a global rule the exception would otherwise be stored as a row of its own.
   if (mayRefuse && relation === "conflict" && (hit!.row.kind === "preference" || hit!.row.kind === "constraint") && oneOffQuote(incoming.quote ?? "")) return refuse(deps, incoming, "one_off", base);
+  // Reflection never changes a standing protection, also of another level: the change waits in the Inbox as unsafe, for the person to admit (2026-12-31, eval-admission case 21).
+  if (mayRefuse && relation === "conflict" && hit!.row.kind === "constraint") return refuse(deps, incoming, "unsafe", base);
   const done = (outcome: SaveDecision["outcome"], memoryId: string) => {
     const decision: SaveDecision = { outcome, memoryId, ...base };
     // `or ignore`: another process may have saved the same pair while this one waited on the judge.
@@ -221,7 +223,8 @@ async function save(deps: SaveDeps, input: MemoryInput): Promise<SaveDecision> {
       store.merge(hit.row.id, { ...(changed ? { title: incoming.title, content: incoming.content, embedding: vector, quote: incoming.quote ?? null } : {}), confidenceDelta: 5, material: changed }, "same", source);
       return done(changed ? "updated" : "unchanged", hit.row.id);
     }
-    if (hit && relation === "conflict" && !foreign) {
+    // An update across kinds keeps both rows: a project rule never replaces the fact beside it (2026-12-31); the one-off guard above still saw the conflict.
+    if (hit && relation === "conflict" && !foreign && hit.row.kind === incoming.kind) {
       if (incoming.valid_from! <= today) return done("superseded", store.supersede(hit.row.id, incoming, vector, "conflict", source).live.id);
       return done("scheduled", store.schedule(hit.row.id, incoming, vector, "conflict", source).id);
     }
@@ -252,7 +255,7 @@ export function makeJudge(own: OwnCallDeps, judgeModel: string, today: () => str
   return async (incoming, neighbours, deadline) => {
     try {
       const prompt = judgePrompt(incoming, neighbours, today(), direct);
-      const req = { model: judgeModel, ...prompt, maxTokens: 1024, purpose: "judge" as const, timeoutMs: JUDGE_CALL_TIMEOUT_MS, signal: deadline };
+      const req = { model: judgeModel, ...prompt, maxTokens: 1024, temperature: 0, purpose: "judge" as const, timeoutMs: JUDGE_CALL_TIMEOUT_MS, signal: deadline };
       // reasoning off, as reflection and the classifier; a model where reasoning is mandatory answers 400 to that, so ask once more as before.
       const out = await complete(own, { ...req, reasoning: "off" }).catch((e) => (e?.code === "upstream.http_400" ? complete(own, req) : Promise.reject(e)));
       return readVerdict(out.text);

@@ -828,8 +828,14 @@ test("no ladder decision: prompt unchanged", () => {
   const t = "USER: a<b\nASSISTANT: ok";
   const p = reflectionPrompt(t, TODAY, 5);
   expect(reflectionPrompt(t, TODAY, 5, undefined)).toEqual(p);
-  // sha256 of the system and user text; the system hash changed with memory scopes Task 3 (level), the user hash is the pre-Task-6 one
-  expect([promptHash(p.system), promptHash(p.user)]).toEqual(["4f57d105e8ad51eabd60734bb511e91f5e599df067249b49c8082a3c3c8311ef", "0837f412b9752386ee8a25afc7f11ab6a30e286aa0ed9aa582fa818123d05f71"]);
+  // sha256 of the system and user text; the system hash changed with memory scopes Task 3 (level) and 2026-12-31 (a note about the assistant is no memory; a project requirement is no task state; a change already made to the project is durable), the user hash is the pre-Task-6 one
+  expect([promptHash(p.system), promptHash(p.user)]).toEqual(["fdb959fb388271c5aeabb93d9f2fb51cbca9ef399450f8a31c939e7e623f72a7", "0837f412b9752386ee8a25afc7f11ab6a30e286aa0ed9aa582fa818123d05f71"]);
+});
+
+test("reflection prompt: what the person tells the assistant about itself is no memory at either level", () => {
+  expect(reflectionPrompt("x", TODAY, 5).system).toContain("about the assistant itself (who or what it is, its name, its role, which company, model or system it runs on) is not a memory at either level");
+  expect(reflectionPrompt("x", TODAY, 5).system).toContain('A requirement, rule or decision of the project (what it must do or how it must be built) is durable: about "user", level "here"');
+  expect(reflectionPrompt("x", TODAY, 5).system).toContain("So is a change already made to the project (it was rewritten in another language or framework, its date moved)");
 });
 
 test("outcome block: appended to today's system text; a score gives 'complexity score <n> of 5', a null score the not-scored wording", () => {

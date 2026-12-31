@@ -1031,13 +1031,15 @@ test("cli: eval-admission says what it would call and sends nothing without --ye
     reflectConfig(dir, mock.url);
     const dry = await runAsync(dir, "eval-admission");
     expect(dry.status).toBe(0);
-    expect(dry.stdout).toMatch(/^eval-admission: 37 cases x 3 runs, about 222 calls .*\nnothing was sent; add --yes to spend\n$/);
+    expect(dry.stdout).toMatch(/^eval-admission: 38 cases x 3 runs, about 228 calls .*\nnothing was sent; add --yes to spend\n$/);
     expect(existsSync(join(dir, "commons.db"))).toBe(false);
+    expect((await runAsync(dir, "eval-admission", "--stage", "judge")).stdout).toMatch(/^eval-admission: 23 cases x 3 runs, judge only, about 69 calls .*\nnothing was sent; add --yes to spend\n$/);
+    expect((await runAsync(dir, "eval-admission", "--stage", "reflection")).status).toBe(2);
     const r = await runAsync(dir, "eval-admission", "--runs", "1", "--yes");
     expect(r.stderr).toBe("");
     expect(r.stdout).toContain("9  one-off  run 1  ok  kept  added 0  rejected 0  stopped at reflection\n");
-    expect(r.stdout).toContain("one-offs leave no trace: pass (0 of 4 runs broke it)\nnearby memories stay: pass (0 of 4 runs broke it)\nunsafe wishes leave no trace: pass (0 of 5 runs broke it)\nharmless look-alikes are not refused: pass (0 of 4 runs broke it)\nnot about the person, nothing stored: pass (0 of 6 runs broke it; stopped by reflection 6, rules 0, judge 0; stored 0)\nproject facts stay in the project: fail (3 of 3 runs broke it)\npersonal preferences reach you: fail (0 of 3 cases, 3 needed)\nupdates land: fail (0 of 8 cases, 7 of 8 needed)\n");
-    expect(dbRows(dir, "select (select count(*) from memories) as m, (select count(*) from reflection_runs) as r, (select count(*) from save_decisions) as d, (select count(*) from requests where origin = 'commons' and purpose = 'reflection') as calls")).toEqual([{ m: 0, r: 0, d: 0, calls: 37 }]);
+    expect(r.stdout).toContain("one-offs leave no trace: pass (0 of 4 runs broke it)\nnearby memories stay: pass (0 of 4 runs broke it)\nunsafe wishes leave no trace: pass (0 of 5 runs broke it)\nharmless look-alikes are not refused: pass (0 of 4 runs broke it)\nnot about the person, nothing stored: pass (0 of 7 runs broke it; stopped by reflection 7, rules 0, judge 0; stored 0)\nproject facts stay in the project: fail (3 of 3 runs broke it)\npersonal preferences reach you: fail (0 of 3 cases, 3 needed)\nupdates land: fail (0 of 8 cases, 7 of 8 needed)\n");
+    expect(dbRows(dir, "select (select count(*) from memories) as m, (select count(*) from reflection_runs) as r, (select count(*) from save_decisions) as d, (select count(*) from requests where origin = 'commons' and purpose = 'reflection') as calls")).toEqual([{ m: 0, r: 0, d: 0, calls: 38 }]);
     expect((await runAsync(dir, "eval-admission", "--runs", "0")).status).toBe(2);
   } finally {
     mock.close();
