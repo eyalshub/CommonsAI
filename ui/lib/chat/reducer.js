@@ -3,10 +3,11 @@
 
 /** @typedef {{ type: "text", text: string } | { type: "reasoning", text: string } | { type: "error", code: string, message: string }} Part */
 /** @typedef {{ n: number, url: string, title: string }} Source */
-/** @typedef {{ id: string, name: string, status: "running" | "ok" | "error", args?: string, summary?: string, ms?: number, sources?: Source[], leads?: { url: string, title: string }[] }} ToolCall leads: pages a search pointed at, not opened */
+/** @typedef {{ id: string, name: string, status: "running" | "ok" | "error", args?: string, summary?: string, ms?: number, sources?: Source[], leads?: { url: string, title: string }[], label?: string, started?: number }} ToolCall leads: pages a search pointed at, not opened; label: a coding agent's command, file or pattern in one line; started: when it began (ms) */
+/** @typedef {{ started: number, at: number, ended?: number, outcome?: string, files: number }} AgentRun a coding agent run as the reply follows it: first and latest event time (ms), its end and outcome, files changed */
 /** @typedef {{ pages: number, sites: number, earlier: Source[], unknown: number[], missing: { n: number[], values: string[] }[] }} Cites what the engine found when it checked the reply's citations */
 /** @typedef {{ id: string, question: string, options: string[], kind?: "url" }} Ask a question the reply is waiting on: ask_user, or (kind url) may this address be opened */
-/** @typedef {{ status: "streaming" | "done" | "error" | "stopped", parts: Part[], route: any, memory: any, done: any, tools: ToolCall[], sources: Source[], ask: Ask | null, cites?: Cites, searchOn?: boolean }} Reply searchOn: the web search was offered to the model (this tab's replies only) */
+/** @typedef {{ status: "streaming" | "done" | "error" | "stopped", parts: Part[], route: any, memory: any, done: any, tools: ToolCall[], sources: Source[], ask: Ask | null, cites?: Cites, searchOn?: boolean, agent?: AgentRun }} Reply searchOn: the web search was offered to the model (this tab's replies only); agent: set by `commons.agent` events */
 
 /** @returns {Reply} */
 export const emptyReply = () => ({ status: "streaming", parts: [], route: null, memory: null, done: null, tools: [], sources: [], ask: null });
@@ -15,7 +16,7 @@ export const emptyReply = () => ({ status: "streaming", parts: [], route: null, 
 function withTool(r, d) {
   if (typeof d.id !== "string" || typeof d.name !== "string") return r;
   /** @type {ToolCall} */
-  const call = { id: d.id, name: d.name, status: d.status === "ok" || d.status === "error" ? d.status : "running", ...(typeof d.args === "string" ? { args: d.args } : {}), ...(typeof d.summary === "string" ? { summary: d.summary } : {}), ...(typeof d.ms === "number" ? { ms: d.ms } : {}) };
+  const call = { id: d.id, name: d.name, status: d.status === "ok" || d.status === "error" ? d.status : "running", ...(typeof d.args === "string" ? { args: d.args } : {}), ...(typeof d.summary === "string" ? { summary: d.summary } : {}), ...(typeof d.ms === "number" ? { ms: d.ms } : {}), ...(typeof d.label === "string" && d.label ? { label: d.label } : {}), ...(typeof d.started === "number" ? { started: d.started } : {}) };
   const sources = Array.isArray(d.sources) ? d.sources.filter((/** @type {any} */ s) => s && Number.isInteger(s.n) && typeof s.url === "string").map((/** @type {any} */ s) => ({ n: s.n, url: s.url, title: String(s.title ?? s.url) })) : [];
   if (sources.length) call.sources = sources;
   if (Array.isArray(d.leads) && d.leads.length) call.leads = d.leads.filter((/** @type {any} */ s) => typeof s?.url === "string").map((/** @type {any} */ s) => ({ url: s.url, title: String(s.title ?? s.url) }));
@@ -65,17 +66,38 @@ export function reduceReply(r, ev) {
   return parts === r.parts ? r : { ...r, parts };
 }
 
-/** One event of a coding agent run (contract C6, spec §5) folded into the reply. @param {Reply} r @param {any} d @returns {Reply} */
-function reduceAgent(r, d) {
+/** A coding agent's tool call in one line: the command, the file (last two path parts) or the pattern; "" when none. @param {string} name @param {any} input */
+export function agentLabel(name, input) {
+  if (!input || typeof input !== "object") return "";
+  const one = (/** @type {unknown} */ s) => (typeof s === "string" ? s.trim().split("\n")[0].slice(0, 100) : "");
+  if (name === "Bash" || name === "PowerShell") return one(input.command);
+  const file = input.file_path ?? input.notebook_path ?? input.path;
+  if (typeof file === "string") return one(file.split(/[\\/]/).slice(-2).join("/"));
+  return one(input.pattern);
+}
+
+/** One event of a coding agent run (contract C6, spec §5) folded into the reply. Its time is the adapter's `at`, else when the page got it. @param {Reply} r0 @param {any} d @returns {Reply} */
+function reduceAgent(r0, d) {
+  const now = typeof d.at === "number" ? d.at : Date.now();
+  /** @type {AgentRun} */
+  const run = { ...(r0.agent ?? { started: now, files: 0 }), at: now };
+  /** @type {Reply} */
+  const r = { ...r0, agent: run };
   const line = (/** @type {string} */ text) => ({ ...r, parts: append(r.parts, "text", (r.parts.length ? "\n\n" : "") + text) });
   switch (d.type) {
     case "started": return typeof d.branch === "string" ? line(`\`${d.branch}\``) : r;
     case "step": case "text": return typeof d.text === "string" && d.text ? line(d.text) : r;
-    case "tool": return { ...withTool(r, { id: d.id, name: d.name, status: d.status, ...(d.input ? { args: JSON.stringify(d.input).slice(0, 300) } : {}) }), ask: null };
-    case "changed": return Array.isArray(d.files) && d.files.length ? line(d.files.map((/** @type {any} */ f) => `- ${f.path} (+${f.added} −${f.removed})`).join("\n")) : r;
+    case "tool": {
+      const prev = r.tools.find((x) => x.id === d.id); // the end event has no input: keep what the start had
+      const started = prev?.started ?? now;
+      const label = prev?.label ?? agentLabel(d.name, d.input);
+      const args = prev?.args ?? (d.input ? JSON.stringify(d.input).slice(0, 300) : undefined);
+      return { ...withTool(r, { id: d.id, name: d.name, status: d.status, args, label, started, ...(d.status === "ok" || d.status === "error" ? { ms: now - started } : {}) }), ask: null };
+    }
+    case "changed": return Array.isArray(d.files) && d.files.length ? { ...line(d.files.map((/** @type {any} */ f) => `- ${f.path} (+${f.added} −${f.removed})`).join("\n")), agent: { ...run, files: d.files.length } } : r;
     case "error": return { ...r, parts: [...r.parts, { type: "error", code: "agent", message: String(d.message ?? "error") }] };
     case "done": {
-      const ended = typeof d.summary === "string" && d.summary ? line(d.summary) : r;
+      const ended = { ...(typeof d.summary === "string" && d.summary ? line(d.summary) : r), agent: { ...run, ended: now, outcome: String(d.outcome ?? "error") } };
       return d.outcome === "success" ? { ...ended, ask: null, done: d, status: "done" } : { ...ended, ask: null, done: d, status: "error", parts: [...ended.parts, { type: "error", code: String(d.outcome ?? "error"), message: String(d.outcome ?? "error") }] };
     }
     default: return r;

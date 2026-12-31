@@ -106,6 +106,10 @@
 .tool-card { border-inline-start: 3px solid var(--c-line); padding-inline-start: var(--sp-3); margin-block-end: var(--sp-1); }
 .tool-card summary { cursor: pointer; }
 .tool-error { border-inline-start-color: var(--c-bad, currentColor); }
+.agent-status { font-size: var(--fs-1); font-weight: 600; margin-block: 0 var(--sp-1); }
+.agent-waiting { color: var(--c-warn); }
+.agent-done { color: var(--c-good, currentColor); }
+.agent-failed, .agent-lost { color: var(--c-bad, currentColor); }
 .tool-card pre { overflow-x: auto; margin-block: var(--sp-1); }
 .ask-card { border: 1px solid var(--c-line); border-radius: var(--r-2, 6px); padding: var(--sp-3); margin-block-end: var(--sp-2); }
 .ask-options { display: flex; flex-wrap: wrap; gap: var(--sp-2); margin-block-end: var(--sp-2); }

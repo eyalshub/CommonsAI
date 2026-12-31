@@ -18,7 +18,7 @@ import { IMAGES_MAX, readImage, safeImage } from "../lib/chat/image.js";
 import { DOC_MAX, docAccept, docChips, docChipView, isDocFile } from "../lib/chat/doc.js";
 import { chatsChanged } from "../lib/chat/history.js";
 import { diffHunks, lineDiff } from "../lib/chat/diff.js";
-import { appWarning, citeNotes, displayPath, footerModel, httpHref, langOf, newChatId, replyText, runView, searchWarning, servedModel, stopKey, stopKind, toolsFor, toolSummary } from "../lib/chat/view.js";
+import { agentStatus, appWarning, citeNotes, displayPath, durationText, footerModel, httpHref, langOf, newChatId, replyText, runView, searchWarning, servedModel, stopKey, stopKind, toolsFor, toolSummary } from "../lib/chat/view.js";
 
 /** @typedef {import("../lib/chat/view.js").Msg} Msg */
 /** @typedef {import("../lib/chat/reducer.js").Reply} Reply */
@@ -502,13 +502,25 @@ export class NewSpaceCard extends Component {
   }
 }
 
-/** The calls of a reply: one summary line and a card per call (arguments, result summary, sources); all text children, source links http(s) only. @param {import("../lib/chat/reducer.js").ToolCall[]} calls */
-export function toolCards(calls) {
+/** A coding agent reply's state line, ticking each second while the run streams. @extends {Component<{ reply: import("../lib/chat/reducer.js").Reply }>} */
+export class AgentStatus extends Component {
+  /** @type {ReturnType<typeof setInterval> | undefined} */
+  timer = undefined;
+  componentDidMount() { this.timer = setInterval(() => { if (this.props.reply.status === "streaming") this.forceUpdate(); }, 1000); }
+  componentWillUnmount() { clearInterval(this.timer); }
+  render() {
+    const s = agentStatus(this.props.reply, Date.now());
+    return s ? html`<p class=${`agent-status agent-${s.state}`} role="status" dir="auto">${s.text}</p>` : null;
+  }
+}
+
+/** The calls of a reply: one summary line and a card per call (arguments, result summary, sources); all text children, source links http(s) only. A call still running when the reply is no longer live did not finish. @param {import("../lib/chat/reducer.js").ToolCall[]} calls @param {boolean} [live] */
+export function toolCards(calls, live = true) {
   if (!calls.length) return null;
   return html`<div class="tool-cards">
     <p class="muted tool-sum">${toolSummary(calls)}</p>
-    ${calls.map((c) => html`<div key=${c.id}><details class=${`tool-card${c.status === "error" ? " tool-error" : ""}`}>
-      <summary dir="ltr">${c.status === "running" ? t("chat.tool.running", { name: c.name }) : c.status === "error" ? t("chat.tool.failed", { name: c.name }) : c.name === "load_skill" ? t("chat.tool.skill", { name: String(c.summary ?? "").replace(/^skill /, "") }) : c.name}${c.summary && c.status !== "running" && c.name !== "load_skill" ? html` · <span dir="auto">${c.summary}</span>` : null}</summary>
+    ${calls.map((c) => html`<div key=${c.id}><details class=${`tool-card${c.status === "error" || (c.status === "running" && !live) ? " tool-error" : ""}`}>
+      <summary dir="ltr">${c.status === "running" ? t(live ? "chat.tool.running" : "chat.tool.stopped", { name: c.name }) : c.status === "error" ? t("chat.tool.failed", { name: c.name }) : c.name === "load_skill" ? t("chat.tool.skill", { name: String(c.summary ?? "").replace(/^skill /, "") }) : c.name}${c.label ? html` · <code>${c.label}</code>` : null}${c.summary && c.status !== "running" && c.name !== "load_skill" ? html` · <span dir="auto">${c.summary}</span>` : null}${c.ms !== undefined && c.status !== "running" ? html` · <span class="muted">${durationText(c.ms)}</span>` : null}</summary>
       ${c.args ? html`<p class="muted">${t("chat.tool.args")}</p><pre dir="ltr"><code>${c.args}</code></pre>` : null}
       ${c.sources?.length ? html`<p class="muted">${t("chat.tool.sources")}</p><ol class="tool-sources">${c.sources.map((s) => html`<li key=${s.n} value=${s.n}>${httpHref(s.url) ? html`<a href=${httpHref(s.url)} target="_blank" rel="noopener noreferrer" dir="auto">${s.title}</a>` : html`<span dir="auto">${s.title}</span>`}</li>`)}</ol>` : null}
       ${c.leads?.length ? html`<p class="muted">${t("chat.tool.leads")}</p><ul class="tool-sources">${c.leads.map((s, i) => html`<li key=${i}>${httpHref(s.url) ? html`<a href=${httpHref(s.url)} target="_blank" rel="noopener noreferrer" dir="auto">${s.title}</a>` : html`<span dir="auto">${s.title}</span>`}</li>`)}</ul>` : null}
@@ -559,7 +571,8 @@ function replyView(m) {
   const hasText = r.parts.some((p) => p.type === "text" && p.text);
   const hasError = r.parts.some((p) => p.type === "error");
   return html`<article key=${m.id} class="msg msg-reply" dir="auto" lang=${langOf(replyText(r))} aria-label=${t("chat.assistant")} aria-busy=${String(streaming)}>
-    ${toolCards(r.tools ?? [])}
+    ${r.agent ? html`<${AgentStatus} reply=${r} />` : null}
+    ${toolCards(r.tools ?? [], streaming)}
     ${askCard(r.ask)}
     ${r.parts.map((p, i) => {
       if (p.type === "reasoning") return html`<details key=${i} class="msg-reasoning"><summary>${t("chat.reasoning")}</summary><div class="md">${renderMarkdown(p.text, cacheFor(`${m.id}:${i}`))}</div></details>`;

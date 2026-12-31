@@ -22,6 +22,23 @@ const SEARCHED = [...SEARCH_TOOLS, "research_search"];
 /** The tool names a request turns on: Search means the two web tools, `picked` the rest; each once. @param {{ search: boolean, picked: Iterable<string> }} s @returns {string[]} */
 export const toolsFor = ({ search, picked }) => [...new Set([...(search ? SEARCH_TOOLS : []), ...picked])];
 
+/** A duration as "12s" or "4:07". @param {number} ms */
+export const durationText = (ms) => { const s = Math.max(0, Math.round(ms / 1000)); return s < 60 ? `${s}s` : `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`; };
+
+/** A coding agent reply's state in one line: "Running · 4:12 · 9 actions", "Waiting for your approval · …", "Done · 7:40 · 14 actions · 8 files", "Stopped", "Failed (timeout)", or "Connection lost" when the page stopped hearing from a run that never said it ended. Null for any other reply. @param {Reply} r @param {number} now */
+export function agentStatus(r, now) {
+  const a = r.agent;
+  if (!a) return null;
+  const live = r.status === "streaming";
+  const state = r.ask && live ? "waiting" : live ? "running" : a.outcome === "success" ? "done" : a.outcome === "stopped" ? "stopped" : a.outcome ? "failed" : "lost";
+  const time = durationText((a.ended ?? (live ? now : a.at)) - a.started);
+  const words = { waiting: t("chat.agent.waiting"), running: t("chat.agent.running"), done: t("chat.agent.done"), stopped: t("chat.agent.stopped"), failed: t("chat.agent.failed", { outcome: a.outcome ?? "" }), lost: t("chat.agent.lost") };
+  const items = [words[state], time];
+  if (r.tools.length) items.push(t("chat.agent.actions", { n: r.tools.length }));
+  if (a.files) items.push(t("chat.agent.files", { n: a.files }));
+  return { state, text: items.join(" · ") };
+}
+
 /** One line for the calls of a reply: "Searched the web · 3 pages read · Used reach_read, dish_lookup"; a search that only failed is "Web search failed"; empty when none ran. @param {import("./reducer.js").ToolCall[]} tools */
 export function toolSummary(tools) {
   const searches = tools.filter((c) => (c.name === "search_web" || c.name === "research_search") && c.status !== "running"); // a running one says so on its own card

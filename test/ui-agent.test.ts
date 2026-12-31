@@ -1,5 +1,6 @@
 import { test, expect } from "vitest";
 import { emptyReply, reduceReply } from "../ui/lib/chat/reducer.js";
+import { agentStatus } from "../ui/lib/chat/view.js";
 
 const ev = (event: string, data: unknown) => ({ event, data: JSON.stringify(data) });
 const fold = (events: { event: string; data: string }[]) => events.reduce(reduceReply, emptyReply());
@@ -28,4 +29,32 @@ test("an approval question shows as an ask with allow / deny; a failed run is an
   const failed = fold([ev("commons.agent", { seq: 1, type: "done", outcome: "timeout", summary: "Stopped after 30 minutes." })]);
   expect(failed.status).toBe("error");
   expect(failed.ask).toBeNull();
+});
+
+test("tracking: each tool call keeps its one-line label and duration; the reply knows its start, end and files", () => {
+  const r = fold([
+    ev("commons.agent", { seq: 1, at: 1_000, type: "started", branch: "b" }),
+    ev("commons.agent", { seq: 2, at: 2_000, type: "tool", id: "t1", name: "Bash", status: "running", input: { command: "npm run lint\nnpm test" } }),
+    ev("commons.agent", { seq: 3, at: 14_000, type: "tool", id: "t1", name: "Bash", status: "ok" }),
+    ev("commons.agent", { seq: 4, at: 15_000, type: "tool", id: "t2", name: "Edit", status: "running", input: { file_path: "C:\\wt\\frontend\\src\\goku.ts" } }),
+    ev("commons.agent", { seq: 5, at: 16_000, type: "tool", id: "t2", name: "Edit", status: "error" }),
+    ev("commons.agent", { seq: 6, at: 17_000, type: "changed", files: [{ path: "a", added: 1, removed: 0 }, { path: "b", added: 2, removed: 1 }] }),
+    ev("commons.agent", { seq: 7, at: 248_000, type: "done", outcome: "success", summary: "Done." }),
+  ]);
+  expect(r.tools[0]).toMatchObject({ label: "npm run lint", ms: 12_000, status: "ok", args: expect.stringContaining("npm run lint") });
+  expect(r.tools[1]).toMatchObject({ label: "src/goku.ts", ms: 1_000, status: "error" });
+  expect(r.agent).toEqual({ started: 1_000, at: 248_000, ended: 248_000, outcome: "success", files: 2 });
+  expect(agentStatus(r, 999_999)).toEqual({ state: "done", text: "Done · 4:07 · 2 actions · 2 files" });
+});
+
+test("tracking: the state line says running, waiting for approval, stopped, failed or connection lost", () => {
+  const started = [ev("commons.agent", { seq: 1, at: 0, type: "started", branch: "b" }), ev("commons.agent", { seq: 2, at: 1_000, type: "tool", id: "t1", name: "Read", status: "running", input: { file_path: "README.md" } })];
+  const running = fold(started);
+  expect(agentStatus(running, 65_000)).toEqual({ state: "running", text: "Running · 1:05 · 1 actions" });
+  expect(agentStatus(reduceReply(running, ev("commons.agent.ask", { ask_id: "a", tool: "Bash", input: {} })), 5_000)!.state).toBe("waiting");
+  expect(agentStatus(reduceReply(running, ev("commons.agent", { seq: 3, at: 9_000, type: "done", outcome: "stopped" })), 0)!.text).toBe("Stopped · 9s · 1 actions");
+  expect(agentStatus(reduceReply(running, ev("commons.agent", { seq: 3, at: 9_000, type: "done", outcome: "timeout" })), 0)!.text).toBe("Failed (timeout) · 9s · 1 actions");
+  const lost = { ...running, status: "error" as const }; // the page's stream broke: no done from the run
+  expect(agentStatus(lost, 99_000)).toEqual({ state: "lost", text: "Connection lost: the run may still be going · 1s · 1 actions" });
+  expect(agentStatus(emptyReply(), 0)).toBeNull(); // not an agent reply
 });
