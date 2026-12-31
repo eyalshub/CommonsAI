@@ -132,7 +132,9 @@ export function createDashboard(deps: DashboardDeps): Dashboard {
     if (method === "POST" && path.slice(API.length) === "/agent-mcp") {
       if (req.headers.origin !== undefined) return fail(res, 403, "a request with an Origin is refused");
       try {
-        const r = await agentMcp(req.headers.authorization, await readJson(req, 64 * 1024));
+        const gone = new AbortController();
+        res.on("close", () => gone.abort()); // Claude Code gave up on the call (its tool timeout): the waiting question closes
+        const r = await agentMcp(req.headers.authorization, await readJson(req, 64 * 1024), gone.signal);
         return r.body === undefined ? send(res, r.status, {}) : json(res, r.status, r.body);
       } catch (e) {
         return failed(res, e);

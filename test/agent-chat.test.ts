@@ -169,6 +169,30 @@ test("agent_approve: a run that ends while the question is open is denied", asyn
   expect(JSON.parse(r.result.content[0]!.text)).toMatchObject({ behavior: "deny" });
 });
 
+test("agent_approve: a call Claude Code gave up on closes its question and never holds the queue", async () => {
+  const run = registerRun("tok-gone-0001", "ar_g", "chat-0004");
+  const frames: { ask_id: string }[] = [];
+  run.frame = (_e, data) => frames.push(data as { ask_id: string });
+  const call = (n: number, gone: AbortSignal) => agentMcp("Bearer tok-gone-0001", rpc("tools/call", { name: "agent_approve", arguments: { tool_name: "Bash", input: { command: `npm ci ${n}` } } }, n), gone);
+  const text = async (p: ReturnType<typeof call>) => JSON.parse(((await p).body as { result: { content: { text: string }[] } }).result.content[0]!.text);
+  try {
+    const first = new AbortController(), queued = new AbortController(), third = new AbortController();
+    const a = call(1, first.signal);
+    const b = call(2, queued.signal); // waits behind the first
+    await new Promise((ok) => setTimeout(ok, 20));
+    queued.abort(); // given up while waiting its turn
+    first.abort(); // given up while shown
+    expect(await text(a)).toMatchObject({ behavior: "deny" });
+    expect(await text(b)).toMatchObject({ behavior: "deny" });
+    expect(frames).toHaveLength(1); // the queued one was never shown
+    const c = call(3, third.signal);
+    await new Promise((ok) => setTimeout(ok, 20));
+    expect(frames).toHaveLength(2); // the next question is shown at once, not after 10 minutes
+    expect(asks.answer("chat-0004", frames[1]!.ask_id, "allow")).toBe(true);
+    expect(await text(c)).toMatchObject({ behavior: "allow" });
+  } finally { run.end(); }
+});
+
 test("review #5: a run that finished while serve was down is followed to its end, not closed as lost", async () => {
   const d = deps();
   d.db.prepare("insert into chats(id, conversation_id, title, created_at, updated_at) values ('chat-0001', 'cv', null, 'n', 'n')").run();

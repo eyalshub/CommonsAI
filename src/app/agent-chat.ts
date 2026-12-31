@@ -41,8 +41,8 @@ const APPROVE_TOOL = {
   inputSchema: { type: "object", properties: { tool_name: { type: "string" }, input: { type: "object" } }, required: ["tool_name", "input"] },
 };
 
-/** The MCP endpoint Claude Code's --permission-prompt-tool calls (JSON-RPC over POST, no stream). The Bearer is the run token; a question goes to the run's chat and waits at most ASK_TIMEOUT_MS; no answer, another answer than "allow", or the run ending, denies. */
-export async function agentMcp(authorization: string | undefined, msg: unknown): Promise<{ status: number; body?: unknown }> {
+/** The MCP endpoint Claude Code's --permission-prompt-tool calls (JSON-RPC over POST, no stream). The Bearer is the run token; a question goes to the run's chat and waits at most ASK_TIMEOUT_MS; no answer, another answer than "allow", or the run ending, denies. `gone` aborts when Claude Code stops waiting for this call: its question closes, so it never holds the chat's queue. */
+export async function agentMcp(authorization: string | undefined, msg: unknown, gone?: AbortSignal): Promise<{ status: number; body?: unknown }> {
   const run = runForToken(/^Bearer (\S+)$/.exec(authorization ?? "")?.[1] ?? "");
   if (!run) return { status: 401, body: { error: "no open run has this token" } };
   const m = msg as { jsonrpc?: unknown; id?: unknown; method?: unknown; params?: Record<string, unknown> } | null;
@@ -68,7 +68,9 @@ export async function agentMcp(authorization: string | undefined, msg: unknown):
       queue.set(run.chatId, before.then(() => mine));
       await before; // one question at a time per chat: a parallel tool call waits its turn
       try {
-        const { id, answer } = asks.open(run.chatId, `${args.tool_name}: ${JSON.stringify(input)}`, ["allow", "deny"], run.ended, ASK_TIMEOUT_MS);
+        if (gone?.aborted) throw new Error("Claude Code stopped waiting"); // given up while queued: never shown
+        const stop = gone ? AbortSignal.any([run.ended, gone]) : run.ended;
+        const { id, answer } = asks.open(run.chatId, `${args.tool_name}: ${JSON.stringify(input)}`, ["allow", "deny"], stop, ASK_TIMEOUT_MS);
         run.frame("commons.agent.ask", { ask_id: id, tool: args.tool_name, input });
         const text = (await answer).trim().toLowerCase();
         decision = text === "allow" ? { behavior: "allow", updatedInput: input } : { behavior: "deny", message: "The user denied this in the Commons App." };
