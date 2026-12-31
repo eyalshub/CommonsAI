@@ -174,7 +174,10 @@ export function createDashboard(deps: DashboardDeps): Dashboard {
       return;
     }
     const agentEvents = method === "GET" ? /^\/chat\/([A-Za-z0-9_-]{8,64})\/agent-events$/.exec(sub) : null;
-    if (agentEvents) return json(res, 200, { events: new AgentRunStore(deps.db, agentDeps.mask).events(agentEvents[1]!) });
+    if (agentEvents) {
+      const store = new AgentRunStore(deps.db, agentDeps.mask);
+      return json(res, 200, { events: store.events(agentEvents[1]!), runs: store.runs(agentEvents[1]!) });
+    }
     // Documents Stage 1: a file as base64 JSON, its own body limit (every other route keeps 1 MB); a refusal is 422 { error: { code, message } }
     if (method === "POST" && sub === "/chat/files") {
       try {

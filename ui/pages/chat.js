@@ -18,7 +18,7 @@ import { IMAGES_MAX, readImage, safeImage } from "../lib/chat/image.js";
 import { DOC_MAX, docAccept, docChips, docChipView, isDocFile } from "../lib/chat/doc.js";
 import { chatsChanged } from "../lib/chat/history.js";
 import { diffHunks, lineDiff } from "../lib/chat/diff.js";
-import { agentStatus, appWarning, citeNotes, displayPath, durationText, footerModel, httpHref, langOf, newChatId, replyText, runView, searchWarning, servedModel, stopKey, stopKind, toolsFor, toolSummary } from "../lib/chat/view.js";
+import { agentReplies, agentStatus, appWarning, citeNotes, displayPath, durationText, footerModel, httpHref, langOf, newChatId, replyText, runView, searchWarning, servedModel, stopKey, stopKind, toolsFor, toolSummary } from "../lib/chat/view.js";
 
 /** @typedef {import("../lib/chat/view.js").Msg} Msg */
 /** @typedef {import("../lib/chat/reducer.js").Reply} Reply */
@@ -47,6 +47,7 @@ const thread = {
   /** @type {string | null} */ leaf: null,
   /** @type {Msg[] | null} */ pending: null,
   /** @type {Map<string, Reply>} the footer facts of replies streamed in this tab, by stored message id */ facts: new Map(),
+  /** @type {Map<string, Reply>} replies of coding agent runs rebuilt from their stored events, by stored message id (`facts` wins) */ agentReplies: new Map(),
   /** @type {{ id: string, text: string } | null} the user message being edited */ editing: null,
   /** @type {{ id: string, title: string }[]} the memories saved from this chat */ mems: [],
   /** @type {{ id: string, title: string, status: string }[]} the tasks the model keeps for this chat */ tasks: [],
@@ -96,7 +97,7 @@ function resetTo(id) {
   if (thread.poll) clearTimeout(thread.poll);
   thread.poll = null;
   thread.run = null;
-  Object.assign(thread, { chatId: id, project: null, newProject: false, docs: [], fileNames: new Map(), conversationId: "", stored: [], leaf: null, pending: null, facts: new Map(), mems: [], tasks: [], editing: null, flag: null, loading: false, loadError: null, ctrl: null });
+  Object.assign(thread, { chatId: id, project: null, newProject: false, docs: [], fileNames: new Map(), conversationId: "", stored: [], leaf: null, pending: null, facts: new Map(), agentReplies: new Map(), mems: [], tasks: [], editing: null, flag: null, loading: false, loadError: null, ctrl: null });
   if (id === null) Object.assign(thread, { draft: "", images: [], imageError: "" }); // docs and file names are reset above, for every chat
   caches.clear();
 }
@@ -120,6 +121,19 @@ function cacheFor(key) {
   return c;
 }
 
+/** A reopened chat's coding agent runs: their state line and steps come back (replies with a request id are model replies; none here, no call). @param {string} chatId */
+async function loadAgentRuns(chatId) {
+  if (!thread.stored.some((m) => m.role === "assistant" && m.request_id === null)) return;
+  try {
+    const b = await get(`chat/${encodeURIComponent(chatId)}/agent-events`);
+    if (thread.chatId !== chatId) return;
+    thread.agentReplies = agentReplies(thread.stored, Array.isArray(b.runs) ? b.runs : []);
+    notify();
+  } catch {
+    // the stored summary still shows
+  }
+}
+
 /**
  * Reads the chat back; false when it could not, or when `turn` is not stored (a refusal stores nothing): what is shown stays.
  * Only the turn that owns the stream may replace what is shown while one runs. @param {string} chatId @param {{ ctrl: AbortController, parentId: string | null }} [turn] the turn that just ended
@@ -141,6 +155,7 @@ async function refresh(chatId, turn) {
     thread.leaf = leafFrom(b.messages, thread.leaf);
     for (const f of Array.isArray(b.files) ? b.files : []) thread.fileNames.set(f.id, f.name);
     thread.run = b.run ?? null;
+    void loadAgentRuns(chatId);
     thread.tasks = Array.isArray(b.tasks) ? b.tasks : [];
     if (thread.poll) clearTimeout(thread.poll);
     thread.poll = null;
@@ -520,7 +535,7 @@ export function toolCards(calls, live = true) {
   return html`<div class="tool-cards">
     <p class="muted tool-sum">${toolSummary(calls)}</p>
     ${calls.map((c) => html`<div key=${c.id}><details class=${`tool-card${c.status === "error" || (c.status === "running" && !live) ? " tool-error" : ""}`}>
-      <summary dir="ltr">${c.status === "running" ? t(live ? "chat.tool.running" : "chat.tool.stopped", { name: c.name }) : c.status === "error" ? t("chat.tool.failed", { name: c.name }) : c.name === "load_skill" ? t("chat.tool.skill", { name: String(c.summary ?? "").replace(/^skill /, "") }) : c.name}${c.label ? html` · <code>${c.label}</code>` : null}${c.summary && c.status !== "running" && c.name !== "load_skill" ? html` · <span dir="auto">${c.summary}</span>` : null}${c.ms !== undefined && c.status !== "running" ? html` · <span class="muted">${durationText(c.ms)}</span>` : null}</summary>
+      <summary dir="ltr">${c.status === "running" ? t(live ? "chat.tool.running" : "chat.tool.stopped", { name: c.name }) : c.status === "error" ? t("chat.tool.failed", { name: c.name }) : c.name === "load_skill" ? t("chat.tool.skill", { name: String(c.summary ?? "").replace(/^skill /, "") }) : c.name}${c.label ? html` · <code>${c.label}</code>` : null}${c.summary && c.status !== "running" && c.name !== "load_skill" ? html` · <span dir="auto">${c.summary}</span>` : null}${c.ms !== undefined && c.ms >= 1000 && c.status !== "running" ? html` · <span class="muted">${durationText(c.ms)}</span>` : null}</summary>
       ${c.args ? html`<p class="muted">${t("chat.tool.args")}</p><pre dir="ltr"><code>${c.args}</code></pre>` : null}
       ${c.sources?.length ? html`<p class="muted">${t("chat.tool.sources")}</p><ol class="tool-sources">${c.sources.map((s) => html`<li key=${s.n} value=${s.n}>${httpHref(s.url) ? html`<a href=${httpHref(s.url)} target="_blank" rel="noopener noreferrer" dir="auto">${s.title}</a>` : html`<span dir="auto">${s.title}</span>`}</li>`)}</ol>` : null}
       ${c.leads?.length ? html`<p class="muted">${t("chat.tool.leads")}</p><ul class="tool-sources">${c.leads.map((s, i) => html`<li key=${i}>${httpHref(s.url) ? html`<a href=${httpHref(s.url)} target="_blank" rel="noopener noreferrer" dir="auto">${s.title}</a>` : html`<span dir="auto">${s.title}</span>`}</li>`)}</ul>` : null}
@@ -873,7 +888,7 @@ export class Chat extends Component {
 
   render() {
     const { draft, model, app, live } = this.state;
-    const shown = [...displayPath(thread.stored, thread.leaf, thread.conversationId, thread.facts, thread.fileNames), ...(thread.pending ?? [])];
+    const shown = [...displayPath(thread.stored, thread.leaf, thread.conversationId, new Map([...thread.agentReplies, ...thread.facts]), thread.fileNames), ...(thread.pending ?? [])];
     const warning = appWarning(app);
     const agent = busy() ? null : runView(thread.run, shown.at(-1)?.id ?? null, Date.now());
     const hasSearch = !!thread.toolList?.tools.some((x) => x.group === "search");

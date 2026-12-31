@@ -46,6 +46,13 @@ export class AgentRunStore {
       .map((r) => JSON.parse(r.data_json) as AgentEvent);
   }
 
+  /** The chat's finished runs, oldest first, each with its events: what a reopened chat replays to show the run's state line and steps. */
+  runs(chatId: string): { id: string; status: string; started_at: string; finished_at: string; events: AgentEvent[] }[] {
+    const rows = this.db.prepare("select id, status, started_at, finished_at from agent_runs where chat_id = ? and finished_at is not null order by started_at").all(chatId) as { id: string; status: string; started_at: string; finished_at: string }[];
+    const ev = this.db.prepare("select data_json from agent_events where run_id = ? order by seq");
+    return rows.map((r) => ({ ...r, events: (ev.all(r.id) as { data_json: string }[]).map((e) => JSON.parse(e.data_json) as AgentEvent) }));
+  }
+
   open(): { id: string; chatId: string }[] {
     return (this.db.prepare("select id, chat_id from agent_runs where status = 'running' order by started_at").all() as { id: string; chat_id: string }[]).map((r) => ({ id: r.id, chatId: r.chat_id }));
   }

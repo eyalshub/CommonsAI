@@ -3,7 +3,7 @@
 import { t } from "../i18n.js";
 import { spendText } from "../format.js";
 import { link } from "../url.js";
-import { withEarlier } from "./reducer.js";
+import { emptyReply, reduceReply, withEarlier } from "./reducer.js";
 import { pathTo, siblings } from "./tree.js";
 
 /** @typedef {import("./reducer.js").Reply} Reply */
@@ -21,6 +21,30 @@ const SEARCHED = [...SEARCH_TOOLS, "research_search"];
 
 /** The tool names a request turns on: Search means the two web tools, `picked` the rest; each once. @param {{ search: boolean, picked: Iterable<string> }} s @returns {string[]} */
 export const toolsFor = ({ search, picked }) => [...new Set([...(search ? SEARCH_TOOLS : []), ...picked])];
+
+/** @typedef {{ id: string, status: string, started_at: string, finished_at: string, events: any[] }} StoredRun a finished coding agent run as GET chat/:id/agent-events gives it */
+
+/**
+ * The replies of a reopened agent chat, rebuilt from their runs: each finished run belongs to the first assistant message stored at or after
+ * its end (the bridge stores the reply right after it finishes the run). Its events fold as they did live; events from before the adapter
+ * sent `at` take the run's start, and its end, outcome and status come from the run row.
+ * @param {Stored[]} stored @param {StoredRun[]} runs @returns {Map<string, Reply>}
+ */
+export function agentReplies(stored, runs) {
+  /** @type {Map<string, Reply>} */
+  const out = new Map();
+  const replies = stored.filter((m) => m.role === "assistant").sort((a, b) => a.created_at.localeCompare(b.created_at));
+  for (const run of runs) {
+    const m = replies.find((x) => x.created_at >= run.finished_at && !out.has(x.id));
+    if (!m) continue;
+    const started = Date.parse(run.started_at), ended = Date.parse(run.finished_at);
+    const r = run.events.reduce((acc, e) => reduceReply(acc, { event: "commons.agent", data: JSON.stringify(typeof e.at === "number" ? e : { ...e, at: started }) }), emptyReply());
+    const outcome = run.status === "done" ? "success" : run.status;
+    const agent = { files: 0, ...r.agent, started, at: ended, ended, outcome }; // the row's times: the run began before its first event
+    out.set(m.id, { ...r, agent, status: m.status, ask: null, done: r.done ?? { served_model: m.model } });
+  }
+  return out;
+}
 
 /** A duration as "12s" or "4:07". @param {number} ms */
 export const durationText = (ms) => { const s = Math.max(0, Math.round(ms / 1000)); return s < 60 ? `${s}s` : `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`; };
@@ -146,7 +170,7 @@ const URL_SAFE = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789
 /** A new chat id for this tab, fitting the engine's `chat_id` (`/^[A-Za-z0-9_-]{8,64}$/`). */
 export const newChatId = () => "tab_" + Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => URL_SAFE[b & 63]).join("");
 
-/** @typedef {{ id: string, parent_id: string | null, role: "user" | "assistant", parts: ({ type: "text", text: string } | { type: "image", data_url: string } | { type: "doc", file_id: string } | { type: "tool", id: string, name: string, args: string, ok: boolean, summary: string, ms: number, sources?: import("./reducer.js").Source[], leads?: { url: string, title: string }[] } | ({ type: "cites" } & import("./reducer.js").Cites))[], model: string | null, status: "done" | "stopped" | "error", redact_count: number, request_id: string | null }} Stored */
+/** @typedef {{ id: string, parent_id: string | null, role: "user" | "assistant", parts: ({ type: "text", text: string } | { type: "image", data_url: string } | { type: "doc", file_id: string } | { type: "tool", id: string, name: string, args: string, ok: boolean, summary: string, ms: number, sources?: import("./reducer.js").Source[], leads?: { url: string, title: string }[] } | ({ type: "cites" } & import("./reducer.js").Cites))[], model: string | null, status: "done" | "stopped" | "error", redact_count: number, request_id: string | null, created_at: string }} Stored */
 
 /** The tool calls and sources of a stored reply, as the reducer would have built them from `commons.tool` events. @param {Stored["parts"]} parts @returns {{ tools: import("./reducer.js").ToolCall[], sources: import("./reducer.js").Source[], cites?: import("./reducer.js").Cites }} */
 export function storedTools(parts) {

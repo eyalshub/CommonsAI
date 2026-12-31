@@ -1,6 +1,6 @@
 import { test, expect } from "vitest";
 import { emptyReply, reduceReply } from "../ui/lib/chat/reducer.js";
-import { agentStatus } from "../ui/lib/chat/view.js";
+import { agentReplies, agentStatus } from "../ui/lib/chat/view.js";
 
 const ev = (event: string, data: unknown) => ({ event, data: JSON.stringify(data) });
 const fold = (events: { event: string; data: string }[]) => events.reduce(reduceReply, emptyReply());
@@ -57,4 +57,31 @@ test("tracking: the state line says running, waiting for approval, stopped, fail
   const lost = { ...running, status: "error" as const }; // the page's stream broke: no done from the run
   expect(agentStatus(lost, 99_000)).toEqual({ state: "lost", text: "Connection lost: the run may still be going · 1s · 1 actions" });
   expect(agentStatus(emptyReply(), 0)).toBeNull(); // not an agent reply
+});
+
+test("a reopened chat: each finished run rebuilds the reply stored right after it, with its steps, tool rows and state line", () => {
+  const msg = (id: string, role: "user" | "assistant", created_at: string, status: "done" | "error" = "done") => ({ id, parent_id: null, role, parts: [{ type: "text" as const, text: "summary" }], model: "sonnet", status, redact_count: 0, request_id: null, created_at });
+  const stored = [
+    msg("u1", "user", "2026-12-31T10:00:00.000Z"), msg("a1", "assistant", "2026-12-31T10:07:40.003Z"),
+    msg("u2", "user", "2026-12-31T10:10:00.000Z"), msg("a2", "assistant", "2026-12-31T10:11:00.001Z", "error"),
+  ];
+  const runs = [
+    { id: "ar_1", status: "done", started_at: "2026-12-31T10:00:00.000Z", finished_at: "2026-12-31T10:07:40.000Z", events: [ // from before `at`: no times
+      { seq: 1, type: "started", branch: "b" }, { seq: 2, type: "step", text: "Reading." },
+      { seq: 3, type: "tool", id: "t1", name: "Bash", status: "running", input: { command: "npm test" } }, { seq: 4, type: "tool", id: "t1", name: "Bash", status: "ok" },
+      { seq: 5, type: "changed", files: [{ path: "a", added: 1, removed: 0 }] }, { seq: 6, type: "done", outcome: "success", summary: "Done." },
+    ] },
+    { id: "ar_2", status: "lost", started_at: "2026-12-31T10:10:00.000Z", finished_at: "2026-12-31T10:11:00.000Z", events: [ // cut off: no done event
+      { seq: 1, at: Date.parse("2026-12-31T10:10:01.000Z"), type: "tool", id: "t2", name: "Read", status: "running", input: { file_path: "x/README.md" } },
+    ] },
+  ];
+  const out = agentReplies(stored, runs);
+  const a1 = out.get("a1")!;
+  expect(a1.tools[0]).toMatchObject({ name: "Bash", label: "npm test", status: "ok" });
+  expect(a1.parts.flatMap((p) => (p.type === "text" ? [p.text] : [])).join("")).toContain("Reading.");
+  expect(agentStatus(a1, 0)).toEqual({ state: "done", text: "Done · 7:40 · 1 actions · 1 files" });
+  const a2 = out.get("a2")!;
+  expect(a2.status).toBe("error");
+  expect(agentStatus(a2, 0)).toEqual({ state: "failed", text: "Failed (lost) · 1:00 · 1 actions" });
+  expect(out.has("u1")).toBe(false);
 });

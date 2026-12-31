@@ -42,3 +42,14 @@ test("a secret in an event text is stored masked", () => {
   store.event("ar_1", { seq: 1, type: "step", text: "key sk-secret-123 here" });
   expect(JSON.stringify(store.events("chat-1"))).not.toContain("sk-secret-123");
 });
+
+test("runs: the chat's finished runs with their status, times and events; a running one is left out", () => {
+  const { store } = setup();
+  store.event("ar_1", { seq: 1, type: "started", branch: "b" });
+  store.event("ar_1", { seq: 2, type: "done", outcome: "success", summary: "ok" });
+  expect(store.runs("chat-1")).toEqual([]); // still running
+  store.finish("ar_1", { seq: 2, type: "done", outcome: "success", summary: "ok" });
+  const [run] = store.runs("chat-1");
+  expect(run).toMatchObject({ id: "ar_1", status: "done", started_at: expect.any(String), finished_at: expect.any(String) });
+  expect(run!.events.map((e) => e.type)).toEqual(["started", "done"]);
+});
